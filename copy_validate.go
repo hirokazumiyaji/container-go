@@ -1,6 +1,7 @@
 package container
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -88,6 +89,8 @@ func FileFromHost(hostPath, containerPath string, mode ...fs.FileMode) File {
 // Content is bounded by MaxCopyToContainerSize at option evaluation and is read
 // when the copy runs, so the caller must not modify it until Run returns. Copy
 // failures fail Run; an ordinary newly created container is rolled back.
+// WithReuse snapshots Content before the shared create flight so a canceled
+// leader may reuse its buffer while creation continues with the original bytes.
 // WithReuse applies the copy to every caller, including callers that attach to
 // an existing shared container; an attach copy failure returns an error without
 // deleting that shared container.
@@ -126,6 +129,24 @@ func WithFiles(files ...File) Option {
 		c.files = append(c.files, validated...)
 		return nil
 	}
+}
+
+// snapshotFileContents returns files whose Content buffers are owned by the
+// library. HostPath entries are unchanged. Call this before a WithReuse create
+// flight so a canceled caller can reuse its original buffer while creation
+// continues with the snapshotted bytes.
+func snapshotFileContents(files []File) []File {
+	if len(files) == 0 {
+		return files
+	}
+	out := make([]File, len(files))
+	copy(out, files)
+	for i := range out {
+		if out[i].Content != nil {
+			out[i].Content = bytes.Clone(out[i].Content)
+		}
+	}
+	return out
 }
 
 // validateWithFilesSource enforces the source invariants that can be checked

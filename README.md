@@ -281,8 +281,8 @@ would require an external RSS sampler.
 ## Connection endpoints
 
 **Apple Container backend**: by default every container gets a real IP
-on the `default` vmnet network, reachable directly from the host. By
-default this library uses that IP:
+on the `default` vmnet network. When no publish binding is set, this
+library uses that IP and assumes the host can reach it:
 
 - `Host` returns the container IP, `MappedPort` returns the container port
   itself, and `Endpoint` combines them.
@@ -293,6 +293,50 @@ default this library uses that IP:
 Prefer `Endpoint` (or `MappedPort` with a known host) when you care about
 a specific published port: `Host` reports only the first published
 binding's address when several publish host-IPs differ.
+
+If the container starts and application logs show ready, but
+`wait.ForListeningPort` still times out (often with `no route to host`),
+treat startup and host reachability as separate checks. Confirm readiness
+from `Logs` / `FollowLogs`; that only means the process is up inside the
+container. Then dial the resolved `Endpoint` from the host. When the
+vmnet address is unreachable, publish a free host port on loopback and
+use that published `Endpoint`:
+
+```go
+package docexample
+
+import (
+    "context"
+    "testing"
+
+    container "github.com/hirokazumiyaji/container-go"
+    "github.com/hirokazumiyaji/container-go/wait"
+)
+
+func TestApplePublishedLoopback(t *testing.T) {
+    ctx := context.Background()
+    ctr, err := container.Run(ctx, "redis:7-alpine",
+        container.WithExposedPorts("6379/tcp"),
+        container.WithPublishedPort("127.0.0.1:16379:6379/tcp"),
+        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
+    )
+    container.Cleanup(t, ctr)
+    if err != nil {
+        t.Fatal(err)
+    }
+
+    endpoint, err := ctr.Endpoint(ctx, "6379/tcp")
+    if err != nil {
+        t.Fatal(err)
+    }
+    _ = endpoint // e.g. "127.0.0.1:16379"
+}
+```
+
+Replace `16379` with a host port that is free for that run. A fixed host
+port shared across concurrent tests will collide; pick a distinct free
+port per concurrent test, or serialize the tests that need the same
+binding.
 
 **Docker backend**: the container IP is generally not reachable from the
 host (Docker Desktop), so ports declared via `WithExposedPorts` are

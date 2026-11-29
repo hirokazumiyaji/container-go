@@ -322,6 +322,26 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
+      # ubuntu-latest has shipped Docker 29.4.x, below the 29.7.0 copy-out
+      # floor in engine_docker.go. Without a pin the CopyFileFromContainer
+      # round-trip and special-file assertions skip and CI stays green.
+      - name: Set up Docker 29.7.2 for copy-out coverage
+        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        with:
+          version: v29.7.2
+      - name: Verify Docker client and engine meet copy-out floor
+        run: |
+          min=29.7.0
+          for side in Client Server; do
+            ver=$(docker version --format "{{.${side}.Version}}")
+            ver=${ver#v}
+            lowest=$(printf '%s\n%s\n' "$min" "$ver" | sort -V | head -n1)
+            if [ "$lowest" != "$min" ]; then
+              echo "::error::$side version $ver is below copy-out floor $min"
+              exit 1
+            fi
+            echo "$side=$ver (>= $min)"
+          done
       # Pre-load and cache the Docker images used across integration tests.
       # Anonymous pulls against public.ecr.aws from shared GitHub Actions runner
       # IPs frequently hit rate/data transfer limits ("toomanyrequests: Data

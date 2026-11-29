@@ -173,15 +173,6 @@ func domainPortBinding(binding boundPort) domain.PortBinding {
 	}
 }
 
-func boundPortFromDomain(binding domain.PortBinding) boundPort {
-	return boundPort{
-		containerPort: binding.ContainerPort,
-		proto:         binding.Proto,
-		hostAddr:      binding.HostAddr,
-		hostPort:      binding.HostPort,
-	}
-}
-
 // endpointBackendFor describes the backend without a handle snapshot. Reuse
 // compatibility uses it so its reachability check selects and validates the
 // same bindings the endpoint resolver does.

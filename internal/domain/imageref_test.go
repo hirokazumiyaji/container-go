@@ -217,3 +217,33 @@ func TestNormalizeImageRefLowercasesRegistryHost(t *testing.T) {
 		t.Error("registry host case made otherwise identical references incompatible")
 	}
 }
+
+func TestLocalHostRegistryCaseFold(t *testing.T) {
+	for _, input := range []string{"localhost/redis:7", "LocalHost/redis:7", "LOCALHOST/redis:7"} {
+		if got := NormalizeImageRef(input); got != "localhost/redis:7" {
+			t.Errorf("NormalizeImageRef(%q) = %q, want localhost/redis:7", input, got)
+		}
+	}
+	if !ImagesCompatible("LocalHost/redis:7", "localhost/redis:7") {
+		t.Error("LocalHost and localhost registry spellings are incompatible")
+	}
+	if !ImagesCompatible("LOCALHOST/redis:7", "localhost/redis:7") {
+		t.Error("LOCALHOST and localhost registry spellings are incompatible")
+	}
+
+	// Lowercase Docker Hub namespaces stay on docker.io.
+	if got := NormalizeImageRef("myuser/redis:7"); got != "docker.io/myuser/redis:7" {
+		t.Errorf("NormalizeImageRef(myuser/redis:7) = %q, want docker.io/myuser/redis:7", got)
+	}
+	// Single-component short names stay library repos on docker.io.
+	if got := NormalizeImageRef("redis:7"); got != "docker.io/library/redis:7" {
+		t.Errorf("NormalizeImageRef(redis:7) = %q, want docker.io/library/redis:7", got)
+	}
+	// Different registries stay distinct from localhost.
+	if ImagesCompatible("localhost/redis:7", "ghcr.io/redis:7") {
+		t.Error("localhost and ghcr.io registries compared as compatible")
+	}
+	if ImagesCompatible("LocalHost/redis:7", "docker.io/library/redis:7") {
+		t.Error("LocalHost registry compared compatible with Docker Hub library redis")
+	}
+}

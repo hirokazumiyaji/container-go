@@ -183,6 +183,93 @@ func TestExecRunnerRunWithStdinReturnsReaderError(t *testing.T) {
 	}
 }
 
+// chunkErrorReader returns n>0 and a non-EOF error from the same Read, matching
+// the io.Reader contract that previously lost the error when pipe.Write failed.
+type chunkErrorReader struct {
+	data []byte
+	err  error
+}
+
+func (r *chunkErrorReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data)
+	r.data = nil
+	return n, r.err
+}
+
+func TestStdinFeedKeepsReadErrorWhenWriteFails(t *testing.T) {
+	readErr := errors.New("stdin source failed")
+	pr, pw := io.Pipe()
+	_ = pr.Close() // force Write to fail while the feed is still live
+
+	feed := newStdinFeed(&chunkErrorReader{data: []byte("data"), err: readErr}, pw)
+	feed.start()
+	select {
+	case <-feed.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stdinFeed.copy did not finish after write failure")
+	}
+	err := feed.readError()
+	if !errors.Is(err, ErrStdinRead) {
+		t.Fatalf("readError = %v, want ErrStdinRead", err)
+	}
+	if !errors.Is(err, readErr) {
+		t.Fatalf("readError = %v, want the original reader error", err)
+	}
+}
+
+func TestStdinFeedIgnoresEOFWhenWriteFails(t *testing.T) {
+	pr, pw := io.Pipe()
+	_ = pr.Close()
+
+	feed := newStdinFeed(&chunkErrorReader{data: []byte("data"), err: io.EOF}, pw)
+	feed.start()
+	select {
+	case <-feed.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stdinFeed.copy did not finish after write failure")
+	}
+	if err := feed.readError(); err != nil {
+		t.Fatalf("readError = %v, want nil for EOF", err)
+	}
+}
+
+func TestStdinFeedIgnoresReadErrorAfterStop(t *testing.T) {
+	readErr := errors.New("stdin source failed")
+	pr, pw := io.Pipe()
+	_ = pr.Close()
+
+	feed := newStdinFeed(&chunkErrorReader{data: []byte("data"), err: readErr}, pw)
+	feed.mu.Lock()
+	feed.closed = true
+	feed.mu.Unlock()
+	// Call copy directly: start() no-ops once stop has marked the feed closed.
+	feed.copy()
+	if err := feed.readError(); err != nil {
+		t.Fatalf("readError = %v, want nil after stop", err)
+	}
+}
+
+func TestExecRunnerRunWithStdinKeepsChunkReadErrorWhenChildClosesStdin(t *testing.T) {
+	requirePOSIXShell(t)
+	// Child closes its stdin fd then keeps running so Write fails while the
+	// feed is still live (stop has not marked closed yet).
+	readErr := errors.New("stdin source failed")
+	r := &ExecRunner{Binary: writeStub(t, `exec 0<&-; sleep 0.2; exit 0`)}
+
+	_, err := r.RunWithStdin(context.Background(),
+		&chunkErrorReader{data: []byte("data"), err: readErr},
+		io.Discard, io.Discard, "exec")
+	if !errors.Is(err, ErrStdinRead) {
+		t.Fatalf("RunWithStdin error = %v, want ErrStdinRead", err)
+	}
+	if !errors.Is(err, readErr) {
+		t.Fatalf("RunWithStdin error = %v, want the original reader error", err)
+	}
+}
+
 type runStdinTestRunner struct {
 	Runner
 }

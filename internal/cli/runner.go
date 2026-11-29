@@ -345,6 +345,9 @@ func (f *stdinFeed) copy() {
 			if _, writeErr := f.pipe.Write(buffer[:n]); writeErr != nil {
 				// The command stopped reading or the feed was stopped; a
 				// write failure is expected teardown, not a caller error.
+				// Still keep a non-EOF source error from this same Read so
+				// callers can errors.Is it after the child exits.
+				f.keepReadError(readErr)
 				_ = f.pipe.Close()
 				return
 			}
@@ -353,16 +356,22 @@ func (f *stdinFeed) copy() {
 			continue
 		}
 		_ = f.pipe.Close()
-		if errors.Is(readErr, io.EOF) {
-			return
-		}
-		f.mu.Lock()
-		if !f.closed && f.readErr == nil {
-			f.readErr = &StdinReadError{Err: readErr}
-		}
-		f.mu.Unlock()
+		f.keepReadError(readErr)
 		return
 	}
+}
+
+// keepReadError records a non-EOF reader failure observed while the feed is
+// still live. EOF and errors unblocked by stop are teardown, not caller errors.
+func (f *stdinFeed) keepReadError(readErr error) {
+	if readErr == nil || errors.Is(readErr, io.EOF) {
+		return
+	}
+	f.mu.Lock()
+	if !f.closed && f.readErr == nil {
+		f.readErr = &StdinReadError{Err: readErr}
+	}
+	f.mu.Unlock()
 }
 
 // readError reports a reader failure observed while the command still owned

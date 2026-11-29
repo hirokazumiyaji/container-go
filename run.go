@@ -797,15 +797,17 @@ func (c *Container) Shared() *Container {
 	if c == nil {
 		return nil
 	}
-	_ = c.pack()
+	// pack() installs sync via CAS when missing. Keep that pointer for the
+	// returned handle; a plain c.sync read races rememberIdentity's first pack().
+	pack := c.pack()
 	c.secretsMu.RLock()
 	diagnosticRedactor := c.diagnosticRedactorValue
 	c.secretsMu.RUnlock()
 	// rememberIdentity may promote the image identity of a name-addressed
 	// handle after construction, so read it under the same lock.
-	c.pack().mu.Lock()
+	pack.mu.Lock()
 	image := c.image
-	c.pack().mu.Unlock()
+	pack.mu.Unlock()
 	return &Container{
 		id: c.id, runner: c.runner, eng: c.eng,
 		queryTimeout: c.queryTimeout, probeTimeout: c.probeTimeout,
@@ -813,7 +815,7 @@ func (c *Container) Shared() *Container {
 		network: c.network, networkExplicit: c.networkExplicit,
 		reused: c.reused, created: c.created, allowDestructive: true, creation: c.creation,
 		image: image, nameInspect: c.nameInspect,
-		sync: c.sync, dockerMeta: c.dockerMeta,
+		sync: pack, dockerMeta: c.dockerMeta,
 		diagnosticRedactorValue: diagnosticRedactor,
 		targetHost:              c.targetHost,
 	}

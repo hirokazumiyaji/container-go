@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,17 +165,35 @@ func (s *HTTPStrategy) WithTLS() *HTTPStrategy {
 }
 
 // WithTLSConfig probes via https with a custom TLS config (for example a
-// pinned RootCAs). The config is cloned before use, so the caller's value is
-// never mutated and a mutation after the builder call cannot race with the
-// wait. A self-signed test certificate is better handled with
-// WithAllowInsecureTLS.
+// pinned RootCAs). Scalar fields and policy slices (CipherSuites, NextProtos,
+// CurvePreferences, EncryptedClientHelloConfigList, and the Certificates
+// slice header) are snapshotted, so mutating those on the caller's value after
+// the builder call cannot race with the wait. Callbacks, nested certificate
+// material (PrivateKey, Leaf, and certificate/OCSP/SCT byte slices),
+// RootCAs/ClientCAs pools, ClientSessionCache, Rand, Time, KeyLogWriter, and
+// EncryptedClientHelloKeys remain shared with the caller, who owns their
+// lifetime and any synchronization for concurrent use during WaitUntilReady.
+// A self-signed test certificate is better handled with WithAllowInsecureTLS.
 func (s *HTTPStrategy) WithTLSConfig(cfg *tls.Config) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.useTLS = true
-	if cfg != nil {
-		cfg = cfg.Clone()
+	cloned.tlsConfig = snapshotTLSConfig(cfg)
+	return cloned
+}
+
+// snapshotTLSConfig returns an independent copy of cfg's mutable policy
+// slices. tls.Config.Clone is shallow, so CipherSuites and the other listed
+// fields would otherwise keep sharing their backing arrays with the caller.
+func snapshotTLSConfig(cfg *tls.Config) *tls.Config {
+	if cfg == nil {
+		return nil
 	}
-	cloned.tlsConfig = cfg
+	cloned := cfg.Clone()
+	cloned.CipherSuites = slices.Clone(cloned.CipherSuites)
+	cloned.NextProtos = slices.Clone(cloned.NextProtos)
+	cloned.CurvePreferences = slices.Clone(cloned.CurvePreferences)
+	cloned.EncryptedClientHelloConfigList = bytes.Clone(cloned.EncryptedClientHelloConfigList)
+	cloned.Certificates = slices.Clone(cloned.Certificates)
 	return cloned
 }
 

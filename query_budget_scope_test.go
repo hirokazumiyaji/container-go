@@ -215,3 +215,146 @@ func TestReusePullRunDeadlineIsTerminal(t *testing.T) {
 		})
 	}
 }
+
+// TestRunTimeoutBoundsDockerPreflightQueries ensures WithRunTimeout starts
+// before Docker checkConfig I/O. A short run budget plus a longer query
+// timeout must leave context/network inspect with at most the run remaining
+// time; an existing caller deadline and a shorter query timeout keep their
+// precedence. Deadlines come from the fake runner — no daemon wait.
+func TestRunTimeoutBoundsDockerPreflightQueries(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "")
+
+	const (
+		runBudget   = time.Second
+		queryBudget = 30 * time.Second
+		networkName = "budget-net"
+		contextName = "budget-ctx"
+	)
+	contextBody := `[{"Name":"` + contextName + `","Endpoints":{"docker":{"Host":"unix:///var/run/docker.sock"}}}]`
+	networkBody := `[{"Name":"` + networkName + `","Driver":"bridge","Internal":false,"Options":{}}]`
+
+	t.Run("run budget caps long query timeout", func(t *testing.T) {
+		var contextDeadline, networkDeadline time.Time
+		base := &dockerRunner{fakeRunner: newDockerTestRunner()}
+		base.imagePresent = true
+		base.contextJSON = contextBody
+		base.networkInspectJSON = []byte(networkBody)
+		runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
+			switch {
+			case len(args) > 0 && args[0] == "context":
+				contextDeadline, _ = ctx.Deadline()
+			case len(args) > 1 && args[0] == "network" && args[1] == "inspect":
+				networkDeadline, _ = ctx.Deadline()
+			}
+			return base.Run(ctx, args...)
+		})
+
+		start := time.Now()
+		ctr, err := Run(context.Background(), "redis:7-alpine",
+			WithName("myctr"),
+			WithDockerContext(contextName),
+			WithNetwork(networkName),
+			WithExposedPorts("6379/tcp"),
+			WithRunTimeout(runBudget),
+			WithQueryTimeout(queryBudget),
+			WithPullPolicy(PullNever),
+			withRunner(runner),
+			withEngine(dockerEngine{}),
+		)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
+
+		for name, deadline := range map[string]time.Time{
+			"context inspect": contextDeadline,
+			"network inspect": networkDeadline,
+		} {
+			if deadline.IsZero() {
+				t.Fatalf("%s did not run", name)
+			}
+			remaining := deadline.Sub(start)
+			if remaining > runBudget+50*time.Millisecond {
+				t.Fatalf("%s deadline is %v away, want at most run budget %v (query timeout was %v)",
+					name, remaining, runBudget, queryBudget)
+			}
+			if remaining < runBudget/2 {
+				t.Fatalf("%s deadline is %v away, want roughly the run budget %v", name, remaining, runBudget)
+			}
+		}
+	})
+
+	t.Run("caller deadline wins over run timeout", func(t *testing.T) {
+		callerBudget := 500 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), callerBudget)
+		defer cancel()
+		want, _ := ctx.Deadline()
+
+		var observed time.Time
+		base := &dockerRunner{fakeRunner: newDockerTestRunner()}
+		base.imagePresent = true
+		base.contextJSON = contextBody
+		runner := timeoutTestRunner(func(runCtx context.Context, args ...string) ([]byte, []byte, error) {
+			if len(args) > 0 && args[0] == "context" {
+				observed, _ = runCtx.Deadline()
+			}
+			return base.Run(runCtx, args...)
+		})
+
+		ctr, err := Run(ctx, "redis:7-alpine",
+			WithName("myctr"),
+			WithDockerContext(contextName),
+			WithRunTimeout(time.Minute),
+			WithPullPolicy(PullNever),
+			withRunner(runner),
+			withEngine(dockerEngine{}),
+		)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
+		if !observed.Equal(want) {
+			t.Fatalf("context inspect deadline=%v, want caller deadline=%v", observed, want)
+		}
+	})
+
+	t.Run("shorter query timeout wins over run budget", func(t *testing.T) {
+		shortQuery := 200 * time.Millisecond
+		var observed time.Time
+		base := &dockerRunner{fakeRunner: newDockerTestRunner()}
+		base.imagePresent = true
+		base.contextJSON = contextBody
+		runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
+			if len(args) > 0 && args[0] == "context" {
+				observed, _ = ctx.Deadline()
+			}
+			return base.Run(ctx, args...)
+		})
+
+		start := time.Now()
+		ctr, err := Run(context.Background(), "redis:7-alpine",
+			WithName("myctr"),
+			WithDockerContext(contextName),
+			WithRunTimeout(time.Minute),
+			WithQueryTimeout(shortQuery),
+			WithPullPolicy(PullNever),
+			withRunner(runner),
+			withEngine(dockerEngine{}),
+		)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
+		if observed.IsZero() {
+			t.Fatal("context inspect did not run")
+		}
+		remaining := observed.Sub(start)
+		if remaining > shortQuery+50*time.Millisecond {
+			t.Fatalf("context inspect deadline is %v away, want at most query timeout %v", remaining, shortQuery)
+		}
+		if remaining < shortQuery/2 {
+			t.Fatalf("context inspect deadline is %v away, want roughly the query timeout %v", remaining, shortQuery)
+		}
+	})
+}

@@ -130,12 +130,17 @@ func checkReuseConfigCompat(info *engineInfo, cfg *config) error {
 }
 
 func checkReusePortCompat(info *engineInfo, cfg *config) error {
+	// Convert inspect bindings once per observation. Matching each declared
+	// port against a fresh copy of the same table was P×B element copies and
+	// dominated allocations on large port sets.
+	bindings := domainPortBindings(info.bound)
+	remote := cfg.eng.isRemote()
 	// Auto-published exposed ports only appear as host bindings on
 	// published-port backends. Explicit WithPublishedPort always needs
 	// validation, including on direct-IP engines.
 	if !cfg.eng.directIP() {
 		for _, spec := range cfg.exposed {
-			b, ok := matchingExposedBinding(info.bound, spec, cfg.eng)
+			b, ok := domain.MatchingExposedBinding(bindings, spec, remote)
 			if !ok {
 				return fmt.Errorf("%w: %w: reuse %s: exposed port %s missing on existing container", ErrReuseMismatch, errReusePortPending, cfg.name, spec)
 			}
@@ -145,7 +150,7 @@ func checkReusePortCompat(info *engineInfo, cfg *config) error {
 		}
 	}
 	for _, p := range cfg.published {
-		b, ok := matchingPublishedBinding(info.bound, p, cfg.eng)
+		b, ok := domain.MatchingPublishedBinding(bindings, p, remote)
 		if !ok {
 			if cfg.eng.directIP() {
 				return fmt.Errorf("%w: reuse %s: published port %s missing on existing container", ErrReuseMismatch, cfg.name, p.Raw)
@@ -366,22 +371,12 @@ func imageFromInfo(info *engineInfo) imageIdentity {
 	return imageIdentity{}
 }
 
-func checkReuseBindingReachable(eng engine, b boundPort) error {
+func checkReuseBindingReachable(eng engine, b domain.PortBinding) error {
 	if eng.directIP() {
 		return nil
 	}
-	_, err := dockerBindingConnectHost(b, eng)
+	_, err := domain.BindingConnectHost(b, endpointBackendFor(eng))
 	return err
-}
-
-func matchingExposedBinding(bound []boundPort, spec portSpec, eng engine) (boundPort, bool) {
-	binding, ok := domain.MatchingExposedBinding(domainPortBindings(bound), spec, eng.isRemote())
-	return boundPortFromDomain(binding), ok
-}
-
-func matchingPublishedBinding(bound []boundPort, p publishSpec, eng engine) (boundPort, bool) {
-	binding, ok := domain.MatchingPublishedBinding(domainPortBindings(bound), p, eng.isRemote())
-	return boundPortFromDomain(binding), ok
 }
 func isUnqualifiedImageReference(ref string) bool {
 	base := domain.ImageReferenceBase(ref)

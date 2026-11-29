@@ -314,14 +314,17 @@ func Run(ctx context.Context, image string, opts ...Option) (result *Container, 
 			return nil, err
 		}
 	}
-	if err := cfg.eng.checkConfig(ctx, cfg); err != nil {
-		return nil, err
-	}
-	// Establish the run budget before env-file security preflight. The
-	// preflight takes the root advisory lock and may otherwise outlive a
-	// canceled caller while another process is holding that lock.
+	// Establish the run budget before the first backend I/O. Docker
+	// checkConfig may inspect the context and network; without a budget
+	// those queries inherit only the per-query timeout and can outlive
+	// WithRunTimeout when the caller has no deadline. withDefaultTimeout
+	// preserves an existing caller deadline; per-query timeouts still
+	// take the earlier of that parent and their own budget.
 	runCtx, cancel := withDefaultTimeout(ctx, cfg.effectiveRunTimeout())
 	defer cancel()
+	if err := cfg.eng.checkConfig(runCtx, cfg); err != nil {
+		return nil, err
+	}
 
 	if len(cfg.env) > 0 {
 		// Validate the private root and reclaim provably stale directories

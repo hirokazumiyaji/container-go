@@ -86,6 +86,13 @@ func FileFromHost(hostPath, containerPath string, mode ...fs.FileMode) File {
 // directory HostPath is rejected because the source tree's permission bits are
 // preserved.
 //
+// ContainerPath values must not overlap: an exact duplicate, or a path that is
+// a cleaned directory prefix of another (for example `/config` and
+// `/config/config.json`), is a ValidationError. Copies run concurrently, so
+// rejecting path overlap keeps the container contents deterministic for a
+// given input regardless of completion order. Independent, non-overlapping
+// destinations still copy in parallel.
+//
 // Content is bounded by MaxCopyToContainerSize at option evaluation and is read
 // when the copy runs, so the caller must not modify it until Run returns. Copy
 // failures fail Run; an ordinary newly created container is rolled back.
@@ -106,8 +113,8 @@ func WithFiles(files ...File) Option {
 				return newValidationErrorWithField("WithFiles", "containerPath", f.ContainerPath, err)
 			}
 			clean := path.Clean(f.ContainerPath)
-			if _, exists := seen[clean]; exists {
-				return newValidationErrorWithField("WithFiles", "containerPath", f.ContainerPath, fmt.Errorf("duplicate container path %q", f.ContainerPath))
+			if err := rejectOverlappingWithFilesPath(clean, f.ContainerPath, seen); err != nil {
+				return err
 			}
 			seen[clean] = struct{}{}
 			if err := validateWithFilesSource(f); err != nil {
@@ -147,6 +154,34 @@ func snapshotFileContents(files []File) []File {
 		}
 	}
 	return out
+}
+
+// rejectOverlappingWithFilesPath rejects a cleaned ContainerPath that equals
+// or is a directory-prefix of any already accepted destination. Copies run
+// concurrently, so overlapping destinations would leave nondeterministic
+// contents depending on completion order.
+func rejectOverlappingWithFilesPath(clean, original string, seen map[string]struct{}) error {
+	for existing := range seen {
+		if clean == existing {
+			return newValidationErrorWithField("WithFiles", "containerPath", original,
+				fmt.Errorf("duplicate container path %q", original))
+		}
+		if containerPathIsPrefix(clean, existing) || containerPathIsPrefix(existing, clean) {
+			return newValidationErrorWithField("WithFiles", "containerPath", original,
+				fmt.Errorf("overlapping container path %q conflicts with %q", original, existing))
+		}
+	}
+	return nil
+}
+
+// containerPathIsPrefix reports whether parent is a cleaned directory prefix of
+// child. Segment boundaries are required, so "/config" prefixes
+// "/config/config.json" but not "/configs/x".
+func containerPathIsPrefix(parent, child string) bool {
+	if parent == "/" {
+		return child != "/"
+	}
+	return strings.HasPrefix(child, parent+"/")
 }
 
 // validateWithFilesSource enforces the source invariants that can be checked

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -1746,6 +1747,109 @@ func TestWithFilesRejectsDuplicateContainerPath(t *testing.T) {
 	}
 	if !errors.As(err, &valErr) || valErr.Option != "WithFiles" || valErr.Field != "containerPath" {
 		t.Fatalf("err = %v, want ValidationError for WithFiles/containerPath", err)
+	}
+}
+
+func TestWithFilesRejectsOverlappingContainerPaths(t *testing.T) {
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "config")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(base, []byte("base"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	override := filepath.Join(tmp, "override.json")
+	if err := os.WriteFile(override, []byte("override"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(tmp, "other.txt")
+	if err := os.WriteFile(sibling, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertOverlapRejected := func(t *testing.T, opts ...Option) {
+		t.Helper()
+		runner := &cpRunner{fakeRunner: newTestRunner()}
+		args := append([]Option{
+			WithName("myctr"), withRunner(runner), withEngine(appleEngine{}),
+		}, opts...)
+		_, err := Run(context.Background(), "redis:7-alpine", args...)
+		if err == nil {
+			t.Fatal("Run succeeded with overlapping WithFiles destinations, want error")
+		}
+		var valErr *ValidationError
+		if !errors.As(err, &valErr) || valErr.Option != "WithFiles" || valErr.Field != "containerPath" {
+			t.Fatalf("err = %v, want ValidationError for WithFiles/containerPath", err)
+		}
+		if !strings.Contains(err.Error(), "overlapping container path") {
+			t.Fatalf("err = %v, want overlapping container path detail", err)
+		}
+		if len(runner.calls) != 0 {
+			t.Fatalf("backend was called for overlapping WithFiles: %v", runner.calls)
+		}
+	}
+
+	t.Run("directory then nested file", func(t *testing.T) {
+		assertOverlapRejected(t, WithFiles(
+			File{HostPath: dir, ContainerPath: "/config"},
+			File{HostPath: override, ContainerPath: "/config/config.json"},
+		))
+	})
+	t.Run("nested file then directory", func(t *testing.T) {
+		assertOverlapRejected(t, WithFiles(
+			File{HostPath: override, ContainerPath: "/config/config.json"},
+			File{HostPath: dir, ContainerPath: "/config"},
+		))
+	})
+	t.Run("across multiple WithFiles", func(t *testing.T) {
+		assertOverlapRejected(t,
+			WithFiles(File{HostPath: dir, ContainerPath: "/config"}),
+			WithFiles(File{HostPath: override, ContainerPath: "/config/config.json"}),
+		)
+	})
+	t.Run("root destination overlaps everything", func(t *testing.T) {
+		assertOverlapRejected(t, WithFiles(
+			File{HostPath: dir, ContainerPath: "/"},
+			File{HostPath: sibling, ContainerPath: "/tmp/other.txt"},
+		))
+	})
+
+	// Non-overlapping destinations must still be accepted and copied in parallel.
+	runner := &cpRunner{fakeRunner: newTestRunner()}
+	_, err := Run(context.Background(), "redis:7-alpine",
+		WithName("myctr"), withRunner(runner), withEngine(appleEngine{}),
+		WithFiles(
+			File{HostPath: dir, ContainerPath: "/config"},
+			File{HostPath: sibling, ContainerPath: "/configs/other.txt"},
+			File{HostPath: override, ContainerPath: "/etc/app.json"},
+		),
+	)
+	if err != nil {
+		t.Fatalf("Run with non-overlapping WithFiles failed: %v", err)
+	}
+}
+
+func TestContainerPathIsPrefix(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		parent, child string
+		want          bool
+	}{
+		{parent: "/config", child: "/config/config.json", want: true},
+		{parent: "/config/", child: "/config/a/b", want: false}, // callers must Clean first
+		{parent: path.Clean("/config/"), child: "/config/a/b", want: true},
+		{parent: "/config", child: "/configs/x", want: false},
+		{parent: "/config/a", child: "/config/b", want: false},
+		{parent: "/", child: "/tmp/x", want: true},
+		{parent: "/", child: "/", want: false},
+		{parent: "/a", child: "/a", want: false},
+	}
+	for _, tc := range cases {
+		if got := containerPathIsPrefix(tc.parent, tc.child); got != tc.want {
+			t.Errorf("containerPathIsPrefix(%q, %q) = %t, want %t", tc.parent, tc.child, got, tc.want)
+		}
 	}
 }
 

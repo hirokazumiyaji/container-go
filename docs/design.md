@@ -256,7 +256,11 @@ changelog section.
   the `<staged>/.` source form used for this. Apple receives the same form and
   is covered by the Apple integration suite, which skips when that backend is
   unavailable; Apple behavior is verified only where that test has run.
-  `Mode` must be zero for a directory root.
+  `Mode` must be zero for a directory root. `ContainerPath` values must not
+  overlap (exact duplicate or cleaned directory-prefix relationship such as
+  `/config` and `/config/config.json`); copies run concurrently, so rejecting
+  overlap keeps results deterministic while independent destinations stay
+  parallel.
   On `WithReuse`, files are copied for every caller, including attach callers;
   an attach copy failure returns an error without deleting the shared container.
 - `WithPostReadyHook(fn func(context.Context, *Container) error)`: run setup
@@ -382,9 +386,10 @@ they are rejected.
 unwrap chain. The exported `Message` field remains for source compatibility
 but does not override `Err`. `Run` validates its image before invoking any
 `Option`; `WithFiles` rejects a file that sets both or neither of `HostPath`
-and `Content`, rejects non-permission `Mode` bits, and resolves and checks each
-host path is a regular file or directory before image or container work. A
-`Content` slice is bounded by `MaxCopyToContainerSize` at option evaluation.
+and `Content`, rejects non-permission `Mode` bits, rejects overlapping
+`ContainerPath` destinations, and resolves and checks each host path is a
+regular file or directory before image or container work. A `Content` slice is
+bounded by `MaxCopyToContainerSize` at option evaluation.
 Docker applies its complete local-volume-name grammar in `checkConfig` while Apple keeps its
 backend-specific name rules. Copy paths are interpreted as POSIX paths with
 the `path` package, and a negative `Container.Stop` timeout is rejected before
@@ -619,8 +624,11 @@ root passes the `<staged>/.` source form so the contents land in
 `ContainerPath` instead of nesting under the source basename; repeated reuse
 attaches therefore do not stack directories. Docker documents this source
 form; Apple receives the same form and is covered by the Apple integration
-suite, which skips when that backend is unavailable. Separate staging and CLI
-deadlines prevent filesystem work from consuming the CLI budget, while a
+suite, which skips when that backend is unavailable. Concurrent `WithFiles`
+copies require non-overlapping `ContainerPath` values: an exact duplicate or a
+cleaned directory-prefix relationship is rejected at option evaluation so the
+same input cannot yield completion-order-dependent contents. Separate staging
+and CLI deadlines prevent filesystem work from consuming the CLI budget, while a
 caller deadline remains authoritative for both. Directory snapshots are
 bounded by file bytes, entry count, depth, and aggregate source-path metadata. They intentionally preserve only names, bytes,
 and Unix permission bits; timestamps, ownership, setuid/setgid bits, ACLs,

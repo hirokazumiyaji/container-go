@@ -1468,7 +1468,12 @@ Contract:
   nest. Docker defines the `<staged>/.` source form this relies on. Apple
   Container receives the same form and is covered by the Apple integration
   suite, which skips when that backend is unavailable, so Apple behavior is
-  verified only on hosts where that test ran. `WithTestLogger(t)` forwards a
+  verified only on hosts where that test ran. Overlapping `ContainerPath`
+  destinations (exact duplicates or a cleaned directory-prefix relationship
+  such as `/config` and `/config/config.json`) are rejected at option
+  evaluation so concurrent copies cannot leave completion-order-dependent
+  contents; independent destinations still copy in parallel.
+  `WithTestLogger(t)` forwards a
   container's logs to `t.Logf` for the test's lifetime; new containers replay
   history and Docker reuse attaches resume just before attach time to tolerate
   clock skew (Apple has no `--since` and replays history). Both test loggers
@@ -1546,8 +1551,10 @@ step (`FLUSHALL`, `TRUNCATE`, …) before assertions.
   the Unix permission bits on the private staged copy: zero preserves host
   permissions and defaults content to `0600`, while a non-zero value must
   contain only permission bits (type, setuid, setgid, and sticky bits are
-  rejected). `CopyContentToContainer` applies the same staging and mode rules
-  to an existing handle. Content never appears in argv, errors, or
+  rejected). Overlapping `ContainerPath` values across one or more
+  `WithFiles` calls are also a `ValidationError`, because copies run
+  concurrently. `CopyContentToContainer` applies the same staging and mode
+  rules to an existing handle. Content never appears in argv, errors, or
   diagnostics, and its staging file is removed with the staging directory on
   success, failure, and cancellation.
 - On Unix, environment variables are passed through a `0600` file in a

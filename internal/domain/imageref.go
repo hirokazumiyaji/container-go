@@ -88,8 +88,10 @@ func NormalizeImageRef(ref string) string {
 }
 
 // IsRegistry reports whether s looks like a hostname/registry prefix.
+// localhost is matched case-insensitively: DNS hostnames are case-insensitive,
+// so LocalHost and LOCALHOST name the same registry as localhost.
 func IsRegistry(s string) bool {
-	return strings.Contains(s, ".") || strings.Contains(s, ":") || s == "localhost"
+	return strings.Contains(s, ".") || strings.Contains(s, ":") || strings.EqualFold(s, "localhost")
 }
 
 // CanonicalDockerHubRegistry normalizes registry aliases for Docker Hub to

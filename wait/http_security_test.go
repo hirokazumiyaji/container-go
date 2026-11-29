@@ -653,6 +653,41 @@ func TestForHTTPWithTLSConfigClonesCallerConfig(t *testing.T) {
 	}
 }
 
+func TestForHTTPWithTLSConfigSnapshotsCipherSuites(t *testing.T) {
+	const suite = tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	const other = tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
+		CipherSuites: []uint16{suite},
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	target := newFakeTarget()
+	target.endpoint = strings.TrimPrefix(srv.URL, "https://")
+
+	cfg := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		MaxVersion:         tls.VersionTLS12,
+		CipherSuites:       []uint16{suite},
+		InsecureSkipVerify: true, //nolint:gosec // test certificate config
+	}
+	strategy := ForHTTP("/").
+		WithTLSConfig(cfg).
+		WithStartupTimeout(time.Second).
+		WithPollInterval(5 * time.Millisecond)
+	cfg.CipherSuites[0] = other
+
+	if err := strategy.WaitUntilReady(context.Background(), target); err != nil {
+		t.Fatalf("WaitUntilReady after CipherSuites mutation: %v", err)
+	}
+}
+
 func TestForHTTPSameOriginRedirectPreservesHostHeader(t *testing.T) {
 	requests := make(chan capturedHTTPRequest, 1)
 	var server *httptest.Server

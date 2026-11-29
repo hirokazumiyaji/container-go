@@ -2,10 +2,12 @@
 
 package examples
 
-// Public ECR mirrors of Docker Hub library images. Examples pull
-// through these refs to avoid anonymous Docker Hub rate limits.
+import "github.com/hirokazumiyaji/container-go/internal/integrationtest"
+
+// Public ECR mirrors of Docker Hub library images. Alias the shared refs so
+// examples stay on the same images CI caches for the Docker integration job.
 const (
-	integrationRedis  = "public.ecr.aws/docker/library/redis:7-alpine"
-	integrationNginx  = "public.ecr.aws/docker/library/nginx:alpine"
-	integrationAlpine = "public.ecr.aws/docker/library/alpine:3.20"
+	integrationRedis  = integrationtest.RedisImage
+	integrationNginx  = integrationtest.NginxImage
+	integrationAlpine = integrationtest.AlpineImage
 )

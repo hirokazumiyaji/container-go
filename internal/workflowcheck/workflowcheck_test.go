@@ -761,7 +761,11 @@ func TestIntegrationDockerImageListIsSingleSource(t *testing.T) {
 		t.Error("ci.yml does not derive the fallback image list from target_images")
 	}
 
-	for _, rel := range []string{"integration_image_test.go", "integration_image_ext_test.go"} {
+	for _, rel := range []string{
+		"integration_image_test.go",
+		"integration_image_ext_test.go",
+		filepath.Join("examples", "integration_image_test.go"),
+	} {
 		body := strings.Join(readLines(t, filepath.Join("..", "..", rel)), "\n")
 		for _, ref := range want {
 			if strings.Contains(body, ref) {
@@ -779,6 +783,31 @@ func TestIntegrationDockerImageListIsSingleSource(t *testing.T) {
 	// previous tarball.
 	if !strings.Contains(ci, "hashFiles('internal/integrationtest/images.go')") {
 		t.Error("ci.yml cache key does not hash internal/integrationtest/images.go")
+	}
+}
+
+// -run IntegrationDocker never selects examples' TestExample* tests, so
+// make integration-docker must run ./examples explicitly and require each
+// example to PASS under REQUIRE_BACKEND. Otherwise Docker CI can go green
+// without ever exercising the documented usage paths.
+func TestIntegrationDockerMakefileRunsExamples(t *testing.T) {
+	makefile := makefileText(t)
+	for _, want := range []string{
+		`go test -tags integration -count=1 -timeout 20m -v -run '^TestExample' ./examples`,
+		"TestExampleRedis",
+		"TestExampleNginx",
+		"TestExampleClientAndReuse",
+		"TestExampleCopyWithFiles",
+	} {
+		if !strings.Contains(makefile, want) {
+			t.Errorf("Makefile integration-docker is missing %q", want)
+		}
+	}
+	// The examples PASS gate must be REQUIRE_BACKEND-gated the same way the
+	// TestIntegrationDocker gate is, or a daemon outage skips every example
+	// and the required job still exits 0.
+	if !strings.Contains(makefile, `[ "$$REQUIRE_BACKEND" = 1 ] && ! grep -qE "^--- PASS:[[:space:]]+$${name}`) {
+		t.Error("Makefile integration-docker does not require each TestExample to PASS under REQUIRE_BACKEND")
 	}
 }
 

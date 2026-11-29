@@ -170,8 +170,8 @@ func (c *config) validate() error {
 	seenFiles := make(map[string]struct{}, len(c.files))
 	for _, f := range c.files {
 		clean := path.Clean(f.ContainerPath)
-		if _, exists := seenFiles[clean]; exists {
-			return newValidationErrorWithField("WithFiles", "containerPath", f.ContainerPath, fmt.Errorf("duplicate container path %q", f.ContainerPath))
+		if err := rejectOverlappingWithFilesPath(clean, f.ContainerPath, seenFiles); err != nil {
+			return err
 		}
 		seenFiles[clean] = struct{}{}
 	}

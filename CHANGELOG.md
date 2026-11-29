@@ -184,6 +184,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
+  or cleaned directory-prefix relationships such as `/config` and
+  `/config/config.json`) at option evaluation so concurrent copies cannot leave
+  completion-order-dependent container contents (#420). Independent,
+  non-overlapping destinations still copy in parallel.
 - Report a verified reuse platform mismatch as a mismatch instead of an
   unverifiable platform, treat an explicitly reported zero CPU or shm limit as
   reported rather than missing, and stop treating malformed image inspect JSON as

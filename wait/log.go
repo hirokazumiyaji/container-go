@@ -304,12 +304,13 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 						case replaying &&
 							replay.partial != nil &&
 							observedLines == replay.previousLines-1 &&
-							bytes.HasPrefix(line, replay.partial):
-							merged, reconcileErr := reconcileLogLine(replay.partial, line)
+							bytes.HasPrefix(normalizeLogPartial(line), replay.partial):
+							merged, reconcileErr := reconcileLogLine(replay.partial, normalizeLogPartial(line))
 							if reconcileErr != nil {
 								results <- result(false, false, reconcileErr, nil)
 								return
 							}
+							merged = normalizeLogPartial(merged)
 							delta, total := logMatchProgress(match, string(merged), replay.partialCount)
 							count += delta
 							partial, partialCount = merged, total
@@ -317,10 +318,10 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 							lineCount = replay.previousLines
 							committed = true
 						case observedLines >= replay.previousLines:
-							partial = line
-							partialCount = match(string(line))
+							partial = normalizeLogPartial(line)
+							partialCount = match(string(partial))
 							count += partialCount
-							lines = appendReplayLine(lines, &lineStart, sha256.Sum256(line))
+							lines = appendReplayLine(lines, &lineStart, sha256.Sum256(partial))
 							lineCount++
 							committed = true
 						default:
@@ -553,6 +554,14 @@ func dropLogLineTerminator(line []byte) []byte {
 	line = bytes.TrimSuffix(line, []byte{'\n'})
 	line = bytes.TrimSuffix(line, []byte{'\r'})
 	return line
+}
+
+// normalizeLogPartial strips a trailing CR that is an incomplete CRLF
+// terminator. Completed lines already drop that CR via dropLogLineTerminator;
+// without this, a reconnect that replays the finished CRLF line cannot match
+// the committed fragment by fingerprint or prefix (#421).
+func normalizeLogPartial(line []byte) []byte {
+	return bytes.TrimSuffix(line, []byte{'\r'})
 }
 
 // reconcileLogLine carries an incomplete transport prefix into a completed

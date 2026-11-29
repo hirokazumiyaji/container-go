@@ -71,6 +71,11 @@ integration:
 # pass is required rather than a mere start. Locally a missing daemon is a
 # legitimate skip, so only the "selected nothing" case fails there.
 #
+# -run IntegrationDocker never selects examples' TestExample* tests, so the
+# target runs ./examples explicitly afterward. Under REQUIRE_BACKEND each of
+# the four must PASS; a daemon outage that skips them all must not green the
+# required CI job.
+#
 # The output is streamed with tee rather than buffered and cat-ed: the job
 # timeout can fire while the test binary is still running, and buffering
 # would discard the log in exactly that case. `go test`'s own status cannot
@@ -91,6 +96,26 @@ integration-docker:
 		status=1; \
 	fi; \
 	rm -f "$$log"; \
+	exlog=$$(mktemp); exst=$$(mktemp); \
+	{ go test -tags integration -count=1 -timeout 20m -v -run '^TestExample' ./examples 2>&1; echo $$? >"$$exst"; } | tee "$$exlog"; \
+	exstatus=$$(cat "$$exst"); \
+	rm -f "$$exst"; \
+	if [ "$$status" -eq 0 ]; then status=$$exstatus; fi; \
+	if grep -qE '^FAIL[[:space:]]+\S+[[:space:]]+\[build failed\]' "$$exlog"; then \
+		echo 'error: the examples suite failed to build; see the compiler output above'; \
+		status=1; \
+	else \
+		for name in TestExampleRedis TestExampleNginx TestExampleClientAndReuse TestExampleCopyWithFiles; do \
+			if ! grep -qE "^=== RUN[[:space:]]+$${name}($$|[[:space:]])" "$$exlog"; then \
+				echo "error: -run '^TestExample' did not select $$name; check examples/ and the integration build tag"; \
+				status=1; \
+			elif [ "$$REQUIRE_BACKEND" = 1 ] && ! grep -qE "^--- PASS:[[:space:]]+$${name}($$|[[:space:]])" "$$exlog"; then \
+				echo "error: $$name did not PASS; see the failures above (backend unavailable?)"; \
+				status=1; \
+			fi; \
+		done; \
+	fi; \
+	rm -f "$$exlog"; \
 	exit $$status
 
 # This target intentionally includes the pull-heavy singleflight case;

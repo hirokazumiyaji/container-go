@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"runtime"
 	"testing"
 	"time"
 
 	container "github.com/hirokazumiyaji/container-go"
+	"github.com/hirokazumiyaji/container-go/internal/integrationtest"
 	"github.com/hirokazumiyaji/container-go/wait"
 )
 
@@ -34,7 +34,7 @@ func requireSystem(t *testing.T) {
 	// Examples own their teardown; do not inherit a diagnostic KEEP
 	// setting from the developer's shell.
 	t.Setenv("CONTAINERGO_KEEP", "0")
-	backend := os.Getenv("CONTAINERGO_BACKEND")
+	backend := integrationtest.SelectedBackend()
 	if backend == "" {
 		// Match detectEngineFor: darwin → Apple Container, else Docker.
 		if runtime.GOOS == "darwin" {
@@ -45,19 +45,9 @@ func requireSystem(t *testing.T) {
 	}
 	switch backend {
 	case "apple":
-		if _, err := exec.LookPath("container"); err != nil {
-			t.Skip("container CLI not installed")
-		}
-		if err := exec.CommandContext(context.Background(), "container", "system", "status").Run(); err != nil {
-			t.Skip("apple container system service not running")
-		}
+		integrationtest.Preflight(t, "apple", integrationtest.AppleUnavailable)
 	case "docker":
-		if _, err := exec.LookPath("docker"); err != nil {
-			t.Skip("docker CLI not installed")
-		}
-		if err := exec.CommandContext(context.Background(), "docker", "info").Run(); err != nil {
-			t.Skip("docker daemon not running")
-		}
+		integrationtest.Preflight(t, "docker", integrationtest.DockerUnavailable)
 	default:
 		t.Fatalf("invalid CONTAINERGO_BACKEND=%q: valid values are \"apple\" and \"docker\"", backend)
 	}

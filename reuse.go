@@ -190,6 +190,9 @@ func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Own Content before the shared flight: a canceled leader returns while
+	// create continues, and must be free to reuse the caller's buffer.
+	cfg.files = snapshotFileContents(cfg.files)
 	// PullAlways is a per-caller side effect, even when the container is
 	// already running. Do it directly before joining the shared ensure
 	// flight so every caller performs its own fetch instead of being

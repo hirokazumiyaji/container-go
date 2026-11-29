@@ -2,6 +2,7 @@ package container
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,6 +245,77 @@ func TestReuseConcurrentLeaderAndWaiterApplyOwnFiles(t *testing.T) {
 	}
 	if got := countRunnerCalls(f.fakeRunner, "cp"); got != 2 {
 		t.Fatalf("cp calls = %d, want one copy per caller", got)
+	}
+}
+
+// reuseContentBorrowRunner blocks create like blockingReuseRunner and records
+// the staged WithFiles Content bytes seen by cp.
+type reuseContentBorrowRunner struct {
+	*blockingReuseRunner
+	mu         sync.Mutex
+	stagedData []byte
+}
+
+func (r *reuseContentBorrowRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	if len(args) >= 3 && args[0] == "cp" && strings.Contains(args[2], ":") {
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			return nil, nil, err
+		}
+		r.mu.Lock()
+		r.stagedData = append([]byte(nil), data...)
+		r.mu.Unlock()
+	}
+	return r.blockingReuseRunner.Run(ctx, args...)
+}
+
+func (r *reuseContentBorrowRunner) stagedContent() []byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]byte(nil), r.stagedData...)
+}
+
+func TestReuseCanceledLeaderContentBufferIsSafeToReuse(t *testing.T) {
+	// Reproduce issue #416 without a wall-clock race: hold create on a
+	// channel, cancel the leader, mutate File.Content in place, then resume.
+	// Creation must still stage the original bytes for waiting callers.
+	inner := newBlockingReuseRunner()
+	runner := &reuseContentBorrowRunner{blockingReuseRunner: inner}
+	content := []byte("before")
+
+	joined := waitForReuseFlightJoin(t)
+	leaderCtx, cancel := context.WithCancel(context.Background())
+	leaderErr := make(chan error, 1)
+	go func() {
+		_, err := Run(leaderCtx, "redis:7-alpine",
+			WithName("shared"), WithReuse(),
+			WithFiles(File{Content: content, ContainerPath: "/payload.txt"}),
+			withRunner(runner), withEngine(appleEngine{}))
+		leaderErr <- err
+	}()
+	<-inner.runStarted
+
+	waiterErr := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), "redis:7-alpine",
+			WithName("shared"), WithReuse(),
+			withRunner(runner), withEngine(appleEngine{}))
+		waiterErr <- err
+	}()
+	<-joined
+
+	cancel()
+	if err := <-leaderErr; !errors.Is(err, context.Canceled) {
+		t.Fatalf("leader = %v, want context.Canceled", err)
+	}
+	copy(content, []byte("AFTER!"))
+	close(inner.releaseRun)
+
+	if err := <-waiterErr; err != nil {
+		t.Fatalf("waiter: %v", err)
+	}
+	if got := string(runner.stagedContent()); got != "before" {
+		t.Fatalf("staged content = %q, want original bytes after canceled leader reused its buffer", got)
 	}
 }
 

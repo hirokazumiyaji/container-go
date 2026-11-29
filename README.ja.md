@@ -252,8 +252,8 @@ Go の構造体の性質上、旧 unkeyed literal はコンパイルできませ
 ## 接続エンドポイント
 
 **Apple Container バックエンド**: 既定では各コンテナは `default` vmnet
-ネットワーク上に実 IP を持ち、ホストから直接到達できます。既定ではこの IP
-を使います。
+ネットワーク上に実 IP を持ちます。publish binding がないとき、このライブラリは
+その IP を使い、ホストから到達できる前提で動かします。
 
 - `Host` はコンテナ IP、`MappedPort` はコンテナポートそのまま、`Endpoint`
   はその組み合わせを返します。
@@ -264,6 +264,49 @@ Go の構造体の性質上、旧 unkeyed literal はコンパイルできませ
 特定の publish ポートを使うときは `Endpoint`（または既知ホストと
 `MappedPort`）を優先してください。複数の publish で host IP が異なるとき、
 `Host` は先頭の publish binding のアドレスだけを返します。
+
+コンテナは起動し、アプリケーションの準備完了ログも出ているのに
+`wait.ForListeningPort` がタイムアウトする場合（多くは `no route to host`）、
+起動ログとホストからの疎通を分けて調べてください。`Logs` / `FollowLogs` で
+確認できるのはコンテナ内プロセスの準備だけです。ホストから解決済みの
+`Endpoint` へ dial できるかは別問題です。vmnet アドレスに届かないときは、
+空いているホストポートを loopback に明示公開し、その `Endpoint` を使います。
+
+```go
+package docexample
+
+import (
+    "context"
+    "testing"
+
+    container "github.com/hirokazumiyaji/container-go"
+    "github.com/hirokazumiyaji/container-go/wait"
+)
+
+func TestApplePublishedLoopback(t *testing.T) {
+    ctx := context.Background()
+    ctr, err := container.Run(ctx, "redis:7-alpine",
+        container.WithExposedPorts("6379/tcp"),
+        container.WithPublishedPort("127.0.0.1:16379:6379/tcp"),
+        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
+    )
+    container.Cleanup(t, ctr)
+    if err != nil {
+        t.Fatal(err)
+    }
+
+    endpoint, err := ctr.Endpoint(ctx, "6379/tcp")
+    if err != nil {
+        t.Fatal(err)
+    }
+    _ = endpoint // 例: "127.0.0.1:16379"
+}
+```
+
+`16379` はその実行で空いているホストポートに置き換えてください。
+固定のホストポートを同時実行のテストで共用すると競合します。
+並列にするときはテストごとに別の空きポートを使うか、同じ binding が必要な
+テストを直列化してください。
 
 **Docker バックエンド**: コンテナ IP にはホストから到達できないことが多いため
 （Docker Desktop）、`WithExposedPorts` で宣言したポートはデーモンが割り当てる

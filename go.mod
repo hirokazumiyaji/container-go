@@ -4,5 +4,5 @@ go 1.26.0
 
 require (
 	go.ymotongpoo.com/pbt v0.5.3
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )

@@ -1348,10 +1348,11 @@ func TestReuse(t *testing.T) {
   `WithTestLogger(t)` はコンテナ log を test の間 `t.Logf` へ転送します。
   新規コンテナは履歴を replay し、Docker の reuse attach は時計ずれで直後の log を
   落とさないよう attach の少し前から resume します（Apple は `--since` を持たないため
-  履歴を replay します）。どちらの test logger も CR/CRLF を改行へ正規化し、
-  terminal 制御文字を escape します。
+  履歴を replay します）。どちらの test logger も structural な秘密 pattern と
+  token 境界で一致した設定値を redact し（短すぎる値は対象外）、複数行の PEM
+  秘密鍵 block を抑止し、CR/CRLF を改行へ正規化して terminal 制御文字を escape します。
   `WithTestLogOnFailure(t)` は bounded な代替で、直近 64 KiB を ring buffer に保持し、
-  `t.Cleanup` 時に `t.Failed()` が真のときだけ sanitize 済み log を出力します。
+  `t.Cleanup` 時に `t.Failed()` が真のときだけ redact 済み log を出力します。
 - 各作成は generation label を持ちます。`Terminate`、stopped 再作成経路、
   watchdog reaper は置き換わった generation の削除を拒否します。Docker の
   handle は `docker run` が出力した（または inspect で検証した）immutable ID で

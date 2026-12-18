@@ -80,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Values of secret-named query parameters are redacted everywhere; other query
   values are redacted only as whole tokens and are skipped when shorter than
   four characters or `true`/`false`. Dotted `Bearer` tokens are redacted whole.
+- Redact `WithTestLogger` and `WithTestLogOnFailure` container log output before
+  it reaches `t.Logf`: structural secret patterns are applied, configured
+  values are matched at token boundaries while very short values are left
+  readable, and multi-line PEM private key blocks are suppressed (#458).
 
 ### Performance
 
@@ -224,6 +228,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a waiter can claim creation only after the leader leaves before the flight
   finishes, and a generation abandoned by its leader or left without a receiver
   is discarded so the next `Run` creates a fresh one and reports `Created` (#451).
+- `WithTestLogOnFailure` rejects a typed-nil `testing.TB` with
+  `ErrInvalidOption` instead of panicking in `Cleanup` (#458).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

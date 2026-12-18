@@ -50,7 +50,7 @@ func TestForwardTestLogsSanitizesControlCharacters(t *testing.T) {
 	f := newTestRunner()
 	ctr := runTestContainer(t, f)
 	recorder := &recordingTestLogTB{TB: t}
-	forwardTestLogs(recorder, ctr, strings.NewReader("ready\x1b[31m\r\nnext\rline\n"))
+	forwardTestLogs(recorder, ctr, ctr.testLogRedactor(), strings.NewReader("ready\x1b[31m\r\nnext\rline\n"))
 	joined := strings.Join(recorder.lines, "\n")
 	if strings.Contains(joined, "\x1b") || strings.Contains(joined, "\r") {
 		t.Fatalf("forwarded logs = %q, contain terminal controls", joined)
@@ -200,6 +200,14 @@ func TestWithTestLoggerRejectsTypedNilTB(t *testing.T) {
 		"testing.TB must not be nil")
 }
 
+func TestWithTestLogOnFailureRejectsTypedNilTB(t *testing.T) {
+	var typedNil *testing.T
+	var tb testing.TB = typedNil
+	err := WithTestLogOnFailure(tb)(newConfig())
+	assertPublicValidationError(t, err, "WithTestLogOnFailure", "WithTestLogOnFailure", nil,
+		"testing.TB must not be nil")
+}
+
 // recordingTestLogSink implements testLogSink so buffering and flush behavior
 // can be observed without depending on a real testing.T's output.
 type recordingTestLogSink struct {
@@ -336,7 +344,7 @@ func TestTestLogOnFailureRecordsStreamError(t *testing.T) {
 	sink := &recordingTestLogSink{failed: true}
 	_, cancel := context.WithCancel(context.Background())
 
-	startTestLogOnFailure(sink, ctr, cancel, nil, errors.New("stream refused"))
+	startTestLogOnFailure(sink, ctr, ctr.testLogRedactor(), cancel, nil, errors.New("stream refused"))
 	sink.runCleanups()
 
 	joined := strings.Join(sink.logged(), "\n")
@@ -346,7 +354,7 @@ func TestTestLogOnFailureRecordsStreamError(t *testing.T) {
 
 	passing := &recordingTestLogSink{}
 	_, cancel = context.WithCancel(context.Background())
-	startTestLogOnFailure(passing, ctr, cancel, nil, errors.New("stream refused"))
+	startTestLogOnFailure(passing, ctr, ctr.testLogRedactor(), cancel, nil, errors.New("stream refused"))
 	passing.runCleanups()
 	if logs := passing.logged(); len(logs) != 0 {
 		t.Fatalf("passing test logged a stream setup error: %v", logs)
@@ -357,7 +365,7 @@ func TestWithTestLoggerSanitizesForwardedLines(t *testing.T) {
 	ctr := newBufferedLogContainer(t, "")
 	sink := &recordingTestLogSink{}
 
-	forwardTestLogs(sink, ctr, strings.NewReader("before\x1b[31mred\x1b[0m\rprogress\n"))
+	forwardTestLogs(sink, ctr, ctr.testLogRedactor(), strings.NewReader("before\x1b[31mred\x1b[0m\rprogress\n"))
 
 	logs := sink.logged()
 	joined := strings.Join(logs, "\n")
@@ -369,6 +377,189 @@ func TestWithTestLoggerSanitizesForwardedLines(t *testing.T) {
 	}
 	if !strings.Contains(logs[0], "red") || !strings.Contains(logs[1], "progress") {
 		t.Errorf("forwarded logs = %v", logs)
+	}
+}
+
+func TestWithTestLoggerRedactsDiagnosticSecrets(t *testing.T) {
+	const (
+		secret   = "s3cr3t-minio-root-pass"
+		ordinary = "2026-01-02T15:04:05Z postgresql latest testing"
+	)
+	ctr := newBufferedLogContainer(t, "")
+	ctr.diagnosticRedactorValue = newDiagnosticMatcher([]string{"1", "postgres", "test", secret})
+	sink := &recordingTestLogSink{}
+
+	forwardTestLogs(sink, ctr, ctr.testLogRedactor(), strings.NewReader(ordinary+"\nRootPass: "+secret+"\npassword="+secret+"\n"))
+
+	logs := sink.logged()
+	if len(logs) != 3 {
+		t.Fatalf("forwarded logs = %v, want three lines", logs)
+	}
+	if logs[0] != "myctr: "+ordinary {
+		t.Fatalf("ordinary log line = %q, want readable text %q", logs[0], ordinary)
+	}
+	joined := strings.Join(logs, "\n")
+	if strings.Contains(joined, secret) {
+		t.Fatalf("forwarded logs = %q, contain the configured secret", joined)
+	}
+	if !strings.Contains(logs[1], "RootPass: [REDACTED]") || !strings.Contains(logs[2], "password=[REDACTED]") {
+		t.Fatalf("forwarded logs = %q, want both the configured value and structural assignment redacted", logs)
+	}
+}
+
+func TestTestLogOnFailureRedactsDiagnosticSecrets(t *testing.T) {
+	const (
+		secret   = "s3cr3t-minio-root-pass"
+		ordinary = "2026-01-02T15:04:05Z postgresql latest testing"
+	)
+	ctr := newBufferedLogContainer(t, ordinary+"\nRootPass: "+secret+"\npassword="+secret+"\n")
+	ctr.diagnosticRedactorValue = newDiagnosticMatcher([]string{"1", "postgres", "test", secret})
+	sink := &recordingTestLogSink{failed: true}
+
+	startTestLogger(&config{testLogger: sink, testLogOnFailure: true}, ctr)
+	sink.runCleanups()
+
+	logs := sink.logged()
+	if len(logs) != 3 {
+		t.Fatalf("flushed logs = %v, want three lines", logs)
+	}
+	if logs[0] != "myctr: "+ordinary {
+		t.Fatalf("ordinary log line = %q, want readable text %q", logs[0], ordinary)
+	}
+	joined := strings.Join(logs, "\n")
+	if strings.Contains(joined, secret) {
+		t.Fatalf("flushed logs = %q, contain the configured secret", joined)
+	}
+	if !strings.Contains(logs[1], "RootPass: [REDACTED]") || !strings.Contains(logs[2], "password=[REDACTED]") {
+		t.Fatalf("flushed logs = %q, want both the configured value and structural assignment redacted", logs)
+	}
+}
+
+func TestWithTestLoggerSuppressesMultilinePrivateKey(t *testing.T) {
+	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+	ctr := newBufferedLogContainer(t, "")
+	sink := &recordingTestLogSink{}
+
+	forwardTestLogs(sink, ctr, ctr.testLogRedactor(), strings.NewReader(
+		"before\n-----BEGIN PRIVATE KEY-----\n"+keyBody+"\n-----END PRIVATE KEY-----\nafter\n",
+	))
+
+	logs := sink.logged()
+	joined := strings.Join(logs, "\n")
+	for _, leak := range []string{keyBody, "BEGIN PRIVATE KEY", "END PRIVATE KEY"} {
+		if strings.Contains(joined, leak) {
+			t.Fatalf("forwarded logs = %q, contain private key material %q", joined, leak)
+		}
+	}
+	if len(logs) != 3 || !strings.Contains(logs[0], "before") || !strings.Contains(logs[1], "[REDACTED]") || !strings.Contains(logs[2], "after") {
+		t.Fatalf("forwarded logs = %q, want before, redaction marker, and after", logs)
+	}
+}
+
+func TestTestLogOnFailureSuppressesMultilinePrivateKey(t *testing.T) {
+	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+	ctr := newBufferedLogContainer(t, "before\n-----BEGIN RSA PRIVATE KEY-----\n"+keyBody+"\n-----END RSA PRIVATE KEY-----\nafter\n")
+	sink := &recordingTestLogSink{failed: true}
+
+	startTestLogger(&config{testLogger: sink, testLogOnFailure: true}, ctr)
+	sink.runCleanups()
+
+	logs := sink.logged()
+	joined := strings.Join(logs, "\n")
+	for _, leak := range []string{keyBody, "BEGIN RSA PRIVATE KEY", "END RSA PRIVATE KEY"} {
+		if strings.Contains(joined, leak) {
+			t.Fatalf("flushed logs = %q, contain private key material %q", joined, leak)
+		}
+	}
+	if len(logs) != 3 || !strings.Contains(logs[0], "before") || !strings.Contains(logs[1], "[REDACTED]") || !strings.Contains(logs[2], "after") {
+		t.Fatalf("flushed logs = %q, want before, redaction marker, and after", logs)
+	}
+}
+
+func TestWithTestLoggerPrivateKeyTrackerHandlesInvalidUTF8(t *testing.T) {
+	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "around markers",
+			input: "\xff\xfe -----BEGIN PRIVATE KEY-----\n" + keyBody + "\n-----END PRIVATE KEY-----\xff\nafter\n",
+		},
+		{
+			name:  "inside label",
+			input: "-----BEGIN \xff RSA PRIVATE KEY-----\n" + keyBody + "\n-----END \xff RSA PRIVATE KEY-----\nafter\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctr := newBufferedLogContainer(t, "")
+			sink := &recordingTestLogSink{}
+			forwardTestLogs(sink, ctr, ctr.testLogRedactor(), strings.NewReader(tc.input))
+			joined := strings.Join(sink.logged(), "\n")
+			for _, leak := range []string{keyBody, "BEGIN", "END"} {
+				if strings.Contains(joined, leak) {
+					t.Fatalf("forwarded logs = %q, contain %q", joined, leak)
+				}
+			}
+			if !strings.Contains(joined, "after") {
+				t.Fatalf("forwarded logs = %q, want the line after the private-key block", joined)
+			}
+		})
+	}
+}
+
+func TestCollectTestLogsRedactsAndSuppressesPrivateKey(t *testing.T) {
+	const (
+		secret  = "collect-secret-value"
+		keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+	)
+	ctr := newBufferedLogContainer(t, "")
+	ctr.diagnosticRedactorValue = newDiagnosticMatcher([]string{secret})
+	buffer := newTestLogBuffer()
+
+	collectTestLogs(buffer, ctr, ctr.testLogRedactor(), strings.NewReader(
+		"password="+secret+"\n-----BEGIN PRIVATE KEY-----\n"+keyBody+"\n-----END PRIVATE KEY-----\n",
+	))
+
+	got := buffer.String()
+	for _, leak := range []string{secret, keyBody, "PRIVATE KEY"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("collected logs = %q, contain %q", got, leak)
+		}
+	}
+	if !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("collected logs = %q, want redaction markers", got)
+	}
+}
+
+func TestTestLoggerCapturesRedactorBeforeHandleClearsSecrets(t *testing.T) {
+	const secret = "captured-handle-value-117"
+	reader, writer := io.Pipe()
+	ctr := &Container{
+		id:                      "myctr",
+		runner:                  &singleStreamRunner{fakeRunner: newTestRunner(), stream: reader},
+		eng:                     dockerEngine{},
+		sync:                    &lockPack{uid: dockerFixtureID},
+		created:                 true,
+		diagnosticRedactorValue: newDiagnosticMatcher([]string{secret}),
+	}
+	sink := &recordingTestLogSink{}
+	startTestLogger(&config{testLogger: sink}, ctr)
+	ctr.clearDiagnosticSecrets()
+	if _, err := io.WriteString(writer, "leak "+secret+"\n"); err != nil {
+		t.Fatalf("write stream: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close stream: %v", err)
+	}
+	sink.runCleanups()
+
+	joined := strings.Join(sink.logged(), "\n")
+	if strings.Contains(joined, secret) {
+		t.Fatalf("forwarded logs = %q, contain secret cleared from the handle", joined)
+	}
+	if !strings.Contains(joined, "[REDACTED]") {
+		t.Fatalf("forwarded logs = %q, want the captured redactor to apply", joined)
 	}
 }
 

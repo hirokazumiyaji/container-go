@@ -81,6 +81,9 @@ func (dockerEngine) imageMissingForTarget(err error, target string) bool {
 		if dockerImageMissingStderr(branch) {
 			return true
 		}
+		if dockerImagePlatformMissingStderr(branch) {
+			return true
+		}
 	}
 	return false
 }
@@ -122,6 +125,143 @@ func dockerImageMissingStderr(branch cliErrorBranch) bool {
 		}
 	}
 	return false
+}
+
+// dockerImagePlatformMissingStderr matches the Docker 29 daemon response
+// when the reference exists locally but not for the requested platform:
+//
+//	image with reference <ref> was found but does not provide the specified platform (<platform>)
+//
+// The reference and platform must both agree with the command's own target
+// and --platform argument. Docker normalizes architecture aliases and the
+// amd64 v1 variant before formatting the platform, so the comparison applies
+// the same normalization rather than requiring the raw spellings to match.
+func dockerImagePlatformMissingStderr(branch cliErrorBranch) bool {
+	requested := commandOptionValue(branch.ctx.err.Args, branch.ctx.operation, "--platform")
+	if requested == "" {
+		return false
+	}
+	allowGenericError := genericErrorWrapperAllowed(branch.ctx.err)
+	for _, raw := range splitCLIErrorLines(branch.stderr) {
+		line := trimCLIErrorWrapper(raw, branch.ctx.err, allowGenericError)
+		prefix := "image with reference "
+		if len(line) < len(prefix) || !strings.EqualFold(line[:len(prefix)], prefix) {
+			continue
+		}
+		rest := line[len(prefix):]
+		marker := " was found but does not provide the specified platform ("
+		at := indexFoldASCII(rest, marker)
+		if at < 0 {
+			continue
+		}
+		reference := rest[:at]
+		formatted := rest[at+len(marker):]
+		if !strings.HasSuffix(formatted, ")") {
+			continue
+		}
+		reported := formatted[:len(formatted)-1]
+		if reported == "" || strings.ContainsAny(reported, " \t\r\n") {
+			continue
+		}
+		if strings.TrimSpace(reference) != branch.ctx.target {
+			continue
+		}
+		if !dockerPlatformSelectorMatchesReported(requested, reported) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// indexFoldASCII locates an ASCII marker without rewriting the source string,
+// so the returned byte offset remains safe to slice even when the message
+// contains non-ASCII or invalid UTF-8 text.
+func indexFoldASCII(s, marker string) int {
+	if marker == "" {
+		return 0
+	}
+	for i := 0; i+len(marker) <= len(s); i++ {
+		match := true
+		for j := 0; j < len(marker); j++ {
+			a, b := s[i+j], marker[j]
+			if 'A' <= a && a <= 'Z' {
+				a += 'a' - 'A'
+			}
+			if 'A' <= b && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if a != b {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
+}
+
+// dockerPlatformSelectorMatchesReported compares the --platform selector we
+// passed with the platform Docker formatted in its error. An omitted selector
+// component is unconstrained, matching the repository's platform selector
+// semantics, while every component named by the selector must be present and
+// equal in the reported platform.
+func dockerPlatformSelectorMatchesReported(selector, reported string) bool {
+	return platformSelectorMatches(
+		normalizeDockerPlatformSelector(selector),
+		normalizeDockerPlatformSelector(reported),
+	)
+}
+
+// normalizeDockerPlatformSelector rewrites the architecture aliases, default
+// variant spellings, and bare numeric variants Docker's CLI resolves before
+// the daemon formats the platform. It returns the input unchanged when it is
+// not a platform.
+func normalizeDockerPlatformSelector(platform string) string {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(platform)), "/")
+	if len(parts) == 0 || len(parts) > 3 {
+		return platform
+	}
+	for _, part := range parts {
+		if part == "" {
+			return platform
+		}
+	}
+	if len(parts) > 1 {
+		switch parts[1] {
+		case "x86_64", "x86-64":
+			parts[1] = "amd64"
+		case "aarch64":
+			parts[1] = "arm64"
+		case "i386":
+			parts[1] = "386"
+		case "armhf":
+			parts[1] = "arm"
+		case "armel":
+			parts[1] = "arm"
+			if len(parts) == 2 {
+				parts = append(parts, "v6")
+			}
+		}
+	}
+	if len(parts) == 3 {
+		switch parts[1] {
+		case "arm":
+			if len(parts[2]) == 1 && parts[2][0] >= '5' && parts[2][0] <= '8' {
+				parts[2] = "v" + parts[2]
+			}
+		case "arm64":
+			if parts[2] == "8" {
+				parts[2] = "v8"
+			}
+		}
+	}
+	if len(parts) == 3 && parts[1] == "amd64" && parts[2] == "v1" {
+		parts = parts[:2]
+	}
+	return strings.Join(parts, "/")
 }
 
 // nameConflict matches Docker's duplicate container name error on a

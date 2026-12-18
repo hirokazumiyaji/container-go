@@ -18,6 +18,7 @@ import (
 type backendStderrFixture struct {
 	Name             string `json:"name"`
 	Operation        string `json:"operation"`
+	Platform         string `json:"platform"`
 	Stderr           string `json:"stderr"`
 	NameConflict     bool   `json:"nameConflict"`
 	ImageMissing     bool   `json:"imageMissing"`
@@ -46,10 +47,14 @@ func loadBackendStderrFixtures(t *testing.T, file string) []backendStderrFixture
 	return fixtures
 }
 
-func fixtureArgs(operation string) []string {
+func fixtureArgs(operation, platform string) []string {
 	switch operation {
 	case "image inspect":
-		return []string{"image", "inspect", "redis:7-alpine"}
+		args := []string{"image", "inspect"}
+		if platform != "" {
+			args = append(args, "--platform", platform)
+		}
+		return append(args, "redis:7-alpine")
 	case "run":
 		return []string{"run", "--name", "myctr"}
 	case "rm":
@@ -201,7 +206,7 @@ func TestBackendStderrFixtures(t *testing.T) {
 					}
 					err := &cli.CLIError{
 						Binary:   binary,
-						Args:     fixtureArgs(fixture.Operation),
+						Args:     fixtureArgs(fixture.Operation, fixture.Platform),
 						ExitCode: 1,
 						Stderr:   fixture.Stderr,
 					}

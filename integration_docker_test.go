@@ -3,6 +3,7 @@
 package container_test
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
@@ -22,6 +23,158 @@ import (
 	"github.com/hirokazumiyaji/container-go/internal/integrationtest"
 	"github.com/hirokazumiyaji/container-go/wait"
 )
+
+// TestIntegrationDockerNonNativePlatformImageAbsence covers #448. Docker 29
+// reports "image with reference ... was found but does not provide the
+// specified platform (...)" when the local store only holds another platform
+// variant. PullMissing must treat that as absence and issue the
+// platform-specific pull, while PullNever must return ErrImageNotFound.
+func TestIntegrationDockerNonNativePlatformImageAbsence(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+
+	out, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}").Output()
+	if err != nil {
+		t.Fatalf("docker version: %v", err)
+	}
+	native := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(native, "linux/") {
+		t.Skipf("Docker daemon platform %q is not Linux", native)
+	}
+	nonNative := "linux/amd64"
+	if native == "linux/amd64" {
+		nonNative = "linux/arm64"
+	}
+
+	rootfs := writeDockerImportTarball(t)
+	token := fmt.Sprintf("containergo-platform-%d", os.Getpid())
+	nativeRef := token + ":native"
+	nonNativeRef := token + ":non-native"
+	for _, image := range []struct {
+		platform string
+		ref      string
+	}{
+		{platform: native, ref: nativeRef},
+		{platform: nonNative, ref: nonNativeRef},
+	} {
+		if out, err := exec.CommandContext(ctx, "docker", "import", "--platform", image.platform, rootfs, image.ref).CombinedOutput(); err != nil {
+			t.Fatalf("docker import --platform %s %s: %v: %s", image.platform, image.ref, err, out)
+		}
+	}
+	names := []string{token + "-never-native", token + "-never-non-native", token + "-missing"}
+	t.Cleanup(func() {
+		for _, name := range names {
+			_ = exec.CommandContext(context.Background(), "docker", "rm", "--force", name).Run()
+		}
+		for _, ref := range []string{nativeRef, nonNativeRef} {
+			_ = exec.CommandContext(context.Background(), "docker", "image", "rm", "--force", ref).Run()
+		}
+	})
+
+	// The native image is local; the requested non-native variant is not.
+	_, err = container.Run(ctx, nativeRef,
+		container.WithName(names[0]),
+		container.WithPlatform(nonNative),
+		container.WithPullPolicy(container.PullNever),
+	)
+	if !errors.Is(err, container.ErrImageNotFound) {
+		t.Fatalf("PullNever with non-native platform error = %v, want ErrImageNotFound", err)
+	}
+
+	// The non-native image is local; the requested native variant is not.
+	_, err = container.Run(ctx, nonNativeRef,
+		container.WithName(names[1]),
+		container.WithPlatform(native),
+		container.WithPullPolicy(container.PullNever),
+	)
+	if !errors.Is(err, container.ErrImageNotFound) {
+		t.Fatalf("PullNever with native platform error = %v, want ErrImageNotFound", err)
+	}
+
+	// PullMissing must attempt the platform-specific pull instead of
+	// returning the inspect failure. Stop at the pull so the test does not
+	// depend on registry availability.
+	runner := &platformPullRunner{ExecRunner: &container.ExecRunner{Binary: "docker"}}
+	_, err = container.Run(ctx, nativeRef,
+		container.WithName(names[2]),
+		container.WithPlatform(nonNative),
+		container.WithPullPolicy(container.PullMissing),
+		container.WithRunner(runner),
+	)
+	if err == nil {
+		t.Fatal("PullMissing succeeded even though the stopped pull failed")
+	}
+	if errors.Is(err, container.ErrImageNotFound) {
+		t.Fatalf("PullMissing error = %v, want the pull failure rather than ErrImageNotFound", err)
+	}
+	pulls := runner.pullCalls()
+	want := []string{"pull", "--platform", nonNative, nativeRef}
+	if len(pulls) != 1 || !slices.Equal(pulls[0], want) {
+		t.Fatalf("pull calls = %v, want [%v]", pulls, want)
+	}
+	if runner.runCalls() != 0 {
+		t.Fatalf("run calls = %d, want 0 after the failed pull", runner.runCalls())
+	}
+}
+
+func writeDockerImportTarball(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	content := []byte("container-go integration fixture\n")
+	if err := tw.WriteHeader(&tar.Header{
+		Name: "fixture.txt",
+		Mode: 0o644,
+		Size: int64(len(content)),
+	}); err != nil {
+		t.Fatalf("write tar header: %v", err)
+	}
+	if _, err := tw.Write(content); err != nil {
+		t.Fatalf("write tar content: %v", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "rootfs.tar")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write rootfs tar: %v", err)
+	}
+	return path
+}
+
+type platformPullRunner struct {
+	*container.ExecRunner
+	mu    sync.Mutex
+	pulls [][]string
+	runs  int
+}
+
+func (r *platformPullRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	if len(args) > 0 && (args[0] == "pull" || (args[0] == "image" && len(args) > 1 && args[1] == "pull")) {
+		r.mu.Lock()
+		r.pulls = append(r.pulls, append([]string(nil), args...))
+		r.mu.Unlock()
+		return nil, []byte("pull stopped by test runner"), errors.New("pull stopped by test runner")
+	}
+	if len(args) > 0 && args[0] == "run" {
+		r.mu.Lock()
+		r.runs++
+		r.mu.Unlock()
+	}
+	return r.ExecRunner.Run(ctx, args...)
+}
+
+func (r *platformPullRunner) pullCalls() [][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([][]string(nil), r.pulls...)
+}
+
+func (r *platformPullRunner) runCalls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.runs
+}
 
 // requireDocker routes this test to the Docker backend, or skips/fails per
 // backendPreflight.

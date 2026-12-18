@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -128,20 +129,34 @@ func (r *dockerImageAbsenceRunner) Run(ctx context.Context, args ...string) ([]b
 
 func TestDockerPlatformAndManifestAbsenceDrivePullPolicy(t *testing.T) {
 	cases := []struct {
-		name   string
-		reason string
+		name     string
+		image    string
+		platform string
+		reason   string
 	}{
 		{
-			name:   "platform mismatch",
-			reason: "Error response from daemon: no matching manifest for linux/arm64/v8 in the manifest list entries",
+			name:     "platform mismatch",
+			image:    "docker.io/library/redis:7-alpine",
+			platform: "linux/arm64/v8",
+			reason:   "Error response from daemon: no matching manifest for linux/arm64/v8 in the manifest list entries",
 		},
 		{
-			name:   "manifest unknown",
-			reason: "Error response from daemon: manifest unknown: docker.io/library/redis:7-alpine",
+			name:     "manifest unknown",
+			image:    "docker.io/library/redis:7-alpine",
+			platform: "linux/arm64/v8",
+			reason:   "Error response from daemon: manifest unknown: docker.io/library/redis:7-alpine",
 		},
 		{
-			name:   "manifest unknown code",
-			reason: `Error response from daemon: {"errors":[{"code":"MANIFEST_UNKNOWN","message":"manifest unknown"}]}`,
+			name:     "manifest unknown code",
+			image:    "docker.io/library/redis:7-alpine",
+			platform: "linux/arm64/v8",
+			reason:   `Error response from daemon: {"errors":[{"code":"MANIFEST_UNKNOWN","message":"manifest unknown"}]}`,
+		},
+		{
+			name:     "installed image lacks requested platform",
+			image:    "docker.io/library/redis:7-alpine",
+			platform: "linux/amd64",
+			reason:   "Error response from daemon: image with reference docker.io/library/redis:7-alpine was found but does not provide the specified platform (linux/amd64)",
 		},
 	}
 	for _, tc := range cases {
@@ -152,8 +167,8 @@ func TestDockerPlatformAndManifestAbsenceDrivePullPolicy(t *testing.T) {
 						fakeRunner: newTestRunner(),
 						reason:     tc.reason,
 					}
-					_, err := Run(context.Background(), "docker.io/library/redis:7-alpine",
-						WithName("myctr"), WithPlatform("linux/arm64/v8"), WithPullPolicy(policy),
+					_, err := Run(context.Background(), tc.image,
+						WithName("myctr"), WithPlatform(tc.platform), WithPullPolicy(policy),
 						withRunner(r), withEngine(dockerEngine{}))
 					if policy == PullNever {
 						if !errors.Is(err, ErrImageNotFound) {
@@ -193,6 +208,178 @@ func TestDockerAbsenceMatcherIsOperationScoped(t *testing.T) {
 		Stderr:   "pull access denied: " + reason,
 	}) {
 		t.Fatal("permission error was classified as image absence")
+	}
+}
+
+func TestDockerImagePlatformAbsenceRequiresMatchingTargetAndPlatform(t *testing.T) {
+	const stderr = "Error response from daemon: image with reference redis:7-alpine was found but does not provide the specified platform (linux/amd64)"
+	cases := []struct {
+		name   string
+		args   []string
+		target string
+		stderr string
+		want   bool
+	}{
+		{
+			name:   "matching target and platform",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   true,
+		},
+		{
+			name:   "joined platform option",
+			args:   []string{"image", "inspect", "--platform=linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   true,
+		},
+		{
+			name:   "platform option after target",
+			args:   []string{"image", "inspect", "redis:7-alpine", "--platform", "linux/amd64"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   true,
+		},
+		{
+			name:   "different target in message",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: "Error response from daemon: image with reference other:tag was found but does not provide the specified platform (linux/amd64)",
+			want:   false,
+		},
+		{
+			name:   "different platform in message",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: "Error response from daemon: image with reference redis:7-alpine was found but does not provide the specified platform (linux/arm64)",
+			want:   false,
+		},
+		{
+			name:   "platform selector omitted from argv",
+			args:   []string{"image", "inspect", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   false,
+		},
+		{
+			name:   "platform option terminator before message",
+			args:   []string{"image", "inspect", "--", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   false,
+		},
+		{
+			name:   "pull operation",
+			args:   []string{"pull", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   false,
+		},
+		{
+			name:   "run operation",
+			args:   []string{"run", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr,
+			want:   false,
+		},
+		{
+			name:   "operational failure veto",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: "Error response from daemon: permission denied: " + strings.TrimPrefix(stderr, "Error response from daemon: "),
+			want:   false,
+		},
+		{
+			name:   "trailing suffix",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: stderr + " extra",
+			want:   false,
+		},
+		{
+			name:   "invalid UTF-8 growth in message reference does not panic",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: "Error response from daemon: image with reference \xff\xff\xff was found but does not provide the specified platform (x)",
+			want:   false,
+		},
+		{
+			name:   "non-ASCII growth in message reference does not panic",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "redis:7-alpine",
+			stderr: "Error response from daemon: image with reference \u023a\u023a\u023a\u023a was found but does not provide the specified platform (x)",
+			want:   false,
+		},
+		{
+			name:   "requested target differs from classifier target",
+			args:   []string{"image", "inspect", "--platform", "linux/amd64", "redis:7-alpine"},
+			target: "other:tag",
+			stderr: stderr,
+			want:   false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &cli.CLIError{
+				Binary:   "docker",
+				Args:     tc.args,
+				ExitCode: 1,
+				Stderr:   tc.stderr,
+			}
+			if got := (dockerEngine{}).imageMissingForTarget(err, tc.target); got != tc.want {
+				t.Fatalf("imageMissingForTarget(%q) = %v, want %v", tc.stderr, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDockerPlatformAbsenceMatchesDockerNormalizedPlatform(t *testing.T) {
+	cases := []struct {
+		name     string
+		selector string
+		reported string
+		want     bool
+	}{
+		{name: "exact", selector: "linux/amd64", reported: "linux/amd64", want: true},
+		{name: "x86_64 alias", selector: "linux/x86_64", reported: "linux/amd64", want: true},
+		{name: "x86-64 alias", selector: "linux/x86-64", reported: "linux/amd64", want: true},
+		{name: "amd64 v1 default", selector: "linux/amd64/v1", reported: "linux/amd64", want: true},
+		{name: "aarch64 alias", selector: "linux/aarch64", reported: "linux/arm64", want: true},
+		{name: "aarch64 alias with variant", selector: "linux/aarch64/v8", reported: "linux/arm64/v8", want: true},
+		{name: "armhf alias", selector: "linux/armhf", reported: "linux/arm", want: true},
+		{name: "armhf alias with variant", selector: "linux/armhf/v7", reported: "linux/arm/v7", want: true},
+		{name: "armel alias", selector: "linux/armel", reported: "linux/arm/v6", want: true},
+		{name: "arm numeric v5", selector: "linux/arm/5", reported: "linux/arm/v5", want: true},
+		{name: "arm numeric v6", selector: "linux/arm/6", reported: "linux/arm/v6", want: true},
+		{name: "arm numeric v7", selector: "linux/arm/7", reported: "linux/arm/v7", want: true},
+		{name: "arm numeric v8", selector: "linux/arm/8", reported: "linux/arm/v8", want: true},
+		{name: "arm64 numeric v8", selector: "linux/arm64/8", reported: "linux/arm64/v8", want: true},
+		{name: "armhf numeric variant", selector: "linux/armhf/7", reported: "linux/arm/v7", want: true},
+		{name: "armel numeric variant", selector: "linux/armel/6", reported: "linux/arm/v6", want: true},
+		{name: "os-only selector", selector: "linux", reported: "linux/arm64", want: true},
+		{name: "explicit variant", selector: "linux/arm64/v8", reported: "linux/arm64/v8", want: true},
+		{name: "different architecture", selector: "linux/amd64", reported: "linux/arm64"},
+		{name: "different os", selector: "windows/amd64", reported: "linux/amd64"},
+		{name: "missing requested variant", selector: "linux/arm64/v8", reported: "linux/arm64"},
+		{name: "different variant", selector: "linux/arm/v7", reported: "linux/arm/v6"},
+		{name: "reported platform has no architecture", selector: "linux/amd64", reported: "linux"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &cli.CLIError{
+				Binary:   "docker",
+				Args:     []string{"image", "inspect", "--platform", tc.selector, "redis:7-alpine"},
+				ExitCode: 1,
+				Stderr: fmt.Sprintf(
+					"Error response from daemon: image with reference redis:7-alpine was found but does not provide the specified platform (%s)",
+					tc.reported,
+				),
+			}
+			if got := (dockerEngine{}).imageMissing(err); got != tc.want {
+				t.Fatalf("imageMissing(selector=%q, reported=%q) = %v, want %v", tc.selector, tc.reported, got, tc.want)
+			}
+		})
 	}
 }
 

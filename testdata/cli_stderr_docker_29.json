@@ -16,6 +16,15 @@
     "containerMissing": false
   },
   {
+    "name": "image_platform_missing",
+    "operation": "image inspect",
+    "platform": "linux/amd64",
+    "stderr": "Error response from daemon: image with reference redis:7-alpine was found but does not provide the specified platform (linux/amd64)",
+    "nameConflict": false,
+    "imageMissing": true,
+    "containerMissing": false
+  },
+  {
     "name": "container_missing_inspect",
     "operation": "inspect",
     "stderr": "error: no such object: myctr",

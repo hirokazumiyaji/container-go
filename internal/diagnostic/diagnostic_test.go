@@ -55,6 +55,152 @@ func TestRedactorHandlesStructuralSecretVariants(t *testing.T) {
 	}
 }
 
+func TestRedactorHandlesURLCredentialsMatchingURLParse(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "at sign in password",
+			input: "dial postgres://admin:p@ss99@db:5432/app failed",
+			want:  "dial postgres://admin:" + Redacted + "@db:5432/app failed",
+		},
+		{
+			name:  "colon in password",
+			input: "dial postgres://admin:pa:ss99@db:5432/app failed",
+			want:  "dial postgres://admin:" + Redacted + "@db:5432/app failed",
+		},
+		{
+			name:  "at sign and colon in password",
+			input: "postgres://admin:p@ss:99@db/app",
+			want:  "postgres://admin:" + Redacted + "@db/app",
+		},
+		{
+			name:  "leading colon in password",
+			input: "postgres://admin::p@ss@db/app",
+			want:  "postgres://admin:" + Redacted + "@db/app",
+		},
+		{
+			name:  "empty username",
+			input: "postgres://:p@ss@db",
+			want:  "postgres://:" + Redacted + "@db",
+		},
+		{
+			name:  "scheme relative",
+			input: "//user:pa:ss@host/path",
+			want:  "//user:" + Redacted + "@host/path",
+		},
+		{
+			name:  "query after authority",
+			input: "postgres://admin:p@ss@db?sslmode=disable",
+			want:  "postgres://admin:" + Redacted + "@db?sslmode=disable",
+		},
+		{
+			name:  "fragment after authority",
+			input: "postgres://admin:p@ss@db#frag",
+			want:  "postgres://admin:" + Redacted + "@db#frag",
+		},
+		{
+			name:  "fragment in password",
+			input: "postgres://admin:p#ss@db/app",
+			want:  "postgres://admin:" + Redacted + "@db/app",
+		},
+		{
+			name:  "query in password",
+			input: "postgres://admin:p?ss@db/app",
+			want:  "postgres://admin:" + Redacted + "@db/app",
+		},
+		{
+			name:  "at sign and fragment in password",
+			input: "postgres://admin:p@ss#99@db/app",
+			want:  "postgres://admin:" + Redacted + "@db/app",
+		},
+		{
+			name:  "mysql fragment in password",
+			input: "mysql://root:s3cr#t@tcp(db:3306)/x",
+			want:  "mysql://root:" + Redacted + "@tcp(db:3306)/x",
+		},
+		{
+			name:  "multiple credentials",
+			input: "postgres://admin:p@ss@db/app mysql://root:pa:ss@db/x",
+			want:  "postgres://admin:" + Redacted + "@db/app mysql://root:" + Redacted + "@db/x",
+		},
+		{
+			name:  "json fields preserved",
+			input: `{"dsn":"postgres://u:p@db","note":"x:y@z"}`,
+			want:  `{"dsn":"postgres://u:` + Redacted + `@db","note":"x:y@z"}`,
+		},
+		{
+			name:  "single quoted fields preserved",
+			input: "dsn='postgres://u:p@db' note='x:y@z'",
+			want:  "dsn='postgres://u:" + Redacted + "@db' note='x:y@z'",
+		},
+		{
+			name:  "angle bracket boundary",
+			input: "<postgres://u:p@db>",
+			want:  "<postgres://u:" + Redacted + "@db>",
+		},
+		{
+			name:  "backtick boundary",
+			input: "`postgres://u:p@db`",
+			want:  "`postgres://u:" + Redacted + "@db`",
+		},
+		{
+			name:  "single quote in password",
+			input: "postgres://u:p'ss@db/app",
+			want:  "postgres://u:" + Redacted + "@db/app",
+		},
+		{
+			name:  "double quote in password",
+			input: "postgres://u:p\"ss@db/app",
+			want:  "postgres://u:" + Redacted + "@db/app",
+		},
+		{
+			name:  "less than in password",
+			input: "postgres://u:p<ss@db/app",
+			want:  "postgres://u:" + Redacted + "@db/app",
+		},
+		{
+			name:  "greater than in password",
+			input: "postgres://u:p>ss@db/app",
+			want:  "postgres://u:" + Redacted + "@db/app",
+		},
+		{
+			name:  "backtick in password",
+			input: "postgres://u:p`ss@db/app",
+			want:  "postgres://u:" + Redacted + "@db/app",
+		},
+		{
+			name:  "escaped quote in json password",
+			input: `{"dsn":"postgres://u:p\"ss@db"}`,
+			want:  `{"dsn":"postgres://u:` + Redacted + `@db"}`,
+		},
+		{
+			name:  "host port without userinfo",
+			input: "postgres://db:5432/app",
+			want:  "postgres://db:5432/app",
+		},
+		{
+			name:  "username without password",
+			input: "postgres://admin@db/app",
+			want:  "postgres://admin@db/app",
+		},
+		{
+			name:  "empty password",
+			input: "postgres://admin:@db/app",
+			want:  "postgres://admin:@db/app",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NewRedactor().Text(tt.input); got != tt.want {
+				t.Fatalf("Text(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSecretNameMatchingUsesIdentifierComponents(t *testing.T) {
 	for _, name := range []string{
 		"password", "passwd", "passphrase", "passcode", "pass",

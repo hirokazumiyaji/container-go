@@ -46,6 +46,16 @@ var streamRedactorFuzzSeeds = []streamRedactorSeed{
 		structural: []string{fuzzStreamSecret},
 	},
 	{
+		name:       "url credentials with at and colon",
+		input:      "https://user:pa:ss@" + fuzzStreamSecret + "@example.test/path\n",
+		structural: []string{fuzzStreamSecret},
+	},
+	{
+		name:       "url credentials with fragment and query",
+		input:      "https://user:p#ss?99@" + fuzzStreamSecret + "@example.test/path\n",
+		structural: []string{fuzzStreamSecret},
+	},
+	{
 		name:       "cookie object",
 		input:      `{"cookie":{"session":"` + fuzzStreamSecret + `"}}`,
 		structural: []string{fuzzStreamSecret},
@@ -162,6 +172,8 @@ func TestStreamRedactorIdempotentSeeds(t *testing.T) {
 		`password="` + fuzzStreamSecret + `"`,
 		"Authorization: Bearer " + fuzzStreamToken,
 		"https://user:" + fuzzStreamSecret + "@example.test/path",
+		"https://user:pa:ss@" + fuzzStreamSecret + "@example.test/path",
+		"https://user:p#ss?99@" + fuzzStreamSecret + "@example.test/path",
 		`{"api_key":"` + fuzzStreamSecret + `"}`,
 		`{"cookie":{"session":"` + fuzzStreamSecret + `"}}`,
 		"-----BEGIN PRIVATE KEY-----\n" + fuzzStreamSecret + "\n-----END PRIVATE KEY-----",

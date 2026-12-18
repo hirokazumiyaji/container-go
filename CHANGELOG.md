@@ -405,6 +405,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Include the caller's pull policy and mutable-tag opt-in in the `WithReuse`
   shared flight key so concurrent callers with different image resolution
   policies do not share one leader's result (#453).
+- Keep streaming diagnostic redaction (`RedactTail` and `RedactReader`) from
+  discarding trailing output after structural secret lines when more than 1 MiB
+  follows, redact values that begin on the line after their key, and pass a
+  structural line with its following context through one bounded redaction pass
+  instead of discarding trailing lines (#456).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

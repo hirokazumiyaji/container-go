@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"errors"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -523,6 +524,537 @@ func TestRedactTailIsBoundedAndPreservesReadError(t *testing.T) {
 	}
 	if len(got) > 64 || !strings.Contains(got, "a") {
 		t.Fatalf("tail = %q, want bounded terminal data", got)
+	}
+}
+
+func redactStreamWithOverlap(t *testing.T, input string, overlap int) (string, string) {
+	t.Helper()
+	tail := NewTailBuffer(64 * 1024)
+	var full strings.Builder
+	stream := newStreamProcessor(NewRedactor(), 0, func(part []byte) {
+		full.Write(part)
+		_, _ = tail.Write(part)
+	})
+	stream.overlap = overlap
+	if err := stream.writeString(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.close(); err != nil {
+		t.Fatal(err)
+	}
+	return full.String(), tail.String()
+}
+
+func TestRedactTailKeepsTailBeyondStreamWindow(t *testing.T) {
+	const limit = 64 * 1024
+	const smallOverlap = 256
+	const normalLine = "normal informational log line\n"
+	repeatLog := func(n int) string {
+		return strings.Repeat(normalLine, n/len(normalLine)+1)
+	}
+	const (
+		pemBody   = "pem-body-tail-secret"
+		password  = "hunter2-tail-secret"
+		bearer    = "bearer-tail-secret"
+		jsonValue = "json-tail-secret"
+		folded    = "folded-cookie-secret"
+		rsaBody   = "rsa-body-tail-secret"
+	)
+	smallPEM := "-----BEGIN PRIVATE KEY-----\n" + pemBody +
+		"\n-----END PRIVATE KEY-----\n"
+	smallLog := repeatLog(4 * 1024)
+	tailLog := repeatLog(100 * 1024)
+	mediumLog := repeatLog(80 * 1024)
+	longLine := strings.Repeat("a", 8*1024)
+	largeRSA := "-----BEGIN RSA PRIVATE KEY-----\n" +
+		strings.Repeat("A", 8*1024) + rsaBody +
+		"\n-----END RSA PRIVATE KEY-----\n"
+	overLimit := strings.Repeat("x", 2500*1024)
+	largeLogfmt := strings.Repeat("level=info msg=\"refreshed token\"\n", 65000)
+	largeApostrophe := strings.Repeat("can't refresh token ok\n", 95000)
+	overflowLogs := strings.Repeat("level=info msg=\"refreshed token\"\n", 80000)
+	spaceValue := strings.Repeat("secret value with spaces ", 100000)
+	truncatedKey := "-----BEGIN PRIVATE KEY-----\n" +
+		strings.Repeat("QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n", 10) +
+		"QUFBZQpemtruncatedsecret\n" +
+		strings.Repeat("QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n", 9)
+	twoTruncated := "-----BEGIN PRIVATE KEY-----\n" +
+		"QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\n" +
+		"-----BEGIN RSA PRIVATE KEY-----\n" +
+		"Rk9PQkFSQkFSQkFSQkFSQkFSQkFSQkFSQUJBUg==\n"
+	shortFinal := "-----BEGIN PRIVATE KEY-----\n" +
+		"QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nQUJDREY=\n"
+	cases := []struct {
+		name          string
+		input         string
+		secrets       []string
+		contains      string
+		wantLimit     bool
+		verifyOneShot bool
+		useDefault    bool
+	}{
+		{
+			name:      "small PEM before tail window",
+			input:     "log start\n" + smallPEM + mediumLog + "end visible\n",
+			secrets:   []string{pemBody},
+			wantLimit: true,
+		},
+		{
+			name:      "password before log output",
+			input:     "password=" + password + "\n" + smallLog + "end visible\n",
+			secrets:   []string{password},
+			wantLimit: false,
+		},
+		{
+			name: "bearer token before log output",
+			input: "Authorization: Bearer " + bearer + "\n" + smallLog +
+				"end visible\n",
+			secrets: []string{bearer},
+		},
+		{
+			name: "JSON password before log output",
+			input: `{"password":"` + jsonValue + `"}` + "\n" + smallLog +
+				"end visible\n",
+			secrets: []string{jsonValue},
+		},
+		{
+			name:      "PEM after log output",
+			input:     smallLog + smallPEM + "end visible\n",
+			secrets:   []string{pemBody},
+			wantLimit: false,
+		},
+		{
+			name:    "password before long line",
+			input:   "password=" + password + "\n" + longLine + "\nend visible\n",
+			secrets: []string{password},
+		},
+		{
+			name:    "password marker in long line",
+			input:   longLine + " password=" + password + "\nend visible\n",
+			secrets: []string{password},
+		},
+		{
+			name: "folded header before log output",
+			input: "Set-Cookie: session=" + folded +
+				"\n continued-cookie-value\n" + smallLog + "end visible\n",
+			secrets: []string{folded, "continued-cookie-value"},
+		},
+		{
+			name: "cross-line structural values",
+			input: "password=\nhunter2-tail\nauth=\nauth-value-tail\n" +
+				"password=\n\"quoted-tail\"\npassword\n=separator-tail\n" +
+				"cookies:\n{\"foo\":\"cookie-value-tail\"}\n" +
+				"private_key=QUFBQUFBQUFBQUFBQUFBQUFB\nQUJD=\n" +
+				"Authorization: Bearer bearer-folded-tail\n" +
+				strings.Repeat(" folded-continuation-tail\n", 100) +
+				smallLog + "end visible\n",
+			secrets: []string{
+				"hunter2-tail", "auth-value-tail", "quoted-tail",
+				"separator-tail", "cookie-value-tail", "QUJD=",
+				"bearer-folded-tail", "folded-continuation-tail",
+			},
+			verifyOneShot: true,
+		},
+		{
+			name: "multiple secrets per line",
+			input: "token=abc password=\nhunter2-multi\n" +
+				"token=\"abc\" private_key=QUFBQUFBQUFBQUFBQUFBQUFB\n" +
+				"b64-multi=\n\"password\":\n\"json-multi\"\n" +
+				"export password\n=export-multi\n" +
+				"--password=\n\"flag-multi\"\n" + smallLog + "end visible\n",
+			secrets: []string{
+				"hunter2-multi", "b64-multi=", "json-multi",
+				"export-multi", "flag-multi",
+			},
+			verifyOneShot: true,
+		},
+		{
+			name:      "unterminated quote before log output",
+			input:     "password=\"unterminated-tail\n" + smallLog + "end visible\n",
+			wantLimit: false,
+		},
+		{
+			name:      "unterminated PEM before log output",
+			input:     "-----BEGIN PRIVATE KEY-----\n" + smallLog + "end visible\n",
+			wantLimit: false,
+		},
+		{
+			name:      "unterminated brace before log output",
+			input:     "{\"cookie\":{\n" + smallLog + "end visible\n",
+			wantLimit: false,
+		},
+		{
+			name: "separator on its own line",
+			input: "--token\n:\n'gap-token-secret'\n" +
+				"log: session\n:\n'gap-session-secret'\n" + smallLog +
+				"end visible\n",
+			secrets:       []string{"gap-token-secret", "gap-session-secret"},
+			verifyOneShot: true,
+		},
+		{
+			name: "quoted key with separator on next line",
+			input: "\"auth\"\n:\"quoted-key-secret\"\n" + smallLog +
+				"end visible\n",
+			secrets:       []string{"quoted-key-secret"},
+			verifyOneShot: true,
+		},
+		{
+			name:    "large RSA PEM body",
+			input:   "log start\n" + largeRSA + smallLog + "end visible\n",
+			secrets: []string{rsaBody},
+		},
+		{
+			name:    "two truncated private keys",
+			input:   twoTruncated + smallLog + "end visible\n",
+			secrets: []string{"QUFBQUFBQUFBQUFB", "Rk9PQkFSQkFSQkFSQkFSQkFSQkFSQkFSQUJBUg=="},
+		},
+		{
+			name:    "short final encoded key line",
+			input:   shortFinal + smallLog + "end visible\n",
+			secrets: []string{"QUFBQUFBQUFBQUFB", "QUJDREY="},
+		},
+		{
+			name:    "truncated private key",
+			input:   truncatedKey + smallLog + "end visible\n",
+			secrets: []string{"QUFBZQpemtruncatedsecret"},
+		},
+		{
+			name: "invalid token lines",
+			input: strings.Repeat("invalid token\n", 1000) + smallLog +
+				"end visible\n",
+			contains: "invalid token",
+		},
+		{
+			name: "scope session lines",
+			input: strings.Repeat("scope=\"session\"\n", 1000) + smallLog +
+				"end visible\n",
+			contains: "scope=\"session\"",
+		},
+		{
+			name:       "2.5 MiB token line",
+			input:      "token=" + overLimit + "\n" + tailLog + "end visible\n",
+			secrets:    []string{strings.Repeat("x", 1024)},
+			wantLimit:  true,
+			useDefault: true,
+		},
+		{
+			name:      "logfmt lines ending quote",
+			input:     largeLogfmt + "end visible\n",
+			contains:  "level=info msg=\"refreshed token\"",
+			wantLimit: true,
+		},
+		{
+			name:      "apostrophe token lines",
+			input:     largeApostrophe + "end visible\n",
+			contains:  "can't refresh token ok",
+			wantLimit: true,
+		},
+		{
+			name: "overflow after closed value and unclosed quote",
+			input: "password=\nhunter2\nopened file \"abc\n" + overflowLogs +
+				"end visible\n",
+			secrets: []string{"hunter2"},
+		},
+		{
+			name: "indented folded value then unclosed quote",
+			input: "password:\n  hunter2leak\nopened file \"abc\n" +
+				overflowLogs + "end visible\n",
+			secrets:   []string{"hunter2leak"},
+			wantLimit: true,
+		},
+		{
+			name: "indented quoted folded value then brace",
+			input: "password:\n  \"hunter2leak\"\ncookies: {a\n" +
+				overflowLogs + "end visible\n",
+			secrets:   []string{"hunter2leak"},
+			wantLimit: true,
+		},
+		{
+			name: "huge open value with spaces",
+			input: "password=\n" + spaceValue + "\n" + tailLog +
+				"end visible\n",
+			secrets:   []string{"secret value with spaces"},
+			wantLimit: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			overlap := smallOverlap
+			if tc.useDefault {
+				overlap = MaxStreamOverlap
+			}
+			fullOutput, got := redactStreamWithOverlap(t, tc.input, overlap)
+			wantTail := fullOutput
+			if len(wantTail) > limit {
+				wantTail = wantTail[len(wantTail)-limit:]
+			}
+			if got != wantTail || len(got) == 0 || len(got) > limit ||
+				tc.wantLimit && len(got) != limit {
+				t.Fatalf("tail length = %d (max %d), differs from full output: %v",
+					len(got), limit, got != wantTail)
+			}
+			if !strings.Contains(got, "end visible") ||
+				!strings.Contains(fullOutput, "end visible") {
+				t.Fatal("lost the final visible line")
+			}
+			if tc.contains != "" && !strings.Contains(fullOutput, tc.contains) {
+				t.Fatalf("full streamed output lost %q", tc.contains)
+			}
+			if tc.verifyOneShot {
+				oneShot := NewRedactor().Text(tc.input)
+				for _, secret := range tc.secrets {
+					if !strings.Contains(oneShot, secret) &&
+						strings.Contains(fullOutput, secret) {
+						t.Fatalf("streamed output leaked %q removed by Text", secret)
+					}
+				}
+			}
+			if len(tc.secrets) > 0 {
+				redactedAgain := ""
+				if len(fullOutput) <= 64*1024 {
+					redactedAgain = NewRedactor().Text(fullOutput)
+				}
+				for _, secret := range tc.secrets {
+					if strings.Contains(got, secret) ||
+						strings.Contains(fullOutput, secret) ||
+						strings.Contains(redactedAgain, secret) {
+						t.Fatalf("output contains %q", secret)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRedactTailKeepsPrefixBeforeBoundedGuard(t *testing.T) {
+	logs := strings.Repeat("normal informational log line\n", 3000)
+	for _, guard := range []string{
+		"password=\"unterminated\n",
+		"-----BEGIN PRIVATE KEY-----\n",
+		"{\"cookie\":{\n",
+	} {
+		input := strings.Repeat("prefix visible line\n", 4) + guard +
+			logs + "end visible\n"
+		full, tail := redactStreamWithOverlap(t, input, 256)
+		if !strings.Contains(full, "prefix visible line") ||
+			!strings.Contains(full, "end visible") ||
+			!strings.Contains(tail, "end visible") {
+			t.Fatal("streamed output lost prefix or trailing line")
+		}
+	}
+}
+
+func TestRedactTailKeepsIndentedLinesAfterSecretWordMention(t *testing.T) {
+	input := "Error: token expired\n" +
+		strings.Repeat("  at stack frame\n", 4000) + "end visible\n"
+	full, tail := redactStreamWithOverlap(t, input, 256)
+	if !strings.Contains(full, "at stack frame") ||
+		!strings.Contains(full, "end visible") ||
+		!strings.Contains(tail, "end visible") {
+		t.Fatal("streamed output lost indented lines or trailing line")
+	}
+}
+
+// TestStreamRedactorRandomizedAgainstText generates small inputs that exceed a
+// tiny overlap and checks that values redacted by one-shot Text never survive
+// in the streamed output.
+func TestStreamRedactorRandomizedAgainstText(t *testing.T) {
+	const marker = "ZQrandomsecretmarkQZ"
+	lines := []string{
+		"password=" + marker,
+		"password=\"" + marker + "\"",
+		"password: " + marker,
+		"password=",
+		"password\n=" + marker,
+		"password\n",
+		"token=abc password=",
+		"token=\"abc\" private_key=QUFBQUFBQUFBQUFBQUFBQUFB",
+		"\"password\":\n\"" + marker + "\"",
+		"\"password\":",
+		"cookies:\n{\"foo\":\"" + marker + "\"}",
+		"cookies:",
+		"export password\n=" + marker,
+		"--password=\n\"" + marker + "\"",
+		"Authorization: Bearer " + marker,
+		" Authorization: Bearer " + marker,
+		"private_key=QUFBQUFBQUFBQUFBQUFBQUFB",
+		"private_key=",
+		"QUFBQUFBQUFBQUFBQUFBQUFB",
+		"QUJD=",
+		"-----BEGIN PRIVATE KEY-----",
+		"-----END PRIVATE KEY-----",
+		"{\"cookie\":{\"session\":\"" + marker + "\"}}",
+		"{\"cookie\":{",
+		"\":\"" + marker + "\"",
+		"Error: token expired",
+		"  " + marker,
+		"  indented continuation",
+		marker,
+		"\"" + marker + "\"",
+		"'" + marker + "'",
+		"=",
+		":",
+		"foo=bar",
+		"plain line",
+		"",
+		"\"" + marker + "\":",
+		"\"" + marker + "\" :",
+		"x=\"" + marker + "\"",
+		"cookies: " + marker,
+		"Set-Cookie: sid=" + marker,
+		"Authorization:\n " + marker,
+		"token=abc password=" + marker,
+		"--token",
+		"log: session",
+		":",
+		":\n'" + marker + "'",
+		":'" + marker + "'",
+		":\"" + marker + "\"",
+		"\"auth\"",
+		"\"session\"",
+		"\"cookies\"",
+		"\"auth\"\n:\"" + marker + "\"",
+		"'session'\n:'" + marker + "'",
+	}
+	rng := rand.New(rand.NewSource(456))
+	for iter := 0; iter < 600; iter++ {
+		var input strings.Builder
+		for count := rng.Intn(10) + 1; count > 0; count-- {
+			input.WriteString(lines[rng.Intn(len(lines))])
+			input.WriteByte('\n')
+			if rng.Intn(12) == 0 {
+				input.WriteByte('\n')
+			}
+		}
+		raw := input.String()
+		want := NewRedactor().Text(raw)
+		if strings.Contains(want, marker) {
+			continue
+		}
+		stream := newStreamProcessor(NewRedactor(), 0, nil)
+		stream.overlap = 32
+		if err := stream.write([]byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(stream.output); strings.Contains(got, marker) {
+			t.Fatalf("iter %d stream leaked a value redacted by Text\ninput=%q\ngot=%q",
+				iter, raw, got)
+		}
+	}
+}
+
+func TestRedactTailBatchAbandonKeepsSecretsHidden(t *testing.T) {
+	const secret = "hunter2-batch-secret"
+	const filler = "normal informational log line\n"
+	large := strings.Repeat(filler, 120) + "end visible\n"
+	longLine := strings.Repeat("x", 4*1024)
+	b64 := strings.Repeat("QUFB", 64) + secret
+	inputs := []string{
+		"token=abc password=\n" + secret + longLine + "\n" + large,
+		"export password\n=" + secret + longLine + "\n" + large,
+		"token=\"abc\" private_key=QUFBQUFBQUFBQUFBQUFBQUFB\n" + b64 +
+			longLine + "\n" + large,
+		strings.Repeat("a", 2*1024) + " token=abc password=\n" + secret +
+			"\n" + large,
+	}
+	for _, input := range inputs {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			full, got := redactStreamWithOverlap(t, input, 256)
+			if strings.Contains(full, secret) ||
+				!strings.Contains(full, "end visible") {
+				t.Fatal("full streamed output leaked the secret or lost trailing line")
+			}
+			if strings.Contains(got, secret) || !strings.Contains(got, "end visible") {
+				t.Fatal("tail leaked the secret or lost trailing line")
+			}
+		})
+	}
+}
+
+func TestStreamContinuationWaitsForSplitWrappedLine(t *testing.T) {
+	const secret = "c2VjcmV0LXZhbHVl"
+	firstLine := "private_key=QUFBQUFBQUFBQUFBQUFBQUFB\n"
+	padLen := (streamChunkSize - (len(firstLine)+1)%streamChunkSize) % streamChunkSize
+	if padLen < 16 {
+		padLen += streamChunkSize
+	}
+	prefix := firstLine + strings.Repeat("Q", padLen) + "\n"
+	if len(prefix)%streamChunkSize != 0 {
+		t.Fatalf("test prefix length %d is not chunk aligned", len(prefix))
+	}
+	stream := newStreamProcessor(NewRedactor(), 0, nil)
+	stream.overlap = 256
+	if err := stream.writeString(prefix + "QUFBQUFB"); err != nil {
+		t.Fatal(err)
+	}
+	rest := secret + "\n" +
+		strings.Repeat("normal informational log line\n", 200) +
+		"end visible\n"
+	if err := stream.writeString(rest); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.close(); err != nil {
+		t.Fatal(err)
+	}
+	got := string(stream.output)
+	if strings.Contains(got, secret) || !strings.Contains(got, "end visible") {
+		t.Fatal("split wrapped line leaked its value or lost trailing output")
+	}
+}
+
+func TestStreamKnownMultilineValueDoesNotPinPending(t *testing.T) {
+	const value = "first line\npassword=secretvalue\nlast line"
+	input := value + "\n" + strings.Repeat("normal log line\n", 1000) +
+		"end visible\n"
+	stream := newStreamProcessor(NewContextRedactor(value), 0, nil)
+	stream.overlap = 64
+	for start := 0; start < len(input); start += 32 {
+		end := min(start+32, len(input))
+		if err := stream.write([]byte(input[start:end])); err != nil {
+			t.Fatal(err)
+		}
+		if len(stream.pending) > 4096 {
+			t.Fatalf("pending grew to %d bytes", len(stream.pending))
+		}
+	}
+	if err := stream.close(); err != nil {
+		t.Fatal(err)
+	}
+	got := string(stream.output)
+	if strings.Contains(got, "secretvalue") || !strings.Contains(got, "end visible") {
+		t.Fatalf("output leaked the known value or lost trailing line: %q", got)
+	}
+}
+
+func TestOverflowEncodedIsBounded(t *testing.T) {
+	encoded := strings.Repeat("QUFB", 8) + "\n"
+	body := strings.Repeat(encoded, maxStreamContinuationLines+10)
+	consumed, done := (&overflowDiscard{}).consume([]byte(body))
+	if !done || consumed != maxStreamContinuationLines*len(encoded) {
+		t.Fatalf("encoded body consume = (%d, %v), want (%d, true)",
+			consumed, done, maxStreamContinuationLines*len(encoded))
+	}
+}
+
+func TestBlankOrAssignmentLine(t *testing.T) {
+	for line, want := range map[string]bool{
+		"":                    true,
+		"   \t":               true,
+		"password=next":       true,
+		"api_key=next":        true,
+		"api_key: next":       false,
+		"plain log line":      false,
+		"level=info msg=ok":   false,
+		"=leading assignment": false,
+	} {
+		if got := blankOrAssignmentLine([]byte(line)); got != want {
+			t.Errorf("blankOrAssignmentLine(%q) = %v, want %v", line, got, want)
+		}
 	}
 }
 

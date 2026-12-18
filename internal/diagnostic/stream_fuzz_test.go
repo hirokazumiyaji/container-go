@@ -1,6 +1,7 @@
 package diagnostic
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,8 @@ type streamRedactorSeed struct {
 	name       string
 	input      string
 	structural []string
+	visible    string
+	skipFuzz   bool
 }
 
 // streamRedactorFuzzSeeds covers known values, structural secret forms, and
@@ -81,6 +84,16 @@ var streamRedactorFuzzSeeds = []streamRedactorSeed{
 		input:      "Authorization: Basic " + strings.Repeat("b", 8192) + "\n",
 		structural: []string{strings.Repeat("b", 256)},
 	},
+	{
+		name: "large output and PEM",
+		input: "password=\n" + fuzzStreamSecret + "\n" +
+			strings.Repeat("filler line\n", MaxStreamOverlap/12+1024) +
+			"-----BEGIN PRIVATE KEY-----\n" + fuzzStreamSecret +
+			"\n-----END PRIVATE KEY-----\n" + "tail-visible\n",
+		structural: []string{fuzzStreamSecret, "BEGIN PRIVATE KEY", "END PRIVATE KEY"},
+		visible:    "tail-visible",
+		skipFuzz:   true,
+	},
 }
 
 // TestStreamRedactorSeedCorpus makes the fuzz seeds named table tests. The
@@ -90,12 +103,15 @@ var streamRedactorFuzzSeeds = []streamRedactorSeed{
 func TestStreamRedactorSeedCorpus(t *testing.T) {
 	for _, seed := range streamRedactorFuzzSeeds {
 		t.Run(seed.name, func(t *testing.T) {
+			t.Parallel()
 			t.Run("known values", func(t *testing.T) {
+				t.Parallel()
 				r := NewContextRedactor(fuzzStreamSecrets...)
-				checkStreamRedactorInvariants(t, r, seed.input, fuzzStreamSecrets)
+				checkStreamRedactorInvariants(t, r, seed.input, fuzzStreamSecrets, seed.visible)
 			})
 			t.Run("structural", func(t *testing.T) {
-				checkStreamRedactorInvariants(t, NewRedactor(), seed.input, seed.structural)
+				t.Parallel()
+				checkStreamRedactorInvariants(t, NewRedactor(), seed.input, seed.structural, seed.visible)
 			})
 		})
 	}
@@ -103,11 +119,14 @@ func TestStreamRedactorSeedCorpus(t *testing.T) {
 
 func FuzzStreamRedactor(f *testing.F) {
 	for _, seed := range streamRedactorFuzzSeeds {
+		if seed.skipFuzz {
+			continue
+		}
 		f.Add(seed.input)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
-		checkStreamRedactorInvariants(t, NewContextRedactor(fuzzStreamSecrets...), input, fuzzStreamSecrets)
-		checkStreamRedactorInvariants(t, NewRedactor(), input, nil)
+		checkStreamRedactorInvariants(t, NewContextRedactor(fuzzStreamSecrets...), input, fuzzStreamSecrets, "")
+		checkStreamRedactorInvariants(t, NewRedactor(), input, nil, "")
 	})
 }
 
@@ -116,10 +135,11 @@ func FuzzStreamRedactor(f *testing.F) {
 // second pass to remain safe. The one-shot path returns the whole input when
 // it fits in the streaming window, so any difference means a value was split
 // across writes or a structural value was cut during streaming.
-func checkStreamRedactorInvariants(t *testing.T, r *Redactor, input string, mustRedact []string) {
+func checkStreamRedactorInvariants(t *testing.T, r *Redactor, input string, mustRedact []string, visible string) {
 	t.Helper()
 	if len(input) > MaxStreamOverlap {
-		t.Skip("input exceeds the streaming window")
+		checkLargeStreamRedactorInvariants(t, r, input, mustRedact, visible)
+		return
 	}
 
 	want := r.Text(input)
@@ -159,6 +179,41 @@ func checkStreamRedactorInvariants(t *testing.T, r *Redactor, input string, must
 		t.Errorf("RedactBounded length = %d, want <= 256", len(bounded))
 	}
 	assertRedacted(t, bounded, mustRedact)
+}
+
+func checkLargeStreamRedactorInvariants(t *testing.T, r *Redactor, input string, mustRedact []string, visible string) {
+	t.Helper()
+	const tailLimit = 64 * 1024
+	var full bytes.Buffer
+	if err := r.RedactReader(&full, strings.NewReader(input)); err != nil {
+		t.Fatalf("RedactReader: %v", err)
+	}
+	fullOutput := full.String()
+	tail, err := r.RedactTail(strings.NewReader(input), tailLimit)
+	if err != nil {
+		t.Fatalf("RedactTail: %v", err)
+	}
+	wantTail := fullOutput
+	if len(wantTail) > tailLimit {
+		wantTail = wantTail[len(wantTail)-tailLimit:]
+	}
+	if tail != wantTail || len(tail) > tailLimit {
+		t.Errorf("RedactTail differs from trailing RedactReader output (len %d, want <= %d)", len(tail), tailLimit)
+	}
+	for _, output := range []string{fullOutput, tail} {
+		assertRedacted(t, output, mustRedact)
+		if strings.ContainsAny(output, "\x00\r\n\x1b") {
+			t.Errorf("streamed output left terminal controls in %q", output)
+		}
+		if visible != "" && !strings.Contains(output, visible) {
+			t.Errorf("streamed output lost visible trailer %q", visible)
+		}
+	}
+	again := r.Text(tail)
+	assertRedacted(t, again, mustRedact)
+	if strings.ContainsAny(again, "\x00\r\n\x1b") {
+		t.Errorf("second redaction pass left terminal controls in %q", again)
+	}
 }
 
 // TestStreamRedactorIdempotentSeeds pins the forms where repeating Text must

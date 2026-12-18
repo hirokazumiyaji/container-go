@@ -1,6 +1,8 @@
 package container
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,11 +24,11 @@ import (
 
 const defaultTestDockerVersion = `{"Client":{"Version":"29.7.0"},"Server":{"Version":"29.7.0","Os":"linux"}}`
 
-// cpRunner materializes files for container-to-host copies.
+// cpRunner serves container-to-stdout tar archives for copy-out tests.
 type cpRunner struct {
 	*fakeRunner
 	fileContent   string
-	materialize   func(dst string) error
+	tarStream     []byte
 	containerID   string
 	versionOutput string
 	versionErr    error
@@ -64,19 +66,21 @@ func (c *cpRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, err
 		// A container spec (id:/path) is not a host path. Match the
 		// known container ID rather than looking for a colon, since a
 		// Windows host path can also contain a drive-letter colon.
-		if c.isContainerSpec(args[1]) {
-			dst := args[2]
-			if c.materialize != nil {
-				if err := c.materialize(dst); err != nil {
-					return nil, nil, err
-				}
-			} else if err := os.WriteFile(dst, []byte(c.fileContent), 0o600); err != nil {
+		if len(args) >= 3 && c.isContainerSpec(args[1]) && args[2] == "-" {
+			archive, err := c.tarOutput()
+			if err != nil {
 				return nil, nil, err
 			}
+			return archive, nil, nil
 		}
 		return nil, nil, nil
 	}
 	return c.fakeRunner.Run(ctx, args...)
+}
+
+func (c *cpRunner) RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (cli.OutputStats, error) {
+	out, errOut, err := c.Run(ctx, args...)
+	return writeTestRunnerOutput(stdout, stderr, out, errOut, err)
 }
 
 func (c *cpRunner) setBinary(b string) { //nolint:unparam // satisfies the runner capability; the test always pins docker
@@ -136,6 +140,8 @@ func copyStagingEntryCount(t *testing.T, root string) int {
 }
 
 func TestCopyFileFromContainerRejectsAppleBackendBeforeCLI(t *testing.T) {
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 	f := &cpRunner{fakeRunner: newTestRunner(), fileContent: "must not be copied"}
 	ctr := runTestContainer(t, f)
 
@@ -145,6 +151,9 @@ func TestCopyFileFromContainerRejectsAppleBackendBeforeCLI(t *testing.T) {
 	}
 	if call := f.callWith("cp"); call != nil {
 		t.Fatalf("Apple copy-out invoked CLI: %v", call)
+	}
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after Apple copy-out rejection", after, before)
 	}
 }
 
@@ -254,16 +263,16 @@ func TestCpRunnerRecognizesDriveLikeContainerID(t *testing.T) {
 		containerID: "C",
 		fileContent: "copied",
 	}
-	dst := filepath.Join(t.TempDir(), "payload")
-	if _, _, err := f.Run(context.Background(), "cp", "C:/out/file", dst); err != nil {
+	stdout, _, err := f.Run(context.Background(), "cp", "C:/out/file", "-")
+	if err != nil {
 		t.Fatalf("cp: %v", err)
 	}
-	data, err := os.ReadFile(dst)
+	archive, err := singleFileTarArchive("payload", []byte("copied"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "copied" {
-		t.Errorf("copied content = %q", data)
+	if !bytes.Equal(stdout, archive) {
+		t.Fatalf("cp stdout = %d bytes, want archive of %d bytes", len(stdout), len(archive))
 	}
 }
 
@@ -334,10 +343,18 @@ func TestCopyToContainerRejectsMissingHostPath(t *testing.T) {
 
 func TestCopyFileFromContainerReadsAndCleansUp(t *testing.T) {
 	skipIfCopyFileOpenUnsupported(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 	f := &cpRunner{fakeRunner: newTestRunner(), fileContent: "result data"}
 	ctr := runCopyDockerTestContainer(t, f)
 
-	rc, err := ctr.CopyFileFromContainer(context.Background(), "/out/result.txt")
+	var tmpPath string
+	rc, err := ctr.copyFileFromContainer(context.Background(), "/out/result.txt", copyOutHooks{
+		openFile: func(dst string) (*os.File, error) {
+			tmpPath = dst
+			return openCopyFile(dst)
+		},
+	})
 	if err != nil {
 		t.Fatalf("CopyFileFromContainer: %v", err)
 	}
@@ -350,12 +367,20 @@ func TestCopyFileFromContainerReadsAndCleansUp(t *testing.T) {
 	if call[1] != strings.Repeat("a", 64)+":/out/result.txt" {
 		t.Errorf("cp src = %q", call[1])
 	}
-	tmpPath := call[2]
+	if call[2] != "-" {
+		t.Errorf("cp destination = %q, want -", call[2])
+	}
+	if tmpPath == "" {
+		t.Fatal("staging path was not opened")
+	}
 	if err := rc.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
 		t.Errorf("temp copy %q still exists after Close", tmpPath)
+	}
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after reader close", after, before)
 	}
 }
 
@@ -402,15 +427,17 @@ func TestCopyFileFromContainerBoundsReadsAfterFileGrowth(t *testing.T) {
 	before := copyStagingEntryCount(t, root)
 	var dst string
 	f := &cpRunner{
-		fakeRunner: newTestRunner(),
-		materialize: func(path string) error {
-			dst = path
-			return os.WriteFile(path, []byte("initial"), 0o600)
-		},
+		fakeRunner:  newTestRunner(),
+		fileContent: "initial",
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
-	rc, err := ctr.CopyFileFromContainer(context.Background(), "/out/file")
+	rc, err := ctr.copyFileFromContainer(context.Background(), "/out/file", copyOutHooks{
+		openFile: func(path string) (*os.File, error) {
+			dst = path
+			return openCopyFile(path)
+		},
+	})
 	if err != nil {
 		t.Fatalf("CopyFileFromContainer: %v", err)
 	}
@@ -541,7 +568,13 @@ func TestCopyFileFromContainerUsesCleanPOSIXPathAndFixedDestination(t *testing.T
 	f := &cpRunner{fakeRunner: newTestRunner(), fileContent: "safe", containerID: uid}
 	ctr := runCopyDockerTestContainer(t, f)
 
-	rc, err := ctr.CopyFileFromContainer(context.Background(), "/a/b/..")
+	var dst string
+	rc, err := ctr.copyFileFromContainer(context.Background(), "/a/b/..", copyOutHooks{
+		openFile: func(path string) (*os.File, error) {
+			dst = path
+			return openCopyFile(path)
+		},
+	})
 	if err != nil {
 		t.Fatalf("CopyFileFromContainer: %v", err)
 	}
@@ -554,7 +587,9 @@ func TestCopyFileFromContainerUsesCleanPOSIXPathAndFixedDestination(t *testing.T
 	if call[1] != uid+":/a" {
 		t.Errorf("cp source = %q, want cleaned POSIX path", call[1])
 	}
-	dst := call[2]
+	if call[2] != "-" {
+		t.Errorf("cp destination = %q, want streaming stdout marker -", call[2])
+	}
 	if filepath.Base(dst) != "payload" {
 		t.Errorf("copy destination = %q, want fixed payload name", dst)
 	}
@@ -572,30 +607,21 @@ func TestCopyFileFromContainerUsesCleanPOSIXPathAndFixedDestination(t *testing.T
 
 func TestCopyFileFromContainerRejectsSymlinkWithoutReadingTarget(t *testing.T) {
 	skipIfCopyFileOpenUnsupported(t)
-	secretDir := t.TempDir()
-	secret := filepath.Join(secretDir, "host-secret")
-	if err := os.WriteFile(secret, []byte("host secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var linkErr error
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "link",
+		Typeflag: tar.TypeSymlink,
+		Linkname: "/host-secret",
+	}})
 	f := &cpRunner{
 		fakeRunner:  newTestRunner(),
 		containerID: strings.Repeat("a", 64),
-		materialize: func(dst string) error {
-			linkErr = os.Symlink(secret, dst)
-			return linkErr
-		},
+		tarStream:   archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
 	rc, err := ctr.CopyFileFromContainer(context.Background(), "/container/link")
-	if linkErr != nil {
-		if rc != nil {
-			_ = rc.Close()
-		}
-		t.Skipf("symlink creation unavailable: %v", linkErr)
-	}
 	if rc != nil {
 		_ = rc.Close()
 		t.Fatal("symlink target returned a reader")
@@ -606,16 +632,23 @@ func TestCopyFileFromContainerRejectsSymlinkWithoutReadingTarget(t *testing.T) {
 	if !errors.Is(err, ErrCopyFileNotRegular) {
 		t.Errorf("symlink error = %v, want ErrCopyFileNotRegular", err)
 	}
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after symlink rejection", after, before)
+	}
 }
 
 func TestCopyFileFromContainerRejectsCopiedDirectory(t *testing.T) {
 	skipIfCopyFileOpenUnsupported(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "container/dir",
+		Typeflag: tar.TypeDir,
+	}})
 	f := &cpRunner{
 		fakeRunner:  newTestRunner(),
 		containerID: strings.Repeat("a", 64),
-		materialize: func(dst string) error {
-			return os.Mkdir(dst, 0o700)
-		},
+		tarStream:   archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -626,6 +659,9 @@ func TestCopyFileFromContainerRejectsCopiedDirectory(t *testing.T) {
 	if !errors.Is(err, ErrCopyFileNotRegular) {
 		t.Errorf("directory error = %v, want ErrCopyFileNotRegular", err)
 	}
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after directory rejection", after, before)
+	}
 }
 
 func TestCopyFileFromContainerRejectsOversizedFileAndCleansUp(t *testing.T) {
@@ -633,21 +669,15 @@ func TestCopyFileFromContainerRejectsOversizedFileAndCleansUp(t *testing.T) {
 	root := copyStagingTestRoot(t)
 	before := copyStagingEntryCount(t, root)
 
-	var dst string
+	archive := tarHeaderOnlyArchive(t, tar.Header{
+		Name:     "large",
+		Mode:     0o600,
+		Typeflag: tar.TypeReg,
+		Size:     MaxCopyFileFromContainerSize + 1,
+	})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(path string) error {
-			dst = path
-			file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				return err
-			}
-			if err := file.Truncate(MaxCopyFileFromContainerSize + 1); err != nil {
-				_ = file.Close()
-				return err
-			}
-			return file.Close()
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -659,50 +689,23 @@ func TestCopyFileFromContainerRejectsOversizedFileAndCleansUp(t *testing.T) {
 	if !errors.Is(err, ErrCopyFileFromContainerTooLarge) {
 		t.Fatalf("error = %v, want ErrCopyFileFromContainerTooLarge", err)
 	}
-	if dst == "" {
-		t.Fatal("copy destination was not recorded")
-	}
-	if _, statErr := os.Lstat(filepath.Dir(dst)); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Errorf("private staging directory %q remains after size rejection: %v", filepath.Dir(dst), statErr)
-	}
 	if after := copyStagingEntryCount(t, root); after != before {
 		t.Errorf("staging entries = %d, want %d after size rejection", after, before)
 	}
 }
 
-func TestCopyFileFromContainerCleansReadOnlyExtractedDirectory(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX permission bits are not meaningful on Windows")
-	}
+func TestCopyFileFromContainerCleansPrivateDirectoryAfterRejectedDirectory(t *testing.T) {
 	skipIfCopyFileOpenUnsupported(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 
-	var dst string
-	t.Cleanup(func() {
-		if dst == "" {
-			return
-		}
-		_ = os.Chmod(filepath.Join(dst, "nested"), 0o700)
-		_ = os.Chmod(dst, 0o700)
-	})
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "container/dir",
+		Typeflag: tar.TypeDir,
+	}})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(path string) error {
-			dst = path
-			if err := os.Mkdir(path, 0o700); err != nil {
-				return err
-			}
-			nested := filepath.Join(path, "nested")
-			if err := os.Mkdir(nested, 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(nested, "data.txt"), []byte("data"), 0o400); err != nil {
-				return err
-			}
-			if err := os.Chmod(nested, 0o500); err != nil {
-				return err
-			}
-			return os.Chmod(path, 0o500)
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -714,11 +717,8 @@ func TestCopyFileFromContainerCleansReadOnlyExtractedDirectory(t *testing.T) {
 	if !errors.Is(err, ErrCopyFileNotRegular) {
 		t.Fatalf("error = %v, want ErrCopyFileNotRegular", err)
 	}
-	if dst == "" {
-		t.Fatal("copy destination was not recorded")
-	}
-	if _, statErr := os.Lstat(filepath.Dir(dst)); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Errorf("read-only private staging directory %q remains after rejection: %v", filepath.Dir(dst), statErr)
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after directory rejection", after, before)
 	}
 }
 
@@ -742,8 +742,18 @@ func (r *copyOutFailureRunner) Run(ctx context.Context, args ...string) ([]byte,
 	return r.cpRunner.Run(ctx, args...)
 }
 
+func (r *copyOutFailureRunner) RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (cli.OutputStats, error) {
+	if len(args) > 0 && args[0] == "cp" {
+		_, _, err := r.Run(ctx, args...)
+		return cli.OutputStats{}, err
+	}
+	return r.cpRunner.RunTo(ctx, stdout, stderr, args...)
+}
+
 func TestCopyFileFromContainerClassifiesAndRedactsCpFailure(t *testing.T) {
 	skipIfCopyFileOpenUnsupported(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 	runner := &copyOutFailureRunner{cpRunner: &cpRunner{fakeRunner: newTestRunner()}}
 	ctr := runCopyDockerTestContainer(t, runner)
 	target := ctr.operationTarget()
@@ -764,13 +774,13 @@ func TestCopyFileFromContainerClassifiesAndRedactsCpFailure(t *testing.T) {
 	if call == nil {
 		t.Fatal("cp call not recorded")
 	}
-	if _, statErr := os.Lstat(filepath.Dir(call[2])); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Errorf("private staging directory %q remains after cp failure: %v", filepath.Dir(call[2]), statErr)
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after cp failure", after, before)
 	}
 }
 
-// dockerCopyRunner serves Docker-shaped responses and materializes the host
-// side of a container-to-host cp so CopyFileFromContainer can read it back.
+// dockerCopyRunner serves Docker-shaped responses and streams a tar archive
+// from a container-to-stdout cp so CopyFileFromContainer can read it back.
 // The container UID is the one `docker run --detach` printed, so the handle
 // is bound to a real full container ID rather than a hand-injected one.
 type dockerCopyRunner struct {
@@ -781,18 +791,23 @@ type dockerCopyRunner struct {
 func (c *dockerCopyRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	if args[0] == "cp" {
 		c.calls = append(c.calls, args)
-		// Materialize only for container→host copies. Host destinations on
-		// Windows contain a drive-letter colon (C:\...), so checking the
-		// destination for ":" would skip writing the payload entirely.
-		// Container paths are POSIX and always appear as id:/path.
-		if strings.Contains(args[1], ":/") {
-			if err := os.WriteFile(args[2], []byte(c.fileContent), 0o600); err != nil {
+		// Stream only for container-to-stdout copies. Container paths are
+		// POSIX and always appear as id:/path.
+		if len(args) >= 3 && strings.Contains(args[1], ":/") && args[2] == "-" {
+			archive, err := singleFileTarArchive("payload", []byte(c.fileContent))
+			if err != nil {
 				return nil, nil, err
 			}
+			return archive, nil, nil
 		}
 		return nil, nil, nil
 	}
 	return c.dockerRunner.Run(ctx, args...)
+}
+
+func (c *dockerCopyRunner) RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (cli.OutputStats, error) {
+	out, errOut, err := c.Run(ctx, args...)
+	return writeTestRunnerOutput(stdout, stderr, out, errOut, err)
 }
 
 func newDockerCopyRunner(t *testing.T, fileContent string) *dockerCopyRunner {

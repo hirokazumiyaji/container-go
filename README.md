@@ -177,9 +177,16 @@ after that tag.
 ## Copy-out backend capability
 
 `CopyFileFromContainer` is supported only by the Docker backend when the
-host provides safe file-open semantics. This library verifies that the
-materialized result is a regular file and does not claim that every Docker
-host can represent every container file type. Apple Container's
+host provides safe file-open semantics. Docker streams the tar archive from
+`docker cp <id>:<path> -`; the single regular-file entry's header is checked
+before its body is written to a private bounded file, and the CLI is
+terminated as soon as the header reports a size above
+`MaxCopyFileFromContainerSize`. Non-regular archive entries are rejected with
+`ErrCopyFileNotRegular` without staging them on the host. The configured
+runner must implement the streaming `RunTo` extension (`ExecRunner` does); a
+custom runner that only implements `Run` fails closed with
+`ErrCopyFileFromContainerUnsupported` instead of buffering the copy-out
+stream in memory. Apple Container's
 `container cp` has no type-preserving/no-follow copy-out mode; it can
 dereference or consume links and special files before host-side validation.
 On Apple Container, `CopyFileFromContainer` therefore returns

@@ -3,25 +3,29 @@
 package container
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/hirokazumiyaji/container-go/internal/cli"
 )
 
 func TestCopyFileFromContainerRejectsFIFOWithoutOpeningIt(t *testing.T) {
 	copyStagingTestRoot(t)
 
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "fifo",
+		Typeflag: tar.TypeFifo,
+	}})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(dst string) error {
-			return syscall.Mkfifo(dst, 0o600)
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -45,12 +49,7 @@ func TestCopyFileFromContainerRejectsFIFOWithoutOpeningIt(t *testing.T) {
 }
 
 func TestCopyFileFromContainerHonorsCanceledContextBeforeOpen(t *testing.T) {
-	f := &cpRunner{
-		fakeRunner: newTestRunner(),
-		materialize: func(dst string) error {
-			return syscall.Mkfifo(dst, 0o600)
-		},
-	}
+	f := &cpRunner{fakeRunner: newTestRunner()}
 	ctr := runCopyDockerTestContainer(t, f)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -87,16 +86,24 @@ func (r *cancelAfterCopyRunner) Run(ctx context.Context, args ...string) ([]byte
 	return stdout, stderr, err
 }
 
-func TestCopyFileFromContainerHonorsCancellationAfterCopyBeforeFIFOOpen(t *testing.T) {
-	copyStagingTestRoot(t)
+func (r *cancelAfterCopyRunner) RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (cli.OutputStats, error) {
+	out, errOut, err := r.cpRunner.Run(ctx, args...)
+	stats, writeErr := writeTestRunnerOutput(stdout, stderr, out, errOut, err)
+	if writeErr == nil && len(args) > 0 && args[0] == "cp" {
+		r.cancel()
+	}
+	return stats, writeErr
+}
+
+func TestCopyFileFromContainerHonorsCancellationAfterCopy(t *testing.T) {
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	f := &cpRunner{
-		fakeRunner: newTestRunner(),
-		materialize: func(dst string) error {
-			return syscall.Mkfifo(dst, 0o600)
-		},
+		fakeRunner:  newTestRunner(),
+		fileContent: "data",
 	}
 	runner := &cancelAfterCopyRunner{cpRunner: f, cancel: cancel}
 	ctr := runCopyDockerTestContainer(t, runner)
@@ -127,36 +134,26 @@ func TestCopyFileFromContainerHonorsCancellationAfterCopyBeforeFIFOOpen(t *testi
 	}
 
 	call := f.callWith("cp")
-	if len(call) < 3 {
+	if len(call) < 3 || call[2] != "-" {
 		t.Fatalf("copy call = %v", call)
 	}
-	if _, statErr := os.Stat(call[2]); !os.IsNotExist(statErr) {
-		t.Errorf("temporary copy %q remains after cancellation: %v", call[2], statErr)
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after cancellation", after, before)
 	}
 }
 
 func TestCopyFileFromContainerRejectsUnixSocket(t *testing.T) {
-	var listener *net.UnixListener
-	var socketErr error
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "socket",
+		Typeflag: 's',
+	}})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(dst string) error {
-			listener, socketErr = net.ListenUnix("unix", &net.UnixAddr{Name: dst, Net: "unix"})
-			return socketErr
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
 	rc, err := ctr.CopyFileFromContainer(context.Background(), "/container/socket")
-	if listener != nil {
-		defer listener.Close()
-	}
-	if socketErr != nil {
-		if rc != nil {
-			_ = rc.Close()
-		}
-		t.Skipf("Unix socket creation unavailable: %v", socketErr)
-	}
 	if rc != nil {
 		_ = rc.Close()
 		t.Fatal("Unix socket returned a reader")
@@ -169,24 +166,14 @@ func TestCopyFileFromContainerRejectsUnixSocket(t *testing.T) {
 	}
 }
 
-// Device nodes require a privileged or otherwise capable host to
-// materialize, so this test skips explicitly when a hard link cannot be
-// created for the fake runner.
-func TestCopyFileFromContainerRejectsDeviceWhenHostAllowsIt(t *testing.T) {
-	const devicePath = "/dev/null"
-	probe := filepath.Join(t.TempDir(), "device")
-	if err := os.Link(devicePath, probe); err != nil {
-		t.Skipf("device-node materialization unavailable: %v", err)
-	}
-	if err := os.Remove(probe); err != nil {
-		t.Fatalf("remove device probe: %v", err)
-	}
-
+func TestCopyFileFromContainerRejectsDeviceTarEntry(t *testing.T) {
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "device",
+		Typeflag: tar.TypeChar,
+	}})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(dst string) error {
-			return os.Link(devicePath, dst)
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -204,15 +191,16 @@ func TestCopyFileFromContainerRejectsDeviceWhenHostAllowsIt(t *testing.T) {
 }
 
 func TestCopyFileFromContainerRemovesPrivateDirectoryAfterRejectedTarget(t *testing.T) {
-	copyStagingTestRoot(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
 
-	var dst string
+	archive := tarTestArchive(t, tarTestEntry{header: tar.Header{
+		Name:     "fifo",
+		Typeflag: tar.TypeFifo,
+	}})
 	f := &cpRunner{
 		fakeRunner: newTestRunner(),
-		materialize: func(path string) error {
-			dst = path
-			return syscall.Mkfifo(path, 0o600)
-		},
+		tarStream:  archive,
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 
@@ -223,11 +211,8 @@ func TestCopyFileFromContainerRemovesPrivateDirectoryAfterRejectedTarget(t *test
 	if !errors.Is(err, ErrCopyFileNotRegular) {
 		t.Errorf("FIFO cleanup error = %v, want ErrCopyFileNotRegular", err)
 	}
-	if dst == "" {
-		t.Fatal("copy destination was not recorded")
-	}
-	if _, err := os.Stat(filepath.Dir(dst)); !os.IsNotExist(err) {
-		t.Errorf("private copy directory %q remains after rejection", filepath.Dir(dst))
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after rejection", after, before)
 	}
 }
 

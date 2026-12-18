@@ -365,14 +365,17 @@ var ErrCopySourceChanged = errors.New("copy source changed while staging")
 var ErrCopyFileNotRegular = errors.New("copied container path is not a regular file")
 
 // ErrCopyFileFromContainerTooLarge reports that a regular file copied out of
-// a container exceeds MaxCopyFileFromContainerSize. The private staging
-// directory is removed before the error is returned.
+// a container exceeds MaxCopyFileFromContainerSize. The CLI stream is aborted
+// once the tar header reports the excess, before the body is written to the
+// host, and the private staging directory is removed before the error is
+// returned.
 var ErrCopyFileFromContainerTooLarge = errors.New("copied container file exceeds size limit")
 
 // ErrCopyFileFromContainerUnsupported reports that the selected backend
 // or host cannot safely perform a file copy-out. This includes Docker
-// client/server versions below the supported copy-out minimum. The method
-// fails before invoking `cp` when the backend, host, or version cannot
+// client/server versions below the supported copy-out minimum, and runners
+// that do not implement the streaming RunTo extension. The method fails
+// before invoking `cp` when the backend, host, runner, or version cannot
 // preserve and validate file types.
 var ErrCopyFileFromContainerUnsupported = errors.New("CopyFileFromContainer is not safely supported by this backend or host")
 

@@ -326,11 +326,16 @@ func (c *Container) checkCopyFileFromContainerVersion(ctx context.Context, copyO
 // blocking on special files. Docker copy-out also requires client and
 // server versions >=29.7.0. Apple Container, unsupported hosts, and
 // unsupported Docker versions return ErrCopyFileFromContainerUnsupported
-// before invoking the backend's copy-out command. The copied regular file
-// must not exceed MaxCopyFileFromContainerSize. The returned reader provides
-// only Read and Close: a read past that limit, for example after the copy
-// grows, fails with ErrCopyFileFromContainerTooLarge. Close releases the
-// temporary copy and removes its private staging directory.
+// before invoking the backend's copy-out command. Runners that do not
+// implement the streaming RunTo extension fail closed with the same error
+// instead of buffering the copy-out stream in memory. The backend streams a
+// tar archive to stdout; its single regular-file header is checked before any
+// body bytes reach the host, and the CLI is aborted as soon as the header
+// size exceeds MaxCopyFileFromContainerSize. The body is written to a private
+// bounded file. The returned reader provides only Read and Close: a read past
+// that limit, for example after the copy grows, fails with
+// ErrCopyFileFromContainerTooLarge. Close releases the temporary copy and
+// removes its private staging directory.
 func (c *Container) CopyFileFromContainer(ctx context.Context, containerPath string) (io.ReadCloser, error) {
 	return c.copyFileFromContainer(ctx, containerPath, copyOutHooks{})
 }
@@ -369,6 +374,13 @@ func (c *Container) copyFileFromContainer(ctx context.Context, containerPath str
 	copyOut, ok := c.eng.(engineCopyOut)
 	if !ok {
 		return nil, c.publicError(unsupportedCopyOut(c.eng))
+	}
+	if !copyOutRunnerStreams(c.runner) {
+		return nil, c.publicError(fmt.Errorf(
+			"%w: runner %T does not support streaming copy-out output",
+			ErrCopyFileFromContainerUnsupported,
+			c.runner,
+		))
 	}
 	if err := checkCopyFileOpenCapability(); err != nil {
 		return nil, c.publicError(err)
@@ -413,12 +425,8 @@ func (c *Container) copyFileFromContainer(ctx context.Context, containerPath str
 	if err := ctx.Err(); err != nil {
 		return nil, c.publicError(err)
 	}
-	if _, _, err := c.runner.Run(qCtx, copyOut.copyFromArgs(target, containerPath, dst)...); err != nil {
-		classified := wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "cp"), "cp", target, c.id)
-		return nil, c.redactError(classified, target, containerPath)
-	}
-	if err := qCtx.Err(); err != nil {
-		return nil, c.publicError(err)
+	if err := c.streamCopyFileFromContainer(ctx, qCtx, target, containerPath, requestedPath, dst, copyOut); err != nil {
+		return nil, err
 	}
 
 	info, err := lstatCopyFile(dst)

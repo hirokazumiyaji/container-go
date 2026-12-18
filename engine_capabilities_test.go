@@ -120,7 +120,7 @@ func TestSharedCommandBuildersBuildBackendArgv(t *testing.T) {
 		{"apple kill default", (appleEngine{}).killArgs("ctr", ""), []string{"kill", "ctr"}},
 		{"docker copy in", (dockerEngine{}).copyToArgs("ctr", "/host", "/ctr"), []string{"cp", "/host", "ctr:/ctr"}},
 		{"apple copy in", (appleEngine{}).copyToArgs("ctr", "/host", "/ctr"), []string{"cp", "/host", "ctr:/ctr"}},
-		{"docker copy out", (dockerEngine{}).copyFromArgs("ctr", "/ctr", "/host"), []string{"cp", "ctr:/ctr", "/host"}},
+		{"docker copy out", (dockerEngine{}).copyFromArgs("ctr", "/ctr"), []string{"cp", "ctr:/ctr", "-"}},
 		{"docker exec", (dockerEngine{}).execArgs("ctr", execCfg, "/env", []string{"true"}), []string{"exec", "--env-file", "/env", "--user", "1000", "--workdir", "/work", "ctr", "true"}},
 		{"apple exec", (appleEngine{}).execArgs("ctr", execCfg, "/env", []string{"true"}), []string{"exec", "--env-file", "/env", "--user", "1000", "--workdir", "/work", "ctr", "true"}},
 		{"docker logs follow", (dockerEngine{}).logsFollowArgs("ctr"), []string{"logs", "--follow", "ctr"}},

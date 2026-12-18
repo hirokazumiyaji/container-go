@@ -98,9 +98,11 @@ treated as verified. This is not an exhaustive compatibility claim for every
   or consume symlinks, FIFOs, and device nodes before the host can inspect
   the result. `CopyFileFromContainer` therefore fails closed on Apple
   Container with `ErrCopyFileFromContainerUnsupported`; Docker requires
-  client and server versions >=29.7.0 for the type-preserving extractor,
-  then retains the host-side Lstat/open checks where the host supports the
-  required flags, and otherwise fails closed.
+  client and server versions >=29.7.0 and streams the copy-out tar archive
+  to stdout, rejecting non-regular entries and over-limit headers before
+  writing the body to a private bounded file, then retains the host-side
+  Lstat/open checks where the host supports the required flags, and
+  otherwise fails closed.
 - `--rm` removal leaves anonymous volumes behind.
 - Error classification depends on the backend binary, command, and
   anchored CLI stderr forms owned by `engine_apple_errors.go` and
@@ -599,19 +601,30 @@ context; `Cleanup` and `StrictCleanup` pass a context bounded by
 budget is retained.
 
 `CopyFileFromContainer` is a Docker-only copy-out operation that requires
-safe host file-open semantics. The method verifies the materialized result
-is a regular file, but does not claim that every Docker host can represent
-every container file type. Apple Container's CLI cannot preserve or reject
-all source file types before the host opens the result, so the method
-returns `ErrCopyFileFromContainerUnsupported` without invoking `container
-cp`. Docker copy-out requires both the client and server to be at least
-29.7.0; the method verifies those versions before creating its private
-temporary directory or invoking `docker cp`, and fails closed with the same
-error if verification fails. Hosts without no-follow/nonblocking file-open
-support fail closed with the same error. On Windows, Go 1.23 through 1.25 do
-not propagate the required Windows file flags through `os.OpenFile`, so
-Docker copy-out requires Go 1.26 or newer. `CopyToContainer` remains
-available on both backends.
+safe host file-open semantics. Docker streams the tar archive from `docker
+cp <id>:<path> -` to stdout. The archive must contain one regular-file entry;
+its header is checked before any body bytes reach the host, and the CLI is
+terminated as soon as the header reports a size above
+`MaxCopyFileFromContainerSize`. The body is copied through a bounded writer
+into a private 0600 file, so an over-limit or non-regular entry is rejected
+without staging its bytes on the host. After extraction the private file is
+checked with Lstat and opened without following links, and the opened
+descriptor must identify the inspected file. Apple Container's CLI cannot
+preserve or reject all source file types before the host opens the result
+and does not implement the streaming copy-out, so the method returns
+`ErrCopyFileFromContainerUnsupported` without invoking `container cp`.
+The configured runner must implement the streaming `RunTo` extension
+(`ExecRunner` does); a custom runner that only implements `Run` fails closed
+with the same error instead of buffering the copy-out stream in memory.
+Docker copy-out requires both the client and server to be at least 29.7.0;
+the method verifies those versions before creating its private temporary
+directory or invoking `docker cp`, and fails closed with the same error if
+verification fails. Hosts without no-follow/nonblocking file-open support
+fail closed with the same error. On Windows, Go 1.23 through 1.25 do not
+propagate the required Windows file flags through `os.OpenFile`, so Docker
+copy-out requires Go 1.26 or newer. The returned reader remains bounded by
+`MaxCopyFileFromContainerSize` if the staged file grows after the copy.
+`CopyToContainer` remains available on both backends.
 
 `CopyToContainer` accepts a regular file or directory and opens every
 source entry once without following a final link; directory children are
@@ -1461,8 +1474,8 @@ and cancellation paths.
   not let `container run` perform an implicit fetch
 - `ErrImageIdentityMismatch`: inspect returned an identity for a
   different image; the mutable-tag fallback is not used
-- `ErrCopyFileNotRegular`: a Docker copy-out destination is not a regular
-  file
+- `ErrCopyFileNotRegular`: a Docker copy-out archive entry is not a regular
+  file, or the staged copy was replaced before it was opened
 - `ErrCopyFileFromContainerUnsupported`: the selected backend or host
   cannot perform a type-safe copy-out (Apple Container, Docker client or
   server below 29.7.0, hosts without the required open flags, or Windows

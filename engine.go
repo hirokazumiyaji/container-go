@@ -288,13 +288,14 @@ type engineLifecycleExtensions interface {
 }
 
 // engineCopyOut is the optional role for copying one file out of a container
-// with its type preserved. The presence of the interface is the support
-// decision: a backend without it fails copy-out with
+// by streaming a tar archive from the backend CLI. The presence of the
+// interface is the support decision: a backend without it fails copy-out with
 // ErrCopyFileFromContainerUnsupported before any CLI call, so no no-op
 // capability check method is needed.
 type engineCopyOut interface {
-	// copyFromArgs builds the backend's copy-out argv.
-	copyFromArgs(id, containerPath, hostPath string) []string
+	// copyFromArgs builds the backend's copy-out argv that streams a tar
+	// archive to stdout ("-").
+	copyFromArgs(id, containerPath string) []string
 	// checkCopyFileFromContainerVersion verifies backend-specific
 	// minimum versions before a copy-out creates a private temp directory.
 	checkCopyFileFromContainerVersion(ctx context.Context, runner cli.Runner, timeouts opTimeouts) error
@@ -485,9 +486,10 @@ func copyToArgsFor(id, hostPath, containerPath string) []string {
 	return []string{"cp", hostPath, id + ":" + containerPath}
 }
 
-// copyFromArgsFor builds the shared copy-out argv.
-func copyFromArgsFor(id, containerPath, hostPath string) []string {
-	return []string{"cp", id + ":" + containerPath, hostPath}
+// copyFromArgsFor builds the shared copy-out argv that streams a tar archive
+// to stdout instead of extracting it to a host path.
+func copyFromArgsFor(id, containerPath string) []string {
+	return []string{"cp", id + ":" + containerPath, "-"}
 }
 
 // execArgsFor builds the shared exec argv. Both backends accept -i to keep the

@@ -56,6 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that grows after inspection cannot escape the limit. The returned reader now
   provides only `Read` and `Close`; it no longer exposes `*os.File` methods
   such as `Seek` or `ReadAt` through type assertions.
+- Stream `CopyFileFromContainer` from `docker cp <id>:<path> -` and inspect the
+  tar header before writing the body to the host, aborting the CLI as soon as
+  the header reports a size above `MaxCopyFileFromContainerSize`. An oversized
+  file can no longer fill the private staging directory before it is rejected.
+  A custom runner that only implements `Run` now fails closed with
+  `ErrCopyFileFromContainerUnsupported` instead of buffering the whole copy-out
+  stream in memory before the header can be rejected.
 - Windows copy staging requires an allow ACE for the current user in the
   staging DACL; Administrators or SYSTEM entries alone no longer pass.
 - Remove a one-off fallback staging parent together with the operation's

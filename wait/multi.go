@@ -34,9 +34,10 @@ func (s *AllStrategy) clone() *AllStrategy {
 }
 
 // WithStartupTimeout bounds the total time spent waiting across all
-// strategies in the sequence. A non-positive d leaves the sequence
-// unbounded, relying on each strategy's own startup timeout. Negative
-// values retain the original composite-wait compatibility meaning.
+// strategies in the sequence. The composite is unbounded by default; a
+// non-positive d leaves the sequence unbounded, relying on each strategy's
+// own startup timeout. Negative values retain the original composite-wait
+// compatibility meaning.
 func (s *AllStrategy) WithStartupTimeout(d time.Duration) *AllStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
@@ -200,9 +201,10 @@ func (s *AnyStrategy) clone() *AnyStrategy {
 }
 
 // WithStartupTimeout bounds the total time spent waiting for any
-// strategy to succeed. A non-positive d leaves the wait unbounded,
-// relying on each strategy's own startup timeout. Negative values
-// retain the original composite-wait compatibility meaning.
+// strategy to succeed. The composite is unbounded by default; a non-positive
+// d leaves the wait unbounded, relying on each strategy's own startup
+// timeout. Negative values retain the original composite-wait compatibility
+// meaning.
 func (s *AnyStrategy) WithStartupTimeout(d time.Duration) *AnyStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d

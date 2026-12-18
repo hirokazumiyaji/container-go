@@ -1,6 +1,7 @@
 // Package wait provides startup readiness strategies for containers.
-// Apple Container has no healthcheck or wait primitive, so every
-// strategy here probes from the client side.
+// Most strategies probe from the client side. ForHealthcheck waits on
+// Docker's HEALTHCHECK status, and ForExit waits for a one-shot
+// container to stop.
 package wait
 
 import (

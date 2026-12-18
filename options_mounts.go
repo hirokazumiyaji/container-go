@@ -30,7 +30,7 @@ type MountType int
 var volumeNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
 const (
-	// MountBind mounts a host directory (virtiofs).
+	// MountBind mounts a host directory.
 	MountBind MountType = iota
 	// MountVolume mounts a named volume. Docker managed cleanup preserves
 	// named volumes, including volumes backed by a custom driver.

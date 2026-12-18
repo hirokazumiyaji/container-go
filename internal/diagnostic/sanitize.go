@@ -18,6 +18,14 @@ func Sanitize(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
+		if s[i] >= 0x20 && s[i] < 0x7f {
+			start := i
+			for i < len(s) && s[i] >= 0x20 && s[i] < 0x7f {
+				i++
+			}
+			b.WriteString(s[start:i])
+			continue
+		}
 		if s[i] == 0x1b {
 			b.WriteString(`\x1b`)
 			i += ansiSequenceLen(s[i:])

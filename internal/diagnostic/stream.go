@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -19,8 +20,11 @@ const (
 	// Explicit values and their expanded encodings must fit within this window;
 	// streams reject a redactor that cannot protect them safely. Oversized
 	// structural lines are discarded rather than partially emitted.
-	MaxStreamOverlap         = 1024 * 1024
-	streamChunkSize          = 32 * 1024
+	MaxStreamOverlap = 1024 * 1024
+	streamChunkSize  = 32 * 1024
+	// streamMatchOverlap is the bounded context overlap rescanned between
+	// chunks so a structural marker or key-to-separator gap split across a
+	// read is still detected.
 	streamMatchOverlap       = 256
 	maxStreamValueCandidates = 65536
 	// maxStreamContinuationLines bounds how many wrapped value lines follow a
@@ -52,6 +56,7 @@ type streamProcessor struct {
 	done             bool
 	discard          *overflowDiscard
 	structuralTail   []byte
+	scanBuf          []byte
 	structuralLine   int64
 	structuralStarts []int64
 	structuralHead   int
@@ -61,6 +66,18 @@ type streamProcessor struct {
 	redactCache      map[string]string
 	configErr        error
 	emit             func([]byte)
+	deferRaw         bool
+	deferWindow      int
+	deferLimit       int
+	deferred         []deferredChunk
+	deferredHead     int
+	deferredBytes    int
+}
+
+type deferredChunk struct {
+	data        []byte
+	redacted    bool
+	streamStart bool
 }
 
 type streamContext struct {
@@ -180,9 +197,11 @@ func (p *streamProcessor) writeString(input string) error {
 }
 
 func (p *streamProcessor) observe(input []byte) {
-	scan := make([]byte, 0, len(p.structuralTail)+len(input))
-	scan = append(scan, p.structuralTail...)
-	scan = append(scan, input...)
+	// Scan only the new bytes plus a bounded overlap of the previous chunk.
+	// A partial line is not rescanned from its start as it grows.
+	p.scanBuf = append(p.scanBuf[:0], p.structuralTail...)
+	p.scanBuf = append(p.scanBuf, input...)
+	scan := p.scanBuf
 	base := p.pendingStart + int64(len(p.pending)) - int64(len(p.structuralTail))
 	pos := 0
 	if p.structuralLine > base {
@@ -202,10 +221,12 @@ func (p *streamProcessor) observe(input []byte) {
 		p.structuralLine = base + int64(pos+next+1)
 		pos += next + 1
 	}
+	full := scan
 	if len(scan) > streamMatchOverlap {
 		scan = scan[len(scan)-streamMatchOverlap:]
 	}
 	p.structuralTail = append(p.structuralTail[:0], scan...)
+	p.scanBuf = full[:0]
 }
 
 func (p *streamProcessor) recordStructuralStart(start int64) {
@@ -250,6 +271,15 @@ func (p *streamProcessor) dropStructuralStart() {
 
 func (p *streamProcessor) scanValueMatches() {
 	pendingEnd := p.pendingStart + int64(len(p.pending))
+	if len(p.index.hashes) == 0 {
+		p.nextShortScan = pendingEnd
+		longEnd := pendingEnd - 3
+		if longEnd < p.pendingStart {
+			longEnd = p.pendingStart
+		}
+		p.nextValueScan = longEnd
+		return
+	}
 	if p.nextShortScan < p.pendingStart {
 		p.nextShortScan = p.pendingStart
 	}
@@ -521,6 +551,9 @@ func (o *overflowDiscard) consume(data []byte) (int, bool) {
 }
 
 func isStructuralLine(line []byte) bool {
+	if !structuralCandidateMarkers.containsNormalizedBytes(line) {
+		return false
+	}
 	if structural, _ := scanSecretLine(line); structural {
 		return true
 	}
@@ -530,16 +563,7 @@ func isStructuralLine(line []byte) bool {
 	if secretHeaderLine(line) {
 		return true
 	}
-	for _, marker := range [][]byte{
-		[]byte("bearer "), []byte("basic "), []byte("eyj"),
-		[]byte("--password"), []byte("--token"), []byte("--secret"),
-		[]byte("--env"), []byte("--label"), []byte("cookie:"), []byte("set-cookie:"),
-	} {
-		if containsFoldASCII(line, marker) {
-			return true
-		}
-	}
-	return hasSecretMarkerBytes(line)
+	return structuralMarkers.containsBytes(line)
 }
 
 func scanSecretLine(line []byte) (structural, open bool) {
@@ -648,27 +672,55 @@ func quotedSecretKeySuffix(line []byte) bool {
 	return false
 }
 
+// secretHeaderLine mirrors headerRE.FindStringSubmatch followed by
+// isSecretHeader without running the regexp engine: it reports whether the
+// first header-shaped match in line names a secret header.
 func secretHeaderLine(line []byte) bool {
 	if bytes.IndexByte(line, ':') < 0 {
 		return false
 	}
-	match := headerRE.FindStringSubmatch(string(line))
-	return len(match) == 4 && isSecretHeader(match[2])
+	if hasNonASCIIBytes(line) {
+		match := headerRE.FindStringSubmatch(string(line))
+		return len(match) == 4 && isSecretHeader(match[2])
+	}
+	for i := 0; i < len(line); i++ {
+		if i > 0 && line[i-1] != ' ' && line[i-1] != '\t' && line[i-1] != '\n' {
+			continue
+		}
+		if !isHeaderNameStartByte(line[i]) {
+			continue
+		}
+		j := i + 1
+		for j < len(line) && isHeaderNameByte(line[j]) {
+			j++
+		}
+		k := j
+		for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
+			k++
+		}
+		if k >= len(line) || line[k] != ':' {
+			continue
+		}
+		return isSecretHeader(string(line[i:j]))
+	}
+	return false
 }
 
-func hasSecretMarkerBytes(line []byte) bool {
-	for _, marker := range [][]byte{
-		[]byte("password"), []byte("passwd"), []byte("secret"), []byte("token"), []byte("api-key"),
-		[]byte("api_key"), []byte("apikey"), []byte("access-key"), []byte("access_key"), []byte("accesskey"),
-		[]byte("private-key"), []byte("private_key"), []byte("privatekey"), []byte("client-secret"),
-		[]byte("client_secret"), []byte("clientsecret"), []byte("credential"), []byte("credentials"),
-		[]byte("authorization"), []byte("signature"), []byte("jwt"),
-	} {
-		if containsFoldASCII(line, marker) {
+func hasNonASCIIBytes(s []byte) bool {
+	for _, c := range s {
+		if c >= utf8.RuneSelf {
 			return true
 		}
 	}
 	return false
+}
+
+func isHeaderNameStartByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func isHeaderNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-'
 }
 
 func flagNamePrefix(line []byte, i int) bool {
@@ -780,11 +832,17 @@ func pemEndMarker(line []byte) []byte {
 }
 
 func cookieObjectBrace(line []byte) int {
-	for i := 0; i+len("cookie") <= len(line); i++ {
-		if i > 0 && isNameByte(line[i-1]) {
-			continue
+	if !containsFoldASCII(line, []byte("cookie")) {
+		return -1
+	}
+	for offset := 0; offset < len(line); {
+		i := indexFoldASCII(line[offset:], []byte("cookie"))
+		if i < 0 {
+			return -1
 		}
-		if !bytes.EqualFold(line[i:i+len("cookie")], []byte("cookie")) {
+		i += offset
+		offset = i + 1
+		if i > 0 && isNameByte(line[i-1]) {
 			continue
 		}
 		keyEnd := i + len("cookie")
@@ -1277,31 +1335,69 @@ func (p *streamProcessor) redactCached(text string, streamStart bool) string {
 	return out
 }
 
-func indexFoldASCII(s, substr []byte) int {
-	if len(substr) == 0 {
-		return 0
-	}
-	for i := 0; i+len(substr) <= len(s); i++ {
-		if bytes.EqualFold(s[i:i+len(substr)], substr) {
-			return i
-		}
-	}
-	return -1
-}
-
-func containsFoldASCII(s, substr []byte) bool {
-	return indexFoldASCII(s, substr) >= 0
-}
-
 func (p *streamProcessor) emitSafe(raw string) {
 	if raw == "" {
 		return
 	}
 	start := p.pendingStart - int64(len(raw))
+	if p.deferRaw {
+		p.appendDeferred([]byte(raw), false, start == 0)
+		return
+	}
 	p.emitRedacted([]byte(p.redactText(raw, start == 0)))
 }
 
+func (p *streamProcessor) appendDeferred(data []byte, redacted, streamStart bool) {
+	if p.deferWindow <= 0 {
+		return
+	}
+	if len(data) > p.deferWindow {
+		if !redacted {
+			data = []byte(p.redactText(string(data), streamStart))
+		}
+		data = data[max(0, len(data)-p.deferWindow):]
+		redacted = true
+	}
+	p.deferred = append(p.deferred, deferredChunk{data: data, redacted: redacted, streamStart: streamStart})
+	p.deferredBytes += len(data)
+	// Evict only chunks the remaining queue still does not need to cover the
+	// window, so one large structural batch does not get dropped for a small
+	// following chunk.
+	for p.deferredBytes-len(p.deferred[p.deferredHead].data) >= p.deferWindow {
+		p.deferredBytes -= len(p.deferred[p.deferredHead].data)
+		p.deferred[p.deferredHead] = deferredChunk{}
+		p.deferredHead++
+	}
+	if p.deferredHead > 32 && p.deferredHead*2 >= len(p.deferred) {
+		n := copy(p.deferred, p.deferred[p.deferredHead:])
+		p.deferred = p.deferred[:n]
+		p.deferredHead = 0
+	}
+}
+
+func (p *streamProcessor) deferredTail() string {
+	if p.deferLimit <= 0 {
+		return ""
+	}
+	out := make([]byte, 0, min(p.deferLimit, p.deferredBytes))
+	for _, chunk := range p.deferred[p.deferredHead:] {
+		if chunk.redacted {
+			out = append(out, chunk.data...)
+			continue
+		}
+		out = append(out, p.redactText(string(chunk.data), chunk.streamStart)...)
+	}
+	if len(out) > p.deferLimit {
+		out = out[len(out)-p.deferLimit:]
+	}
+	return string(out)
+}
+
 func (p *streamProcessor) emitRedacted(safe []byte) {
+	if p.deferRaw {
+		p.appendDeferred(safe, true, false)
+		return
+	}
 	if p.limit > 0 && len(p.output) >= p.limit {
 		p.done = true
 		p.pending = nil
@@ -1454,10 +1550,47 @@ func (t *TailBuffer) String() string {
 
 // RedactTail streams src through r into a fixed-size safe tail. It never
 // retains the complete input and returns any terminal read error separately.
+// The complete input still drives the streaming state (redaction context,
+// overlap, and value matching), but only the newest limit plus overlap bytes of
+// streamed output are redacted and retained. Older chunks are evicted from the
+// front only while the chunks behind them still cover that window. If
+// redaction of the retained chunks produces fewer than limit bytes, the result
+// is a shorter safe suffix of the full streamed output.
 func (r *Redactor) RedactTail(src io.Reader, limit int) (string, error) {
-	tail := NewTailBuffer(limit)
-	err := r.RedactReader(tail, src)
-	return tail.String(), err
+	if limit < 0 {
+		limit = 0
+	}
+	processor := newStreamProcessor(r, 0, nil)
+	if processor.configErr != nil {
+		return "", processor.configErr
+	}
+	processor.deferRaw = true
+	if limit > 0 {
+		processor.deferWindow = limit + processor.overlap
+	}
+	processor.deferLimit = limit
+	buf := make([]byte, streamChunkSize)
+	var readErr error
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if writeErr := processor.write(buf[:n]); writeErr != nil {
+				return "", writeErr
+			}
+		}
+		if err != nil {
+			readErr = err
+			break
+		}
+	}
+	if err := processor.close(); err != nil {
+		return "", err
+	}
+	tail := processor.deferredTail()
+	if readErr == io.EOF {
+		readErr = nil
+	}
+	return tail, readErr
 }
 
 var _ io.Writer = (*TailBuffer)(nil)

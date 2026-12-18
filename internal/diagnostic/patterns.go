@@ -90,6 +90,9 @@ func attachedFlag(arg string) (flag, value string, ok bool) {
 }
 
 func redactCookieObjects(s string) string {
+	if !containsFoldASCIIString(s, "cookie") {
+		return s
+	}
 	var b strings.Builder
 	last := 0
 	for i := 0; i < len(s); {
@@ -183,10 +186,16 @@ func matchingBrace(s string, start int) int {
 }
 
 func redactPEM(s string) string {
+	if !strings.Contains(s, "-----BEGIN ") {
+		return s
+	}
 	return pemRE.ReplaceAllString(s, Redacted)
 }
 
 func redactHeaders(s string) string {
+	if strings.IndexByte(s, ':') < 0 || !secretNameMarkers.containsNormalizedString(s) {
+		return s
+	}
 	redact := func(re *regexp.Regexp) string {
 		return re.ReplaceAllStringFunc(s, func(match string) string {
 			parts := re.FindStringSubmatch(match)
@@ -207,6 +216,9 @@ func redactHeaders(s string) string {
 }
 
 func redactAuth(s string) string {
+	if !containsFoldASCIIString(s, "basic") && !containsFoldASCIIString(s, "bearer") {
+		return s
+	}
 	return basicRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := basicRE.FindStringSubmatch(match)
 		if len(parts) != 5 {
@@ -224,37 +236,58 @@ func redactAuth(s string) string {
 }
 
 func redactQuotedAssignments(s string) string {
-	s = doubleQuotedRE.ReplaceAllStringFunc(s, func(match string) string {
-		parts := doubleQuotedRE.FindStringSubmatch(match)
-		if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
-			return match
+	if !secretNameMarkers.containsNormalizedString(s) {
+		return s
+	}
+	hasColon := strings.IndexByte(s, ':') >= 0
+	hasEquals := strings.IndexByte(s, '=') >= 0
+	hasDouble := strings.IndexByte(s, '"') >= 0
+	hasSingle := strings.IndexByte(s, '\'') >= 0
+	if hasColon && hasDouble {
+		s = doubleQuotedRE.ReplaceAllStringFunc(s, func(match string) string {
+			parts := doubleQuotedRE.FindStringSubmatch(match)
+			if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
+				return match
+			}
+			return parts[1] + Redacted + parts[3]
+		})
+	}
+	if hasColon && hasSingle {
+		s = singleQuotedRE.ReplaceAllStringFunc(s, func(match string) string {
+			parts := singleQuotedRE.FindStringSubmatch(match)
+			if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
+				return match
+			}
+			return parts[1] + Redacted + parts[3]
+		})
+	}
+	if hasColon || hasEquals {
+		if hasDouble {
+			s = doubleValueRE.ReplaceAllStringFunc(s, func(match string) string {
+				parts := doubleValueRE.FindStringSubmatch(match)
+				if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
+					return match
+				}
+				return parts[1] + `"` + Redacted + parts[3]
+			})
 		}
-		return parts[1] + Redacted + parts[3]
-	})
-	s = singleQuotedRE.ReplaceAllStringFunc(s, func(match string) string {
-		parts := singleQuotedRE.FindStringSubmatch(match)
-		if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
-			return match
+		if hasSingle {
+			s = singleValueRE.ReplaceAllStringFunc(s, func(match string) string {
+				parts := singleValueRE.FindStringSubmatch(match)
+				if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
+					return match
+				}
+				return parts[1] + `'` + Redacted + parts[3]
+			})
 		}
-		return parts[1] + Redacted + parts[3]
-	})
-	s = doubleValueRE.ReplaceAllStringFunc(s, func(match string) string {
-		parts := doubleValueRE.FindStringSubmatch(match)
-		if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
-			return match
-		}
-		return parts[1] + `"` + Redacted + parts[3]
-	})
-	return singleValueRE.ReplaceAllStringFunc(s, func(match string) string {
-		parts := singleValueRE.FindStringSubmatch(match)
-		if len(parts) != 4 || !nameFromAssignment(parts[1]) || parts[2] == "" || parts[2] == Redacted {
-			return match
-		}
-		return parts[1] + `'` + Redacted + parts[3]
-	})
+	}
+	return s
 }
 
 func redactShortAttached(s string) string {
+	if !hasShortFlagCandidate(s) {
+		return s
+	}
 	s = shortAttachedRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := shortAttachedRE.FindStringSubmatch(match)
 		if len(parts) != 4 || parts[3] == "" {
@@ -271,7 +304,26 @@ func redactShortAttached(s string) string {
 	})
 }
 
+func hasShortFlagCandidate(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] != '-' {
+			continue
+		}
+		if i > 0 && s[i-1] != ' ' && s[i-1] != '\t' {
+			continue
+		}
+		switch s[i+1] {
+		case 'e', 'v', 'p', 'f', 'l':
+			return true
+		}
+	}
+	return false
+}
+
 func redactFlags(s string) string {
+	if !strings.Contains(s, "--") {
+		return s
+	}
 	return flagValueRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := flagValueRE.FindStringSubmatch(match)
 		if len(parts) != 4 || !isSensitiveFlag(strings.TrimSpace(parts[2])) && !isOpaqueFlag(strings.TrimSpace(parts[2])) {
@@ -282,6 +334,9 @@ func redactFlags(s string) string {
 }
 
 func redactUnquotedAssignments(s string) string {
+	if (strings.IndexByte(s, '=') < 0 && strings.IndexByte(s, ':') < 0) || !secretNameMarkers.containsNormalizedString(s) {
+		return s
+	}
 	var b strings.Builder
 	last := 0
 	replaced := false
@@ -459,6 +514,9 @@ func isNameByte(c byte) bool {
 // base64url/dot runs instead of matching an eyJ prefix, so a valid token is
 // never partially matched and an arbitrary dotted word is not overmatched.
 func redactJWT(s string) string {
+	if strings.IndexByte(s, '.') < 0 {
+		return s
+	}
 	var b strings.Builder
 	last := 0
 	replaced := false
@@ -569,6 +627,9 @@ func decodeCompactJSON(segment string) (map[string]any, bool) {
 }
 
 func redactURLCredentials(s string) string {
+	if strings.IndexByte(s, '@') < 0 || strings.IndexByte(s, ':') < 0 || !strings.Contains(s, "//") {
+		return s
+	}
 	return urlCredentialRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := urlCredentialRE.FindStringSubmatch(match)
 		if len(parts) != 3 {
@@ -596,6 +657,9 @@ func redactURLCredentials(s string) string {
 }
 
 func redactSecretShaped(s string) string {
+	if !secretShapedMarkers.containsString(s) {
+		return s
+	}
 	return secretShapedRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := secretShapedRE.FindStringSubmatch(match)
 		if len(parts) != 3 {
@@ -651,6 +715,9 @@ func isOpaqueFlag(flag string) bool {
 }
 
 func isOpaqueName(name string) bool {
+	if !secretNameMarkers.containsNormalizedString(name) {
+		return false
+	}
 	switch normalizeName(name) {
 	case "env", "envfile", "label", "mount", "volume", "volumedriver", "filter", "filters", "publish", "entrypoint":
 		return true
@@ -682,6 +749,9 @@ var componentSecretMarkers = map[string]struct{}{
 func IsSecretName(name string) bool { return isSecretName(name) }
 
 func isSecretName(name string) bool {
+	if !secretNameMarkers.containsNormalizedString(name) {
+		return false
+	}
 	tokens := identifierTokens(name)
 	// A bare pwd is the working directory; a qualified one such as
 	// MYSQL_PWD is a password.

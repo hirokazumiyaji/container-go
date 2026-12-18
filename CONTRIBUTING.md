@@ -52,6 +52,9 @@ so subsequent `go test` runs replay it.
 - Explain the behavior change, affected backends or platforms, and verification
   commands in the PR description.
 - Link related issues when applicable.
+- Add an entry under `## [Unreleased]` in `CHANGELOG.md` for every user-visible
+  change (for example under `Added`, `Changed`, `Fixed`, or `Security`); say in
+  the PR description when the change is internal-only.
 - Keep changes focused; match existing naming and formatting (`gofmt`).
 
 ## Releasing

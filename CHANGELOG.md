@@ -109,6 +109,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it reaches `t.Logf`: structural secret patterns are applied, configured
   values are matched at token boundaries while very short values are left
   readable, and multi-line PEM private key blocks are suppressed (#458).
+- On macOS, process-stop detection passes `P_PID` instead of `P_ALL` and
+  confirms `siginfo_t.si_pid` names the process being observed, so an unrelated
+  stopped child can no longer satisfy the process-group teardown barrier (#385).
+- Enforce Docker's context-name grammar for `DOCKER_CONTEXT`,
+  `WithDockerContext`, `WithClientDockerContext`, and `WithPullDockerContext`;
+  run `docker context inspect -- <name>` and require the inspected context to
+  report the requested name, so a flag-shaped value cannot spoof a local
+  endpoint (#385).
+- On Windows, compare `DOCKER_HOST`, `DOCKER_CONTEXT`, and `DOCKER_CONFIG`
+  case-insensitively when pinning the runner environment and preparing prune
+  targets, matching `cli.MergeEnv`, so a lowercase key cannot bypass target
+  pinning or the removal marker (#385).
+- A cached image identity that is not pinned is returned only to a `Run` that
+  opted into `WithAllowMutableImageTag`; a default fail-closed `Run` re-inspects
+  and returns `ErrImageIdentityUnavailable` instead of inheriting another
+  caller's mutable-tag fallback from the shared image-presence cache (#386).
+- `waitError` implements `Unwrap() []error` so every retained child error and
+  the `ForSQL` runtime redactor stay reachable, and `ForAll` no longer extracts
+  a single primary cause. `wait.Validate` and `ValidateWithPorts` redact and
+  sanitize `*ConfigError` values, and `WithWaitStrategy` records diagnostic
+  secrets before validation can fail (#386).
+- `wait.ForHTTP` diagnostics decompose `Authorization` and
+  `Proxy-Authorization` into Bearer/Basic tokens and decoded credentials, and
+  filter strategy, log, and exec values that cannot fit the streaming redaction
+  window (#386).
+- `wait.ForSQL` DSN redaction uses a driver-aware tokenizer covering URL
+  userinfo and secret-named query parameters (case-insensitive), scheme-less
+  MySQL `user:pass@proto(addr)/db` values, semicolon-separated ADO/ODBC fields
+  with braced escapes, and libpq quoted values with backslash escapes; malformed
+  URLs still yield their query secrets. `ForSQL` no longer registers static
+  diagnostic values, so only DSN credentials are redacted and the driver, port,
+  and query stay readable (#386, #391).
+- Diagnostic parsing treats `--network-alias` as consuming its value so the
+  image positional is no longer redacted; configuration diagnostics include
+  Docker target boundary values, and prune diagnostics register `WithPruneLabel`
+  values (#386).
+- CLI timeout, cancellation, launch-failure, and `ErrWaitDelay` errors keep
+  redacted command context and `errors.Is` support; timeout and `ErrWaitDelay`
+  context errors omit captured raw stderr, whose bounded tail could drop a
+  structural secret prefix, and cancellation racing a concrete exit preserves
+  the CLI failure and context error without duplicating the command or stderr
+  (#303).
+- Prune errors redact reuse groups, explicit Docker target settings, and
+  resolved remote endpoints for package and `Client` operations. Explicit local
+  sockets and loopback tunnels remain protected and implicit default local
+  endpoints stay readable; parsed remote hostnames are matched at token
+  boundaries including short private names, and the hostname `docker` remains
+  visible while its raw endpoint URL is masked (#304).
+- URL credential redaction uses the whole authority up to `/` or whitespace,
+  splits userinfo at the last `@` and the password at the first `:`, and handles
+  `@`, `:`, `#`, `?`, quotes, angle brackets, and backticks inside passwords
+  without leaking (#457).
 
 ### Performance
 
@@ -148,6 +200,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docker context inspect` or `docker version` for every operation; an external
   context switch or config edit may be observed up to five seconds late by
   package-level operations (#465).
+- Skip diagnostic value collection and redactor construction on successful
+  wait paths, decode required inspect and reaper fields with
+  `strictjson.NonNull` in one typed pass instead of an extra map pass, and read
+  health state without cloning engine info (#390).
+- Decode Apple's `container ls --all --format json` once for both prune IDs and
+  candidate metadata, cache one `docker version` result for the daemon-OS and
+  copy-out version checks (only usable responses are cached, and a copy-policy
+  rejection removes the entry), floor the exec-based port probe interval at
+  250 ms reusing the last closed result, reuse one `*sql.DB` for a whole
+  `ForSQL` wait, hash and copy `ForLog` lines once, and throttle Windows stale
+  env-directory cleanup to the 30-second Unix interval (#390).
+- `WithReuse` port compatibility converts inspect bindings once per observation
+  instead of once per declared port, avoiding P×B copies on large port sets and
+  attach retries (#426).
 
 ### Added
 
@@ -210,6 +276,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FileFromContent` normalizes a nil content slice, so an empty in-memory file
   is no longer mistaken for an unset source. Add `BindMount`, `VolumeMount`,
   and `TmpfsMount` smart constructors for `Mount`.
+- Add `WithReadOnlyRootFS` (`--read-only`), `WithInit` (`--init`),
+  `WithDNS(servers ...string)` (repeatable `--dns` with literal-IP validation),
+  `WithStopSignal(signal string)` (`--stop-signal`, validated Linux signal
+  names, numbers, and realtime spellings; Apple Container returns
+  `ErrUnsupportedCapability`), and `WithReuseEnvFingerprint()` (opt-in SHA-256
+  digest of sorted environment pairs in a reserved label; a mismatch returns
+  `ErrReuseMismatch`, raw values never reach labels or argv, and the option
+  requires `WithReuse`). The new options participate in the `WithReuse`
+  compatibility fingerprint and flight key, and the new label is reserved
+  against `WithLabels` (#392).
 - Add `wait.ForFunc` for callback-based readiness probes and `wait.ForSQL` for
   `database/sql` probes that need no driver dependency. Add
   `ExecStrategy.WithResponseMatcher` / `WithOutputContains` (backed by the
@@ -218,6 +294,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unhealthy Docker `HEALTHCHECK` can be retried until it recovers to healthy
   instead of ending the wait immediately; the default remains fail-on-unhealthy
   (#486).
+- Add `wait.ForExit` for one-shot containers: exit code 0 succeeds, any other
+  exit fails immediately, and the wait retries only while the container is
+  running. `WithExitCode` and `WithExitCodeMatcher` change acceptance, and the
+  optional `wait.ExitCodeTarget` interface with `wait.ExitStatus` reports state,
+  reported flag, and code from one snapshot (#391).
+- Add `ExecStrategy.WithUser`, `WithWorkDir`, and `WithEnv` for a readiness
+  command's execution context; they need the optional
+  `wait.ExecOptionsTarget` interface, environment values are registered for
+  diagnostic redaction, and a target without the interface returns a
+  `*wait.ConfigError` (#391).
+- Add `wait.ForSQL` `WithQueryMatcher` for result validation after
+  `WithQuery` and `WithAttemptTimeout` for a per-attempt deadline, plus
+  `wait.ForHTTP` `WithAllowInsecureTLS` (test-only certificate verification
+  bypass on a clone), `WithFollowRedirects` (`false` validates the redirect
+  response itself), and `WithRequestTimeout`. A matcher without a query and a
+  non-positive attempt timeout return `*wait.ConfigError` (#391).
 - Add a Go-native watchdog reaper that re-executes the library executable with
   an internal marker instead of starting `/bin/sh`, reads the same stdin event
   stream, and reaps pending entries after EOF. It decodes inspect output with
@@ -359,6 +451,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - End a `ForLog` wait at the next lifecycle probe when that probe reports a
   permanent error, such as an externally removed container, instead of keeping
   a follow stream that never closes until the startup timeout.
+- `WithAttachOutput` and `FollowLogsTo` reject nil and typed-nil writers with a
+  `*ValidationError` before any stream starts; `LogsTo` and `ExecTo` reject nil
+  and typed-nil writers the same way.
+- Fix attach teardown reporting: `Stop` and a terminating `Kill` mark the attach
+  stream for cancellation before the backend command returns; teardown outcomes
+  are tracked per stream so overlapping commands share one outcome, a teardown
+  only cancels the stream it marked, and a replacement stream keeps its own
+  failure; a held `AttachedDone` closes only after the teardown outcome
+  resolves; and a replacement stream that cannot take the output gate reports
+  `ErrOutputDelivery`.
+- A `classifyingStream` no longer caches forever when `TerminalError` observes a
+  nil status: the error from `Read` is kept, the status stream can settle later,
+  and reads are mutex-guarded. `Container.Image` reads its image under the
+  handle lock, including the `Shared()` copy, and deep-copies
+  `engineInfo.networkAliasMap` (#389).
+- `Stop` and `Restart` saturate duration addition before creating the operation
+  context, so `math.MaxInt64`-scale timeouts no longer wrap negative and fail as
+  `context.DeadlineExceeded` (#389).
+- The native reaper propagates one deadline context through the semaphore wait,
+  workers, name-lock wait, pending-retry sleep, and inspect/delete commands
+  (#389).
+- `WithTestLogger` rejects a typed-nil `testing.TB`; `WithExecTimeout(-1)`
+  returns a `*ValidationError` naming `WithExecTimeout`; and Docker target
+  errors name the option actually set (`WithDockerHost`, `WithDockerContext`,
+  or `WithDockerConfig`) (#389).
+- `WithReuse` creation-side and cancellation failures are discarded through
+  `cleanupReuseCreate`, which honors `CONTAINERGO_KEEP` and wraps failures as
+  `*CleanupError` so `errors.Is(err, ErrCleanupFailed)` and `errors.As` work;
+  creation-side copy and inspect failures no longer use the state-less rollback
+  path (#389, #454).
+- `wait.ForAll` always derives a cancelable wait context, cancels and joins the
+  lifecycle monitor before returning on success or failure, cancels in-flight
+  child strategies when the lifecycle probe fails, and bounds initial and
+  periodic lifecycle probes. Typed-nil wait strategy pointers return a
+  `*wait.ConfigError` from validation and diagnostics instead of panicking
+  (#387).
+- `wait.ForSQL` calls `rows.Next()` before checking `rows.Err()` and closes rows
+  so deferred driver errors surface (#387).
+- The exec-based container-side port probe discards `cat /proc/net/tcp*` stderr,
+  parses `local_address`, and treats loopback-only listeners (`127/8`, `::1`,
+  and IPv4-compatible addresses) as not externally ready unless the container
+  uses host networking; wildcard and container-IP listeners remain ready (#387).
+- `wait.ForLog` keeps an unterminated EOF tail as a committed partial line
+  across reconnects, reconciles replayed lines without double counting,
+  preserves the `lineCount >= len(lines)` ring-buffer invariant, normalizes a
+  trailing CR on committed fragments so a match split across a mid-CRLF
+  reconnect is not lost, classifies pre-probe termination, and carries
+  transient state-probe causes into timeout diagnostics (#387, #421).
+- `wait.ForHTTP` canonicalizes header keys, clones a caller-supplied
+  `*tls.Config`, preserves an explicit `Host` header across same-origin
+  redirects, and snapshots `CipherSuites`, `NextProtos`, `CurvePreferences`,
+  `EncryptedClientHelloConfigList`, and the `Certificates` slice header after
+  cloning (`WithTLSConfig`), so mutating those slices after building the
+  strategy cannot break the wait handshake. Callbacks, certificate pools,
+  nested certificate material, and other references remain shared and must be
+  synchronized by the caller (#387, #422).
+- Apple `WithReuse` platform checking normalizes architecture aliases and
+  default variants (`aarch64`, `arm64/v8`, `armel`, `x86_64`, and others), so a
+  platform spelled differently from inspect no longer returns
+  `ErrReuseMismatch` (#388).
+- Harden reference and parser edge cases: digest-only references no longer gain
+  an implicit `:latest`, trailing `:` and `@` are rejected, registry hosts are
+  compared case-insensitively, and `ParsePublishSpec` rejects empty or
+  flag-shaped hosts, bracketed IPv4 addresses, zone IDs, and leading `+` ports.
+  Docker network aliases resolve after the network-mode fallback and are
+  deduplicated, port output is sorted deterministically, `HostPort` is bounded,
+  negative `ShmSize` is ignored, `strictjson` image and context inspect uses
+  array decoding and case-insensitive required-field lookup with
+  null-intermediate rejection, and the `inspectDockerNetwork` query timeout is
+  honored (#388).
+- Stop the Docker name-conflict substring fallback, require the exact pull
+  target for Apple image-not-found classification, isolate Apple branch stderr
+  before classification, and reject unescaped or trailing garbage in Apple
+  envelopes (#388).
+- Published, exposed, and TCP wait port parsing now share one decimal parser;
+  signed spellings such as `+1` and other out-of-range or non-decimal numbers
+  return a validation error everywhere, while in-range strings with leading
+  zeroes still work (#427).
+- `internal/domain.IsRegistry` matches `localhost` case-insensitively, so
+  `LocalHost/redis:7` normalizes as a registry reference and is compatible with
+  `localhost/redis:7` during reuse checks (#425).
+- `WithExecStdin` records a non-EOF source `Read` error observed while the feed
+  is live even when the same call's write to the child's closed stdin pipe
+  fails, so a truncated source remains matchable with `errors.Is`; EOF and
+  post-teardown errors stay unclassified (#423).
+- `WithRunTimeout` now starts before Docker `checkConfig`, so context and
+  network preflight queries inherit the run budget; caller deadlines and
+  per-query timeouts still take the earlier bound (#419).
+- `WithReuse` snapshots `WithFiles` `Content` before joining the shared create
+  flight, so a canceled leader can reuse or mutate its buffer while waiters
+  still stage the original bytes (#416).
+- `Stop` failures are wrapped through the not-found classifier so a missing
+  container returns `ErrContainerNotFound` on Docker and Apple; Docker 29's
+  `cannot kill container: <id>: No such container: <id>` wording is recognized
+  for `Kill` when both target IDs match the argv target (#449).
+- Docker 29's `image inspect` response saying the image was found but does not
+  provide the specified platform is classified as image absence for a matching
+  target/platform, enabling `PullMissing` pulls and `PullNever`
+  `ErrImageNotFound`; Docker platform aliases and numeric variants are
+  normalized (#448).
+- The reaper no longer requires the Unix name lock for Docker name entries;
+  only Apple delete entries attach a lock path. A pending retry releases the
+  name-lock bucket while sleeping and reacquires it before each inspect or
+  delete while keeping generation rechecks (#470).
+- A caller whose context is canceled while a shared flight completes now
+  observes its own context error instead of the flight's success value.
+- Package `Prune` resolves its target under the same overall deadline used for
+  listing and deletion and treats implicit discovery failures as best-effort
+  based on the selected target's provenance, including an unavailable
+  `docker context` command with an ambient context; explicit target failures
+  and caller cancellation remain terminal. Docker target discovery preserves
+  last-entry semantics for duplicate environment entries and distinguishes an
+  empty `DOCKER_CONTEXT=` assignment from a bare removal marker; package `Prune`
+  discovery does not change the runner's child environment, `Pull` keeps its
+  ambient target, and `Client` keeps its frozen target (#304).
 
 ### Changed
 
@@ -515,6 +722,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parent dies, exactly when it has to survive and reap. The hidden console and
   new process group are unchanged, and a job that cannot be created or
   assigned falls back to terminating the direct child as before (#380).
+- **Breaking:** `Container.Kill` validates a non-empty signal against a positive
+  number or an uppercase signal name, including realtime spellings
+  (`SIGRTMIN+3`); flag-shaped, lowercase, control-character, and `0` values now
+  return a `*ValidationError` before any backend call and never reach argv
+  (#385).
+- A `Client` created by `NewClient` or `NewClientContext` freezes `DOCKER_HOST`,
+  `DOCKER_CONTEXT`, `DOCKER_CONFIG`, and `DOCKER_DEFAULT_PLATFORM` at
+  construction, so later environment changes no longer retarget it.
+  `WithDockerHost("")` and `WithClientDockerHost("")` clear `DOCKER_HOST`,
+  resolve and validate the active Docker context endpoint, and pin that context
+  instead of assuming a local socket (#388).
+- Docker `stop` uses `-t` instead of the deprecated `--time` flag, matching
+  `restartArgs`; Apple Container keeps `--time`. CLI error classification skips
+  the stop timeout value after `-t`, `--timeout`, or `--time` (#450).
 
 
 ## [0.3.0] - 2026-10-26

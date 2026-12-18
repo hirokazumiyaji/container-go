@@ -282,7 +282,7 @@ func Run(ctx context.Context, image string, opts ...Option) (result *Container, 
 	// image or leave a partially-created container behind.
 	if cfg.waitStrategy != nil {
 		if err := wait.ValidateWithPorts(cfg.waitStrategy, runWaitPorts(cfg)); err != nil {
-			return nil, err
+			return nil, newValidationError("WithWaitStrategy", nil, err)
 		}
 	}
 	if err := cfg.validate(); err != nil {

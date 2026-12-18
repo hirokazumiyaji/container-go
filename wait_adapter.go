@@ -26,7 +26,7 @@ func WithWaitStrategy(s wait.Strategy) Option {
 		// boundary.
 		c.waitDiagnosticSecrets = append(c.waitDiagnosticSecrets, wait.DiagnosticValues(s)...)
 		if err := wait.Validate(s); err != nil {
-			return err
+			return newValidationError("WithWaitStrategy", nil, err)
 		}
 		c.waitStrategy = s
 		return nil

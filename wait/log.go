@@ -109,7 +109,9 @@ func (s *LogStrategy) WithPollInterval(d time.Duration) *LogStrategy {
 	return cloned
 }
 
-func (s *LogStrategy) DiagnosticValues() []string { return []string{s.pattern} }
+// DiagnosticValues returns no static values. Log patterns are diagnostic
+// context rather than credentials, so they stay visible in wait failures.
+func (s *LogStrategy) DiagnosticValues() []string { return nil }
 
 func (s *LogStrategy) validate() error {
 	if err := s.options.validate("ForLog"); err != nil {
@@ -1144,7 +1146,7 @@ func settleLogMatch(ctx context.Context, stream io.ReadCloser, reader *bufio.Rea
 }
 
 func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
-	defer func() { retErr = safeDiagnosticError(retErr, s.DiagnosticValues()...) }()
+	defer func() { retErr = safeDiagnosticError(retErr) }()
 	if err := s.validate(); err != nil {
 		return err
 	}

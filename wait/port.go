@@ -113,7 +113,10 @@ func (s *HostPortStrategy) WithHostOnly() *HostPortStrategy {
 	return cloned
 }
 
-func (s *HostPortStrategy) DiagnosticValues() []string { return []string{s.port} }
+// DiagnosticValues returns no static values. The port specification is
+// diagnostic context rather than a credential, so it stays visible in wait
+// failures.
+func (s *HostPortStrategy) DiagnosticValues() []string { return nil }
 
 func (s *HostPortStrategy) validate() error {
 	if err := s.options.validate("ForListeningPort"); err != nil {
@@ -126,7 +129,7 @@ func (s *HostPortStrategy) validate() error {
 }
 
 func (s *HostPortStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
-	defer func() { retErr = safeDiagnosticError(retErr, s.DiagnosticValues()...) }()
+	defer func() { retErr = safeDiagnosticError(retErr) }()
 	if err := s.validate(); err != nil {
 		return err
 	}

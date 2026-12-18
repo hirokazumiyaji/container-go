@@ -155,6 +155,23 @@ func TestDockerContextResolution(t *testing.T) {
 	})
 }
 
+func TestDockerContextResolutionShortNameMatchesAtTokenBoundaries(t *testing.T) {
+	f := newDockerTestRunner()
+	f.contextJSON = `[{"Name":"ci","Endpoints":{"docker":{"Host":"specification://remote:2375"}}}]`
+	cfg := dockerTestConfig(t, WithDockerContext("ci"))
+	cfg.runner = f
+
+	eng := dockerEngine{context: "ci"}
+	err := eng.checkConfig(context.Background(), cfg)
+	if err == nil {
+		t.Fatal("checkConfig with invalid context endpoint expected error")
+	}
+	got := err.Error()
+	if !strings.Contains(got, "specification") || strings.Contains(got, "spe[REDACTED]fication") {
+		t.Fatalf("error = %q, short context name corrupted the error wording", got)
+	}
+}
+
 func TestDockerContextPublishAndRewriteMatrix(t *testing.T) {
 	ctx := context.Background()
 

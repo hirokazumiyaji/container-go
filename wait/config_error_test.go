@@ -436,7 +436,7 @@ func TestValidateRedactsAndSanitizesConfigError(t *testing.T) {
 	}
 }
 
-func TestValidateRedactsRealConfigErrorValues(t *testing.T) {
+func TestValidateRedactsSecretShapedLogPattern(t *testing.T) {
 	const secret = "token=validate-regexp-secret["
 	err := Validate(ForLog(secret).AsRegexp())
 	if err == nil {
@@ -451,6 +451,24 @@ func TestValidateRedactsRealConfigErrorValues(t *testing.T) {
 	}
 	if strings.Contains(configErr.Value, "validate-regexp-secret") {
 		t.Fatalf("ConfigError.Value = %q, must not echo the rejected pattern", configErr.Value)
+	}
+}
+
+func TestValidateShowsNonSecretLogPattern(t *testing.T) {
+	const pattern = "not-a-regexp["
+	err := Validate(ForLog(pattern).AsRegexp())
+	if err == nil {
+		t.Fatal("want a configuration error")
+	}
+	if !strings.Contains(err.Error(), pattern) {
+		t.Fatalf("err = %q, want the rejected pattern", err)
+	}
+	var configErr *ConfigError
+	if !errors.As(err, &configErr) {
+		t.Fatalf("err = %T, want *ConfigError", err)
+	}
+	if configErr.Value != pattern {
+		t.Fatalf("ConfigError.Value = %q, want %q", configErr.Value, pattern)
 	}
 }
 

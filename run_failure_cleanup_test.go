@@ -247,8 +247,8 @@ func TestDockerRunFailurePreservesVolumeCleanupError(t *testing.T) {
 	if cliErrorWithStderr(err, cleanupErr.Stderr) == nil {
 		t.Fatalf("error = %v, want cleanup CLIError", err)
 	}
-	if !strings.Contains(err.Error(), "cleanup") || strings.Contains(err.Error(), "myctr") {
-		t.Fatalf("error = %v, want cleanup context", err)
+	if !strings.Contains(err.Error(), "cleanup") || !strings.Contains(err.Error(), "myctr") {
+		t.Fatalf("error = %v, want cleanup context naming the container", err)
 	}
 }
 

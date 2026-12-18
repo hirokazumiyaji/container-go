@@ -112,10 +112,8 @@ func TestRunRejectsOptionValuesWithoutEchoingThem(t *testing.T) {
 		secret string
 		option Option
 	}{
-		{"name", "rejected-name-secret", WithName("rejected-name-secret!")},
 		{"environment value", "rejected-env-secret", WithEnv(map[string]string{"PASSWORD": "rejected-env-secret\n"})},
 		{"memory", "rejected-memory-secret", WithMemory("rejected-memory-secret")},
-		{"published port", "rejected-port-secret", WithPublishedPort("rejected-port-secret")},
 		{"file path", "rejected-file-secret", WithFiles(File{ContainerPath: "rejected-file-secret"})},
 		{"pull policy", "", WithPullPolicy(PullPolicy(99))},
 	}
@@ -155,10 +153,10 @@ func TestRunCustomOptionErrorIsValueFreeAtPublicBoundary(t *testing.T) {
 
 func TestRunWaitDiagnosticsCarryHTTPHeaderBasicAuthPatternExecAndPort(t *testing.T) {
 	const (
-		header   = "wait-header-secret-117"
-		password = "wait-password-secret-117"
-		pattern  = "wait-pattern-secret-117"
-		command  = "wait-command-secret-117"
+		header   = "wait-header-117"
+		password = "wait-password-117"
+		pattern  = "wait-pattern-ready-117"
+		command  = "wait-command-117"
 		port     = "6553/tcp"
 	)
 	f := newTestRunner()
@@ -175,9 +173,14 @@ func TestRunWaitDiagnosticsCarryHTTPHeaderBasicAuthPatternExecAndPort(t *testing
 		t.Fatal("want wait error")
 	}
 	got := err.Error()
-	for _, secret := range []string{header, password, pattern, command, port} {
+	for _, secret := range []string{header, password, command} {
 		if strings.Contains(got, secret) {
 			t.Errorf("error = %q, contains wait context %q", got, secret)
+		}
+	}
+	for _, metadata := range []string{"diag-wait-117", pattern, port} {
+		if !strings.Contains(got, metadata) {
+			t.Errorf("error = %q, want wait metadata %q", got, metadata)
 		}
 	}
 	if !strings.Contains(got, "container logs") {
@@ -185,18 +188,115 @@ func TestRunWaitDiagnosticsCarryHTTPHeaderBasicAuthPatternExecAndPort(t *testing
 	}
 }
 
-func TestReuseWaitDiagnosticsCarryStrategyContext(t *testing.T) {
-	const secret = "reuse-wait-secret-117"
-	f := newTestRunner()
-	logs := &stdoutRunner{fakeRunner: f, stdout: "pattern=" + secret + "\n"}
-	strategy := wait.ForLog(secret).WithStartupTimeout(20 * time.Millisecond).WithPollInterval(time.Millisecond)
+func TestReuseWaitKeepsLogPatternDiagnostic(t *testing.T) {
+	const pattern = "reuse-wait-pattern-117"
+	logs := &reuseLogsRunner{
+		reuseCreateRunner: newReuseCreateRunner(),
+		stdout:            "pattern=" + pattern + "\n",
+	}
+	strategy := wait.ForLog(pattern).WithStartupTimeout(20 * time.Millisecond).WithPollInterval(time.Millisecond)
 	_, err := Run(context.Background(), "redis:7-alpine",
 		WithName("diag-reuse-117"), WithReuse(), withRunner(logs), withEngine(appleEngine{}), WithWaitStrategy(strategy))
 	if err == nil {
 		t.Fatal("want reuse wait error")
 	}
-	if strings.Contains(err.Error(), secret) {
-		t.Fatalf("reuse error = %q, contains wait secret", err)
+	if !strings.Contains(err.Error(), `wait for log "`+pattern+`"`) {
+		t.Fatalf("reuse error = %q, want the log pattern", err)
+	}
+}
+
+func TestRunWaitFailureKeepsGeneratedContainerName(t *testing.T) {
+	f := newTestRunner()
+	logs := &stdoutRunner{fakeRunner: f, stdout: "starting\n"}
+	_, err := Run(context.Background(), "redis:7-alpine",
+		withRunner(logs), withEngine(appleEngine{}),
+		WithWaitStrategy(&recordingStrategy{err: errors.New("not ready")}))
+	if err == nil {
+		t.Fatal("want wait error")
+	}
+	runCall := f.callWith("run")
+	name := ""
+	for i, arg := range runCall {
+		if arg == "--name" && i+1 < len(runCall) {
+			name = runCall[i+1]
+			break
+		}
+	}
+	if !strings.HasPrefix(name, "containergo-") {
+		t.Fatalf("generated container name = %q, want a containergo- name", name)
+	}
+	if !strings.Contains(err.Error(), "container "+name+" failed to become ready") {
+		t.Fatalf("error = %q, want the generated container name", err)
+	}
+}
+
+func TestRunWaitValidationErrorKeepsOptionAndValue(t *testing.T) {
+	f := newTestRunner()
+	_, err := Run(context.Background(), "redis:7-alpine",
+		WithName("myctr"), WithPullPolicy(PullNever),
+		WithWaitStrategy(wait.ForHTTP("/").WithPort("http")),
+		withRunner(f), withEngine(appleEngine{}))
+	if err == nil {
+		t.Fatal("want wait validation error")
+	}
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatalf("error = %T %v, want *ValidationError", err, err)
+	}
+	if validation.Option != "WithWaitStrategy" || validation.Field != "WithWaitStrategy" || validation.Value != nil {
+		t.Fatalf("validation metadata = %#v, want WithWaitStrategy/nil", validation)
+	}
+	var configErr *wait.ConfigError
+	if !errors.As(err, &configErr) {
+		t.Fatalf("error = %v, want *wait.ConfigError", err)
+	}
+	if configErr.Strategy != "ForHTTP" || configErr.Field != "port specification" || configErr.Value != "http" {
+		t.Fatalf("ConfigError = %+v, want the invalid port value", configErr)
+	}
+	if got := err.Error(); !strings.Contains(got, `"http"`) || !strings.Contains(got, "port must be 1-65535") {
+		t.Fatalf("error = %q, want the invalid port and reason", got)
+	}
+}
+
+func TestConfigDiagnosticShortValuesMatchAtBoundaries(t *testing.T) {
+	cfg := newConfig()
+	cfg.eng = appleEngine{}
+	if err := WithEnv(map[string]string{"DEBUG": "1", "MODE": "on"})(cfg); err != nil {
+		t.Fatal(err)
+	}
+	const text = "connection option 1 on shutdown"
+	const want = "connection option [REDACTED] [REDACTED] shutdown"
+	if got := cfg.diagnosticRedactor().Text(text); got != want {
+		t.Fatalf("config redactor Text() = %q, want %q", got, want)
+	}
+}
+
+func TestConfigMetadataValuesMatchAtTokenBoundaries(t *testing.T) {
+	cfg := newConfig()
+	cfg.eng = appleEngine{}
+	for _, opt := range []Option{
+		WithEntrypoint("node"),
+		WithUser("root"),
+		WithWorkDir("/srv/app"),
+		WithNetwork("host"),
+	} {
+		if err := opt(cfg); err != nil {
+			t.Fatalf("option: %v", err)
+		}
+	}
+	redactor := cfg.diagnosticRedactor()
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"nodejs node", "nodejs [REDACTED]"},
+		{"rootless root", "rootless [REDACTED]"},
+		{"/srv/application /srv/app", "/srv/application [REDACTED]"},
+		{"localhost host", "localhost [REDACTED]"},
+	} {
+		if got := redactor.Text(tc.input); got != tc.want {
+			t.Errorf("Text(%q) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -247,15 +248,65 @@ func TestMappedPortAndEndpointRejectInvalidPortAsValidationError(t *testing.T) {
 			f.calls = nil
 
 			err := tt.call(ctr)
-			value := any(port)
 			message := fmt.Sprintf("invalid port %q: port must be 1-65535", port)
-			if tt.option == "Endpoint" {
-				value = "[REDACTED]"
-				message = `invalid port "[REDACTED]": port must be 1-65535`
-			}
-			assertPublicValidationError(t, err, tt.option, "port", value, message)
+			assertPublicValidationError(t, err, tt.option, "port", port, message)
 			if len(f.calls) != 0 {
 				t.Fatalf("backend was called despite invalid port: %v", f.calls)
+			}
+		})
+	}
+}
+
+func TestRunKeepsNameAndPortSpecValidationValues(t *testing.T) {
+	tests := []struct {
+		name       string
+		optionName string
+		option     Option
+		value      string
+		message    string
+	}{
+		{
+			name:       "container name",
+			optionName: "WithName",
+			option:     WithName("bad name"),
+			value:      "bad name",
+			message:    `invalid container name "bad name"`,
+		},
+		{
+			name:       "exposed port",
+			optionName: "WithExposedPorts",
+			option:     WithExposedPorts("http"),
+			value:      "http",
+			message:    `invalid port "http": port must be 1-65535`,
+		},
+		{
+			name:       "published port",
+			optionName: "WithPublishedPort",
+			option:     WithPublishedPort("not-an-ip:80:8080/tcp"),
+			value:      "not-an-ip:80:8080/tcp",
+			message:    "invalid publish spec",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newTestRunner()
+			_, err := Run(context.Background(), "redis:7-alpine", tt.option, withRunner(f), withEngine(appleEngine{}))
+			if err == nil {
+				t.Fatal("want validation error")
+			}
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %T %v, want *ValidationError", err, err)
+			}
+			if validation.Option != tt.optionName || validation.Value != tt.value {
+				t.Fatalf("validation metadata = %#v, want %s/%q", validation, tt.optionName, tt.value)
+			}
+			got := err.Error()
+			if !strings.Contains(got, tt.value) || !strings.Contains(got, tt.message) {
+				t.Fatalf("error = %q, want value %q and message %q", got, tt.value, tt.message)
+			}
+			if len(f.calls) != 0 {
+				t.Fatalf("backend was called for invalid option: %v", f.calls)
 			}
 		})
 	}

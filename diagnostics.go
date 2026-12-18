@@ -9,12 +9,14 @@ import (
 )
 
 func (c *config) diagnosticValues() []string {
-	values := make([]string, 0, len(c.env)+len(c.cmd)+len(c.labels)+len(c.mounts)+len(c.files)+len(c.published)+5)
-	values = append(values, c.name, c.entrypoint, c.user, c.workdir, c.network, c.reuseGroup)
+	// Container names, port specifications, and command arguments are
+	// diagnostic context, not secrets; command arguments are matched only at
+	// token boundaries through diagnosticBoundaryValues.
+	values := make([]string, 0, len(c.env)+len(c.labels)+len(c.mounts)+len(c.files)+5)
+	values = append(values, c.reuseGroup)
 	for _, value := range c.env {
 		values = append(values, value)
 	}
-	values = append(values, c.cmd...)
 	for _, value := range c.labels {
 		values = append(values, value)
 	}
@@ -25,12 +27,6 @@ func (c *config) diagnosticValues() []string {
 		// Content is deliberately excluded: it must never be rendered into a
 		// diagnostic, and hashing a large in-memory secret would retain it.
 		values = append(values, file.HostPath, file.ContainerPath)
-	}
-	for _, exposed := range c.exposed {
-		values = append(values, exposed.String())
-	}
-	for _, published := range c.published {
-		values = append(values, published.Raw)
 	}
 	if c.dockerHost != nil {
 		values = append(values, *c.dockerHost)
@@ -65,7 +61,7 @@ func (c *config) waitDiagnosticValues() []string {
 	values = append(values, wait.DiagnosticValues(c.waitStrategy)...)
 	// Strategy values are caller-owned and have no size validation, so drop
 	// any value the bounded stream window cannot redact. Otherwise one large
-	// header, query, log pattern, or exec argument would make every log-tail
+	// header, query, or exec environment value would make every log-tail
 	// redaction on the handle fail.
 	return streamFittingValues(values)
 }
@@ -78,32 +74,50 @@ func (c *config) diagnosticRedactor(extra ...string) *cli.Redactor {
 	values := append([]string(nil), c.diagnosticSecrets...)
 	values = append(values, c.diagnosticValues()...)
 	values = append(values, extra...)
-	return cli.NewHashedContextRedactor(values...).WithBoundaryValues(c.diagnosticBoundaryValues()...)
+	return newDiagnosticMatcher(values).WithBoundaryValues(c.diagnosticBoundaryValues()...)
 }
 
 func safePublicError(err error, values ...string) error {
-	return cli.WithRedactor(err, cli.NewHashedRedactor(values...))
+	return cli.WithRedactor(err, cli.NewHashedRedactor(values...).WithShortBoundaryValues())
 }
 
 func (c *config) publicError(err error, extra ...string) error { //nolint:unparam // extra is nil at one call site and carries values at others
 	var validation *ValidationError
 	if errors.As(err, &validation) {
-		if validation.Value != nil {
-			switch value := validation.Value.(type) {
-			case Mount:
-				extra = append(extra, value.Source, value.Target, value.arg())
-			case string:
-				extra = append(extra, value)
-			}
-		} else if validation.Option == "Run" && validation.Err != nil {
+		extra = append(extra, validationErrorDiagnosticValues(validation)...)
+		if validation.Value == nil && validation.Option == "Run" && validation.Err != nil {
 			extra = append(extra, validation.Err.Error())
 		}
 	}
 	return cli.WithRedactor(err, c.diagnosticRedactor(extra...))
 }
 
+// validationErrorDiagnosticValues returns the rejected ValidationError value
+// that must be registered for redaction. Container names and port
+// specifications are diagnostic context, not secrets, so their validation
+// errors keep the rejected value visible.
+func validationErrorDiagnosticValues(validation *ValidationError) []string {
+	if validation == nil || validation.Value == nil {
+		return nil
+	}
+	switch validation.Option {
+	case "WithName", "WithExposedPorts", "WithPublishedPort":
+		return nil
+	}
+	if validation.Field == "port" {
+		return nil
+	}
+	switch value := validation.Value.(type) {
+	case Mount:
+		return []string{value.Source, value.Target, value.arg()}
+	case string:
+		return []string{value}
+	}
+	return nil
+}
+
 func newDiagnosticMatcher(values []string) *cli.Redactor {
-	return cli.NewHashedContextRedactor(values...)
+	return cli.NewHashedContextRedactor(values...).WithShortBoundaryValues()
 }
 
 func composeDiagnosticMatchers(matchers ...*cli.Redactor) *cli.Redactor {
@@ -120,11 +134,15 @@ type diagnosticRedactorCache struct {
 }
 
 func (c *Container) diagnosticRedactor(extra ...string) *cli.Redactor {
+	return c.diagnosticRedactorWithBoundary(nil, extra...)
+}
+
+func (c *Container) diagnosticRedactorWithBoundary(boundary []string, extra ...string) *cli.Redactor {
 	c.secretsMu.RLock()
 	base := c.diagnosticRedactorValue
 	cached := c.diagnosticBaseRedactor
 	c.secretsMu.RUnlock()
-	if len(extra) == 0 && cached != nil && cached.base == base {
+	if len(extra) == 0 && len(boundary) == 0 && cached != nil && cached.base == base {
 		return cached.redactor
 	}
 
@@ -132,22 +150,11 @@ func (c *Container) diagnosticRedactor(extra ...string) *cli.Redactor {
 	if base != nil {
 		matchers = append(matchers, base)
 	}
-	// The handle identity and declared bindings are safe structural context
-	// too, but are kept out of the long-lived hashed matcher when possible.
-	values := make([]string, 0, len(c.exposed)+len(c.published)+1+len(extra))
-	values = append(values, c.id)
-	for _, exposed := range c.exposed {
-		values = append(values, exposed.String())
-	}
-	for _, published := range c.published {
-		values = append(values, published.Raw)
-	}
-	values = append(values, extra...)
-	if len(values) > 0 {
-		matchers = append(matchers, cli.NewHashedContextRedactor(values...))
+	if len(extra) > 0 || len(boundary) > 0 {
+		matchers = append(matchers, newDiagnosticMatcher(extra).WithBoundaryValues(boundary...))
 	}
 	redactor := composeDiagnosticMatchers(matchers...)
-	if len(extra) == 0 {
+	if len(extra) == 0 && len(boundary) == 0 {
 		c.secretsMu.Lock()
 		// clearDiagnosticSecrets may have run while this matcher was built.
 		// Only cache it while the long-lived matcher it contains is still the
@@ -172,31 +179,19 @@ func (c *Container) testLogRedactor() *cli.Redactor {
 	if base != nil {
 		matchers = append(matchers, base.WithBoundaryMatching())
 	}
-	values := make([]string, 0, len(c.exposed)+len(c.published)+1)
-	values = append(values, c.id)
-	for _, exposed := range c.exposed {
-		values = append(values, exposed.String())
-	}
-	for _, published := range c.published {
-		values = append(values, published.Raw)
-	}
-	if len(values) > 0 {
-		matchers = append(matchers, cli.NewHashedRedactor(values...))
-	}
 	return composeDiagnosticMatchers(matchers...)
 }
 
 func (c *Container) publicError(err error, extra ...string) error {
+	return c.publicErrorWithBoundary(err, nil, extra...)
+}
+
+func (c *Container) publicErrorWithBoundary(err error, boundary []string, extra ...string) error {
 	var validation *ValidationError
-	if errors.As(err, &validation) && validation.Value != nil {
-		switch value := validation.Value.(type) {
-		case string:
-			extra = append(extra, value)
-		case Mount:
-			extra = append(extra, value.Source, value.Target, value.arg())
-		}
+	if errors.As(err, &validation) {
+		extra = append(extra, validationErrorDiagnosticValues(validation)...)
 	}
-	return cli.WithRedactor(err, c.diagnosticRedactor(extra...))
+	return cli.WithRedactor(err, c.diagnosticRedactorWithBoundary(boundary, extra...))
 }
 
 func (c *Container) clearDiagnosticSecrets() {
@@ -217,14 +212,19 @@ func (c *Container) redactError(err error, extra ...string) error {
 	return c.publicError(err, extra...)
 }
 
-func execDiagnosticValues(cfg *execConfig, cmd []string) []string {
-	values := make([]string, 0, len(cfg.env)+len(cmd)+2)
+func (c *Container) redactErrorWithBoundary(err error, boundary []string, extra ...string) error {
+	return c.publicErrorWithBoundary(err, boundary, extra...)
+}
+
+func execDiagnosticValues(cfg *execConfig, cmd []string) (values, boundary []string) {
+	values = make([]string, 0, len(cfg.env)*3)
 	for key, value := range cfg.env {
 		values = append(values, key, value, key+"="+value)
 	}
-	values = append(values, cmd...)
-	values = append(values, fmt.Sprint(cmd), cfg.user, cfg.workdir)
-	return uniqueStrings(values)
+	boundary = append(boundary, cfg.user, cfg.workdir)
+	boundary = append(boundary, cmd...)
+	boundary = append(boundary, fmt.Sprint(cmd))
+	return uniqueStrings(values), uniqueStrings(boundary)
 }
 
 func invalidOption(field, problem string) error {
@@ -256,7 +256,10 @@ func uniqueStrings(values []string) []string {
 }
 
 func (c *config) diagnosticBoundaryValues() []string {
-	values := wait.DiagnosticBoundaryValues(c.waitStrategy)
+	values := make([]string, 0, len(c.cmd)+4)
+	values = append(values, c.entrypoint, c.user, c.workdir, c.network)
+	values = append(values, c.cmd...)
+	values = append(values, wait.DiagnosticBoundaryValues(c.waitStrategy)...)
 	if c.eng != nil {
 		if target := c.eng.target(); target != nil {
 			values = append(values, target.diagnosticBoundaryValues()...)

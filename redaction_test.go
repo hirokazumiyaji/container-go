@@ -89,3 +89,10 @@ func TestPublicErrorRedactionSurvivesErrorsAs(t *testing.T) {
 		}
 	})
 }
+
+func TestSafePublicErrorShortValuesMatchAtTokenBoundaries(t *testing.T) {
+	err := safePublicError(errors.New("invalid port specification for ci"), "ci")
+	if got := err.Error(); !strings.Contains(got, "specification") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("safePublicError = %q, want ordinary words preserved and standalone value redacted", got)
+	}
+}

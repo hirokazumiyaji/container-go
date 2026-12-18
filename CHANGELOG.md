@@ -92,6 +92,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Values of secret-named query parameters are redacted everywhere; other query
   values are redacted only as whole tokens and are skipped when shorter than
   four characters or `true`/`false`. Dotted `Bearer` tokens are redacted whole.
+- Keep non-secret diagnostic metadata visible: generated and explicit
+  container names, port specifications, HTTP request metadata, and `ForLog`
+  patterns are no longer registered as secrets; built-in wait validation
+  failures carry `ValidationError.Option` `"WithWaitStrategy"` and retain
+  their `wait.ConfigError` values. Container-name and port-specification
+  validation errors keep their visible values. Exec argv, container command
+  arguments, entrypoint, user, working directory, network, and values shorter
+  than four bytes are matched only at token boundaries in diagnostic, client,
+  and Docker endpoint-resolution redactors so short values such as a context
+  name no longer corrupt unrelated words. Environment and credential values
+  remain force-redacted, and userinfo passwords in malformed HTTP wait paths
+  are registered as secrets; the boundary-matching tradeoff is documented in
+  `docs/design.md` (#455).
 - Redact `WithTestLogger` and `WithTestLogOnFailure` container log output before
   it reaches `t.Logf`: structural secret patterns are applied, configured
   values are matched at token boundaries while very short values are left

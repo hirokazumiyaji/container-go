@@ -423,6 +423,25 @@ func TestRedactorUsesBoundariesForKnownValues(t *testing.T) {
 	}
 }
 
+func TestRedactorShortContextValuesMatchAtBoundaries(t *testing.T) {
+	r := NewHashedContextRedactor("1", "on", "private-value").WithShortBoundaryValues()
+	const input = "connection option 1 on private-value"
+	const want = "connection option [REDACTED] [REDACTED] [REDACTED]"
+	if got := r.Text(input); got != want {
+		t.Fatalf("Text() = %q, want %q", got, want)
+	}
+	const unrelated = "connection option 1 on shutdown"
+	if got := NewHashedContextRedactor("private-value").WithShortBoundaryValues().Text(unrelated); got != unrelated {
+		t.Fatalf("Text() = %q, want unchanged without a matching value", got)
+	}
+	if got := NewHashedRedactor("ci").WithShortBoundaryValues().Text("specification ci"); got != "specification [REDACTED]" {
+		t.Fatalf("Text() = %q, want short value matched only at token boundaries", got)
+	}
+	if got := NewHashedContextRedactor("abc").Text("xxabcxx"); strings.Contains(got, "abc") {
+		t.Fatalf("Text() = %q, want force replacement without the boundary option", got)
+	}
+}
+
 func TestRedactorsComposeWithoutMutation(t *testing.T) {
 	first := NewRedactor("first-secret")
 	second := NewRedactor("second-secret")

@@ -53,6 +53,103 @@ func TestForExecDiagnosticRedactsBareCommandSecrets(t *testing.T) {
 	}
 }
 
+func TestForExecFailureKeepsSurroundingWordsReadable(t *testing.T) {
+	target := &scriptedExecTarget{
+		fakeTarget: newFakeTarget(),
+		fallback:   execResult{code: 1, err: errors.New("daemon shutdown in progress; refresh")},
+	}
+	err := ForExec([]string{"sh", "-c", "pg_isready"}).
+		WithStartupTimeout(20*time.Millisecond).
+		WithPollInterval(time.Millisecond).
+		WaitUntilReady(context.Background(), target)
+	if err == nil {
+		t.Fatal("want exec timeout error")
+	}
+	got := err.Error()
+	if !strings.Contains(got, "shutdown in progress; refresh") {
+		t.Fatalf("error = %q, short command tokens corrupted surrounding words", got)
+	}
+	if !strings.Contains(got, "wait for exec") {
+		t.Fatalf("error = %q, want the exec wait context", got)
+	}
+}
+
+func TestForLogFailureKeepsPatternDiagnostic(t *testing.T) {
+	target := &errorTarget{err: errors.New("log stream unavailable")}
+	err := ForLog("ready").WithStartupTimeout(20*time.Millisecond).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), target)
+	if err == nil {
+		t.Fatal("want log wait error")
+	}
+	if got := err.Error(); !strings.Contains(got, `wait for log "ready"`) {
+		t.Fatalf("error = %q, want the log pattern", got)
+	}
+}
+
+func TestForListeningPortFailureKeepsPortDiagnostic(t *testing.T) {
+	target := newFakeTarget()
+	err := ForListeningPort("5432/tcp").WithStartupTimeout(20*time.Millisecond).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), target)
+	if err == nil {
+		t.Fatal("want port wait error")
+	}
+	if got := err.Error(); !strings.Contains(got, `wait for listening port "5432/tcp"`) {
+		t.Fatalf("error = %q, want the port specification", got)
+	}
+}
+
+func TestSafeStrategyErrorBoundsShortValues(t *testing.T) {
+	strategy := ForExec([]string{"probe"}).WithEnv(map[string]string{"DEBUG": "1", "MODE": "on"})
+	err := safeStrategyError(errors.New("connection option 1 on shutdown"), strategy)
+	if got, want := err.Error(), "connection option [REDACTED] [REDACTED] shutdown"; got != want {
+		t.Fatalf("error = %q, want %q", got, want)
+	}
+}
+
+func TestMetadataStrategiesKeepDiagnosticContextCompatibility(t *testing.T) {
+	logStrategy := ForLog("ready")
+	portStrategy := ForListeningPort("6379/tcp")
+	var _ DiagnosticContext = logStrategy
+	var _ DiagnosticContext = portStrategy
+	if values := logStrategy.DiagnosticValues(); len(values) != 0 {
+		t.Fatalf("ForLog DiagnosticValues = %v, want none", values)
+	}
+	if values := portStrategy.DiagnosticValues(); len(values) != 0 {
+		t.Fatalf("ForListeningPort DiagnosticValues = %v, want none", values)
+	}
+}
+
+func TestHTTPDiagnosticValuesRegisterPathUserinfoPassword(t *testing.T) {
+	const password = "hunter22"
+	for _, path := range []string{
+		"user:" + password + "@host/x",
+		"https://user:" + password + "@host/x",
+	} {
+		t.Run(path, func(t *testing.T) {
+			strategy := ForHTTP(path)
+			if values := DiagnosticValues(strategy); !slices.Contains(values, password) {
+				t.Fatalf("DiagnosticValues() = %v, missing userinfo password", values)
+			}
+		})
+	}
+
+	err := Validate(ForHTTP("user:" + password + "@host/x"))
+	if err == nil {
+		t.Fatal("want a configuration error")
+	}
+	if strings.Contains(err.Error(), password) {
+		t.Fatalf("err = %q, must not echo the userinfo password", err)
+	}
+	if !strings.Contains(err.Error(), "user:[REDACTED]@host/x") {
+		t.Fatalf("err = %q, want the userinfo password redacted in the path", err)
+	}
+	var configErr *ConfigError
+	if !errors.As(err, &configErr) {
+		t.Fatalf("err = %T, want *ConfigError", err)
+	}
+	if strings.Contains(configErr.Value, password) {
+		t.Fatalf("ConfigError.Value = %q, must not echo the userinfo password", configErr.Value)
+	}
+}
+
 func TestForLogDiagnosticSanitizesFollowError(t *testing.T) {
 	target := &errorTarget{err: errors.New("stderr=raw-secret\x1b[31m\r\n")}
 	err := ForLog("ready").WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target)
@@ -93,15 +190,28 @@ func TestDiagnosticValuesCarryCompleteStrategyContext(t *testing.T) {
 	)
 	values := DiagnosticValues(strategy)
 	joined := strings.Join(values, "\x00")
-	for _, value := range []string{query, header, user, password, pattern, command, "9443/tcp", "cHJpdmF0ZS11c2VyOnByaXZhdGUtcGFzc3dvcmQ"} {
+	for _, value := range []string{query, header, user, password, "cHJpdmF0ZS11c2VyOnByaXZhdGUtcGFzc3dvcmQ"} {
 		if !strings.Contains(joined, value) {
 			t.Errorf("DiagnosticValues() = %v, missing %q", values, value)
 		}
 	}
-	// The HTTP path, method, and port are request metadata, not secrets.
-	for _, value := range []string{"/private-health", port, http.MethodGet} {
+	// HTTP request metadata, log patterns, port specifications, and exec
+	// arguments are diagnostic context, not secrets. Exec arguments are
+	// registered as boundary values instead.
+	for _, value := range []string{"/private-health", port, http.MethodGet, pattern, command, "9443/tcp"} {
 		if strings.Contains(joined, value) {
-			t.Errorf("DiagnosticValues() = %v, contains request metadata %q", values, value)
+			t.Errorf("DiagnosticValues() = %v, contains non-secret metadata %q", values, value)
+		}
+	}
+	boundary := strings.Join(DiagnosticBoundaryValues(strategy), "\x00")
+	for _, value := range []string{command, "tool " + command} {
+		if !strings.Contains(boundary, value) {
+			t.Errorf("DiagnosticBoundaryValues() = %v, missing exec argument %q", DiagnosticBoundaryValues(strategy), value)
+		}
+	}
+	for _, value := range []string{pattern, "9443/tcp", query, header} {
+		if strings.Contains(boundary, value) {
+			t.Errorf("DiagnosticBoundaryValues() = %v, contains %q", DiagnosticBoundaryValues(strategy), value)
 		}
 	}
 }

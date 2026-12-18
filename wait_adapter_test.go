@@ -1006,25 +1006,25 @@ func TestWaitStrategyDiagnosticValuesFitStreamWindow(t *testing.T) {
 // TestWithWaitStrategyRecordsSecretsBeforeValidation lets a rejected
 // strategy still contribute its diagnostic values, so the validation error
 // that quotes them is redacted by the caller's error boundary.
-
-// TestWithWaitStrategyRecordsSecretsBeforeValidation lets a rejected
-// strategy still contribute its diagnostic values, so the validation error
-// that quotes them is redacted by the caller's error boundary.
 func TestWithWaitStrategyRecordsSecretsBeforeValidation(t *testing.T) {
-	const pattern = "token=wait-secret-value["
+	const secret = "wait-query-117"
 	cfg := newConfig()
-	err := WithWaitStrategy(wait.ForLog(pattern).AsRegexp())(cfg)
+	err := WithWaitStrategy(wait.ForHTTP("/health?token=" + secret + "&mode=bad value"))(cfg)
 	if err == nil {
 		t.Fatal("want a configuration error")
 	}
-	if !slices.Contains(cfg.waitDiagnosticSecrets, pattern) {
+	if !slices.Contains(cfg.waitDiagnosticSecrets, secret) {
 		t.Fatalf("waitDiagnosticSecrets = %v, missing the rejected strategy values", cfg.waitDiagnosticSecrets)
 	}
-	if strings.Contains(err.Error(), "wait-secret-value") {
-		t.Fatalf("validation error = %q, must not echo the rejected pattern", err)
+	var validation *ValidationError
+	if !errors.As(err, &validation) || validation.Option != "WithWaitStrategy" {
+		t.Fatalf("validation error = %T %v, want WithWaitStrategy", err, err)
 	}
-	if public := cfg.publicError(optionBoundaryError(err)); strings.Contains(public.Error(), "wait-secret-value") {
-		t.Fatalf("public error = %q, must not echo the rejected pattern", public)
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("validation error = %q, must not echo the rejected query secret", err)
+	}
+	if public := cfg.publicError(optionBoundaryError(err)); strings.Contains(public.Error(), secret) {
+		t.Fatalf("public error = %q, must not echo the rejected query secret", public)
 	}
 }
 

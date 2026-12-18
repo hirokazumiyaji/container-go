@@ -273,7 +273,9 @@ func (s *HTTPStrategy) WithPollInterval(d time.Duration) *HTTPStrategy {
 // intentionally excluded: it is useful context, not a secret, and registering
 // it would mask ordinary words such as GET in every diagnostic. Values of
 // secret-named query parameters are included because a secret can be carried
-// in the URL; other query values are boundary values.
+// in the URL; other query values are boundary values. A userinfo password in
+// the path is included even without a URL scheme so malformed paths cannot
+// echo credentials through structural redaction gaps.
 func (s *HTTPStrategy) DiagnosticValues() []string {
 	var values []string
 	if s.bodySet {
@@ -296,6 +298,7 @@ func (s *HTTPStrategy) DiagnosticValues() []string {
 	}
 	secrets, _ := queryDiagnosticValues(s.path)
 	values = append(values, secrets...)
+	values = append(values, pathUserinfoValues(s.path)...)
 	if s.basicAuth {
 		values = append(values, basicAuthValues(s.username, s.password)...)
 	}
@@ -352,6 +355,42 @@ func queryDiagnosticValues(rawPath string) (secrets, boundary []string) {
 		}
 	}
 	return secrets, boundary
+}
+
+// pathUserinfoValues returns the password forms carried by a userinfo@host
+// path. The structural URL redactor requires a scheme, so a malformed
+// scheme-less path such as "user:password@host/x" would otherwise echo the
+// password in a validation error.
+func pathUserinfoValues(rawPath string) []string {
+	authority := rawPath
+	lower := strings.ToLower(authority)
+	switch {
+	case strings.HasPrefix(lower, "http://"):
+		authority = authority[len("http://"):]
+	case strings.HasPrefix(lower, "https://"):
+		authority = authority[len("https://"):]
+	case strings.HasPrefix(authority, "//"):
+		authority = authority[2:]
+	}
+	if cut := strings.IndexAny(authority, "/?#"); cut >= 0 {
+		authority = authority[:cut]
+	}
+	at := strings.LastIndex(authority, "@")
+	if at <= 0 {
+		return nil
+	}
+	_, password, ok := strings.Cut(authority[:at], ":")
+	if !ok || password == "" {
+		return nil
+	}
+	forms := []string{password}
+	if decoded, err := url.PathUnescape(password); err == nil && decoded != password {
+		forms = append(forms, decoded)
+	}
+	if decoded, err := url.QueryUnescape(password); err == nil && decoded != password && !slices.Contains(forms, decoded) {
+		forms = append(forms, decoded)
+	}
+	return forms
 }
 
 func (s *HTTPStrategy) validate() error {

@@ -6,6 +6,7 @@ package workflowcheck
 
 import (
 	"fmt"
+	"go/build/constraint"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,7 +49,19 @@ var (
 	buildTagsKey = regexp.MustCompile(`^\s*build-tags:\s*$`)
 	// integrationTaggedTestFunc matches top-level test and example functions.
 	integrationTaggedTestFunc = regexp.MustCompile(`(?m)^func ((?:Test|Example)[A-Za-z0-9_]*)\s*\(`)
+	// raceRunStep matches the cross-platform race step's `go test -run` flag
+	// and the packages it selects.
+	raceRunStep = regexp.MustCompile(`^go test -race -run '([^']+)'\s+(.+)$`)
+	// testFuncDecl matches a top-level Go test function declaration.
+	testFuncDecl = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
 )
+
+// knownGOOS lists the GOOS values go/build recognizes, so an OS-only build
+// constraint can be told apart from one that covers several platforms.
+var knownGOOS = []string{
+	"aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js",
+	"linux", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows",
+}
 
 // Every third-party action must be pinned to a full commit SHA. A mutable tag
 // means the same commit of this repository can be checked out by different
@@ -359,6 +372,83 @@ func TestCrossBuildCoversSolarisIllumosAndAIX(t *testing.T) {
 	}
 }
 
+// The cross-platform race job only runs tests whose names match its -run
+// filter. An OS-specific test whose name carries none of the filter tokens is
+// skipped on the one platform it exercises, and a token that matches no test
+// hides what the filter was meant to cover.
+func TestCrossPlatformRaceFilterCoversOSSpecificTests(t *testing.T) {
+	pattern, pkgs := crossPlatformRaceFilter(t)
+	filter, err := regexp.Compile(pattern)
+	if err != nil {
+		t.Fatalf("ci.yml cross-platform -run %q: %v", pattern, err)
+	}
+
+	var all []string
+	for _, pkg := range pkgs {
+		dir := racePackageDir(pkg)
+		files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			t.Fatalf("package %q has no test files under %s", pkg, dir)
+		}
+		for _, path := range files {
+			source := readFile(t, path)
+			if !testFileInRaceJob(path, source) {
+				continue
+			}
+			only := testFileOnlyGOOS(path, source)
+			for _, name := range testFuncNames(source) {
+				all = append(all, name)
+				if (only == "windows" || only == "darwin") && !filter.MatchString(name) {
+					prefix := "Test" + strings.ToUpper(only[:1]) + only[1:]
+					t.Errorf("%s: %s only builds on %s but ci.yml race -run %q does not select it; "+
+						"name it %s...", path, name, only, pattern, prefix)
+				}
+			}
+		}
+	}
+	if len(all) == 0 {
+		t.Fatal("no tests matched the cross-platform race packages")
+	}
+
+	// A token matching nothing (like the former EnvLock, which no test was
+	// ever named after) does not select a single test on either runner.
+	for _, token := range strings.Split(pattern, "|") {
+		tokenRE, err := regexp.Compile(token)
+		if err != nil {
+			t.Fatalf("ci.yml cross-platform -run token %q: %v", token, err)
+		}
+		if !slices.ContainsFunc(all, tokenRE.MatchString) {
+			t.Errorf("ci.yml cross-platform race -run token %q matches no test in %v", token, pkgs)
+		}
+	}
+}
+
+// testFileOnlyGOOS classifies filename and //go:build constraints. A file is
+// OS-specific only when it compiles on one GOOS and no other.
+func TestTestFileOnlyGOOSClassifiesBuildConstraints(t *testing.T) {
+	cases := []struct {
+		path   string
+		source string
+		want   string
+	}{
+		{"x_windows_test.go", "//go:build windows\n\npackage cli\n", "windows"},
+		{"x_darwin_test.go", "//go:build darwin\n\npackage cli\n", "darwin"},
+		{"x_test.go", "//go:build windows && amd64\n\npackage cli\n", "windows"},
+		{"x_test.go", "//go:build darwin || linux\n\npackage cli\n", ""},
+		{"x_test.go", "//go:build !windows\n\npackage cli\n", ""},
+		{"x_test.go", "//go:build integration && windows\n\npackage cli\n", ""},
+		{"x_windows_test.go", "package cli\n", "windows"},
+	}
+	for _, tc := range cases {
+		if got := testFileOnlyGOOS(tc.path, []byte(tc.source)); got != tc.want {
+			t.Errorf("testFileOnlyGOOS(%q, %q) = %q, want %q", tc.path, tc.source, got, tc.want)
+		}
+	}
+}
+
 // .golangci.yml repeats the integration tag in run.build-tags so the lint job
 // analyzes the tagged files. Nothing else ties that copy to the Makefile's, and
 // Go ignores an unknown build tag, so a rename that missed this file would keep
@@ -508,6 +598,11 @@ func workflowFiles(t *testing.T) []string {
 
 func readLines(t *testing.T, path string) []string {
 	t.Helper()
+	return strings.Split(string(readFile(t, path)), "\n")
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -516,8 +611,140 @@ func readLines(t *testing.T, path string) []string {
 	// (`line == "jobs:"`) as well as anchoring patterns with $, so a trailing
 	// CR would make them match nothing: every jobs()-based rule would pass
 	// vacuously on the one platform some of them exist to guard.
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	return strings.Split(text, "\n")
+	return []byte(strings.ReplaceAll(string(data), "\r\n", "\n"))
+}
+
+// crossPlatformRaceFilter returns the -run pattern and package arguments of
+// the cross-platform job's race step.
+func crossPlatformRaceFilter(t *testing.T) (string, []string) {
+	t.Helper()
+	lines := readLines(t, filepath.Join(workflowDir, "ci.yml"))
+	body := jobBodyLines(lines, "cross-platform")
+	if len(body) == 0 {
+		t.Fatal("ci.yml: no cross-platform job")
+	}
+	for _, line := range body {
+		m := runStepKey.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		cmd := strings.TrimSpace(m[2])
+		if !strings.HasPrefix(cmd, "go test -race ") {
+			continue
+		}
+		sub := raceRunStep.FindStringSubmatch(cmd)
+		if sub == nil {
+			t.Fatalf("ci.yml: cross-platform race step %q does not use go test -race -run '<pattern>' <packages>", cmd)
+		}
+		return sub[1], strings.Fields(sub[2])
+	}
+	t.Fatal("ci.yml: cross-platform job has no go test -race step")
+	return "", nil
+}
+
+// racePackageDir maps a `go test` package argument to its directory relative
+// to internal/workflowcheck.
+func racePackageDir(pkg string) string {
+	rel := strings.TrimPrefix(pkg, "./")
+	if rel == "." {
+		rel = ""
+	}
+	return filepath.Join("..", "..", rel)
+}
+
+// testFuncNames returns the top-level Test functions declared in source.
+func testFuncNames(source []byte) []string {
+	var names []string
+	for _, m := range testFuncDecl.FindAllSubmatch(source, -1) {
+		if name := string(m[1]); name != "TestMain" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// buildExpr parses the file's //go:build expression, or returns nil when it
+// has none.
+func buildExpr(source []byte) constraint.Expr {
+	for _, line := range strings.Split(string(source), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "//go:build ") {
+			continue
+		}
+		expr, err := constraint.Parse(line)
+		if err != nil {
+			return nil
+		}
+		return expr
+	}
+	return nil
+}
+
+// implicitGOOS returns the GOOS encoded in a _GOOS_test.go filename, if any.
+func implicitGOOS(path string) string {
+	base := filepath.Base(path)
+	for _, goos := range knownGOOS {
+		if strings.HasSuffix(base, "_"+goos+"_test.go") {
+			return goos
+		}
+	}
+	return ""
+}
+
+// evalForGOOS evaluates a build constraint for one GOOS without the
+// integration tag, which is how the cross-platform race step compiles tests.
+// Unknown tags count as set so the GOOS dimension decides the result.
+func evalForGOOS(expr constraint.Expr, goos string) bool {
+	return expr.Eval(func(tag string) bool {
+		if tag == "integration" {
+			return false
+		}
+		if slices.Contains(knownGOOS, tag) {
+			return tag == goos
+		}
+		if tag == "unix" {
+			return goos != "windows" && goos != "plan9" && goos != "js" && goos != "wasip1"
+		}
+		return true
+	})
+}
+
+// testFileInRaceJob reports whether path compiles on at least one of the two
+// cross-platform race runners without the integration tag.
+func testFileInRaceJob(path string, source []byte) bool {
+	implicit := implicitGOOS(path)
+	expr := buildExpr(source)
+	for _, goos := range []string{"darwin", "windows"} {
+		if implicit != "" && implicit != goos {
+			continue
+		}
+		if expr == nil || evalForGOOS(expr, goos) {
+			return true
+		}
+	}
+	return false
+}
+
+// testFileOnlyGOOS returns the single GOOS a file compiles for, or "" when it
+// is shared across platforms or built only with tags the race step does not
+// pass.
+func testFileOnlyGOOS(path string, source []byte) string {
+	implicit := implicitGOOS(path)
+	expr := buildExpr(source)
+	only := ""
+	for _, goos := range knownGOOS {
+		if implicit != "" && implicit != goos {
+			continue
+		}
+		if expr != nil && !evalForGOOS(expr, goos) {
+			continue
+		}
+		if only != "" {
+			return ""
+		}
+		only = goos
+	}
+	return only
 }
 
 func makefileVetIntegration(t *testing.T) string {

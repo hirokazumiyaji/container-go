@@ -77,13 +77,14 @@ jobs:
       # The Linux race job cannot exercise the Windows and Darwin
       # implementations, and rerunning the whole suite under -race on both
       # hosted runners would double the job time for little extra signal.
-      # NameLock and EnvFile cover the file locks; EnvLock is kept in the
-      # filter for the env-lock name even though the current tests spell it
-      # EnvFile. Reaper covers the watchdog and process groups; Job covers the
-      # Windows Job Object teardown, Stream the stream-process paths, and Copy
-      # the Windows staging/DACL paths. Process covers internal/cli's process
-      # handling.
-      - run: go test -race -run 'NameLock|EnvLock|EnvFile|Reaper|Process|Job|Stream|Copy' . ./internal/cli
+      # NameLock and EnvFile cover the file locks. Darwin and Windows cover
+      # the OS-specific tests; workflowcheck requires every test in a
+      # Darwin-only or Windows-only file to match this filter. Reaper covers
+      # the watchdog and process groups, Job the Windows Job Object teardown,
+      # Stream the stream-process paths, Copy the Windows staging/DACL paths,
+      # and Process internal/cli's process handling. Every token must still
+      # match a test.
+      - run: go test -race -run 'NameLock|EnvFile|Darwin|Windows|Reaper|Process|Job|Stream|Copy' . ./internal/cli
 
   # Solaris, illumos, and AIX cannot run their tests on the Linux runner, but
   # they must still compile: direct syscall or build-tag mistakes in shared

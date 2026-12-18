@@ -629,10 +629,17 @@ func verifyStrictCreatedImage(ctx context.Context, c *Container, expected imageI
 	}
 	info := inspected
 	if info == nil {
+		gen := c.dynamicGeneration()
 		var err error
 		info, err = c.inspectFresh(ctx)
 		if err != nil {
 			return fmt.Errorf("verify created image: %w", err)
+		}
+		if !c.nameInspect {
+			// The post-create image verification is a fresh inspect of the
+			// created generation. Publish it as the dynamic snapshot so wait
+			// strategies can reuse its lifecycle state and endpoint data.
+			c.storeDynamic(info, gen)
 		}
 	}
 	actual := imageFromInfo(info)

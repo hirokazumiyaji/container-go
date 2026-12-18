@@ -581,7 +581,7 @@ func ReleasedWaitStrategies() {
 
 Every leaf strategy accepts `WithStartupTimeout` (zero means 60s) and
 `WithPollInterval` (zero means 100ms, except `ForExec`, which defaults to
-250ms). For `ForLog`, the poll interval is the delay before reopening a
+250ms, and `ForExit`, which backs off from 100ms to a 1s cap). For `ForLog`, the poll interval is the delay before reopening a
 stream that ends before the pattern is found. `ForAll` and `ForAny` have
 no composition-wide timeout by default; a positive `WithStartupTimeout`
 bounds the whole composition, while zero or a negative value leaves it

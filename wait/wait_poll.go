@@ -10,6 +10,13 @@ import (
 // the same lifecycle policy: inspect once up front, then at a bounded cadence;
 // retain transient check and state errors for final diagnostics.
 func poll(ctx context.Context, o options, target Target, what string, check func(context.Context) error) error {
+	return pollWithObservation(ctx, o, target, what, check, nil)
+}
+
+// pollWithObservation is poll with the final-observation slot of a direct
+// built-in child. The slot receives the leaf's own verified Running final
+// check; a top-level call passes nil.
+func pollWithObservation(ctx context.Context, o options, target Target, what string, check func(context.Context) error, observation *finalObservation) error {
 	if err := o.validate(""); err != nil {
 		return err
 	}
@@ -32,7 +39,7 @@ func poll(ctx context.Context, o options, target Target, what string, check func
 	}
 
 	initialProbeCtx, initialProbeCancel := boundedProbeContext(waitCtx, lifecycleProbeTimeout)
-	state, err := targetState(initialProbeCtx, target)
+	state, err := targetStateReusable(initialProbeCtx, target)
 	initialProbeErr := initialProbeCtx.Err()
 	initialProbeCancel()
 	if initialProbeErr != nil {
@@ -129,7 +136,7 @@ func poll(ctx context.Context, o options, target Target, what string, check func
 			if terminalErr := terminationErr(); terminalErr != nil {
 				return terminalErr
 			}
-			if err := finalLifecycleError(callerCtx, waitCtx, target, what, timeout, interval, lastErr, lastProbeErr); err != nil {
+			if err := finalLifecycleError(callerCtx, waitCtx, target, what, timeout, interval, lastErr, lastProbeErr, observation); err != nil {
 				return err
 			}
 			return terminationErr()

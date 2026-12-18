@@ -73,6 +73,10 @@ func (s *HealthcheckStrategy) validate() error {
 }
 
 func (s *HealthcheckStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *HealthcheckStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeDiagnosticError(retErr) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -87,7 +91,7 @@ func (s *HealthcheckStrategy) WaitUntilReady(ctx context.Context, target Target)
 		}
 	}
 
-	return poll(ctx, s.options, target, "wait for container healthcheck", func(ctx context.Context) error {
+	return pollWithObservation(ctx, s.options, target, "wait for container healthcheck", func(ctx context.Context) error {
 		health, err := healthTarget.Health(ctx)
 		if err != nil {
 			return err
@@ -119,7 +123,7 @@ func (s *HealthcheckStrategy) WaitUntilReady(ctx context.Context, target Target)
 				Reason:   "unknown Docker HEALTHCHECK status",
 			}}
 		}
-	})
+	}, observation)
 }
 
 // RequiresHealthcheck reports whether strategy waits on Docker HEALTHCHECK

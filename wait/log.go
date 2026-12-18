@@ -1146,6 +1146,10 @@ func settleLogMatch(ctx context.Context, stream io.ReadCloser, reader *bufio.Rea
 }
 
 func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *LogStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeDiagnosticError(retErr) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -1248,7 +1252,7 @@ func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 				// settle delay, or a deadline that fires during that delay,
 				// must not turn the match into a timeout.
 				if callerCtx.Err() == nil && waitCtx.Err() == nil {
-					if err := finalLifecycleError(callerCtx, waitCtx, target, what, timeout, interval, lastStreamErr, lastProbeErr); err != nil {
+					if err := finalLifecycleError(callerCtx, waitCtx, target, what, timeout, interval, lastStreamErr, lastProbeErr, observation); err != nil {
 						return err
 					}
 				}

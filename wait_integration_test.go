@@ -2,6 +2,7 @@ package container
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -77,12 +78,43 @@ func (endpointInspectStrategy) WaitUntilReady(ctx context.Context, target wait.T
 	return err
 }
 
+// createdInspectRunner rewrites the first successful inspect to a Created
+// state without network data. The verified snapshot cannot answer Endpoint,
+// so the wait path must inspect again and observe the configured failure.
+type createdInspectRunner struct {
+	*fakeRunner
+	rewrote bool
+}
+
+func (r *createdInspectRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	stdout, stderr, err := r.fakeRunner.Run(ctx, args...)
+	if err != nil || r.rewrote || len(args) == 0 || args[0] != "inspect" {
+		return stdout, stderr, err
+	}
+	r.rewrote = true
+	var entries []map[string]any
+	if jsonErr := json.Unmarshal(stdout, &entries); jsonErr != nil {
+		return stdout, stderr, jsonErr
+	}
+	for _, entry := range entries {
+		if status, ok := entry["status"].(map[string]any); ok {
+			status["state"] = "created"
+			delete(status, "networks")
+		}
+	}
+	if data, jsonErr := json.Marshal(entries); jsonErr == nil {
+		stdout = data
+	}
+	return stdout, stderr, nil
+}
+
 func TestRunRollsBackWhenWaitEndpointInspectFails(t *testing.T) {
 	f := newTestRunner()
 	f.failPrefix = "inspect"
 	f.failInspectAfter = 1
+	runner := &createdInspectRunner{fakeRunner: f}
 	_, err := Run(context.Background(), "redis:7-alpine",
-		WithName("myctr"), withRunner(f), withEngine(appleEngine{}),
+		WithName("myctr"), withRunner(runner), withEngine(appleEngine{}),
 		WithExposedPorts("6379/tcp"),
 		WithWaitStrategy(endpointInspectStrategy{}),
 	)

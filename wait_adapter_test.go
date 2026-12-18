@@ -517,6 +517,75 @@ func TestWaitTargetReturnsUnknownWithInspectError(t *testing.T) {
 	}
 }
 
+// TestWaitTargetFinalProbeDetectsStopDuringCheck pins that State's short
+// reuse window does not let the final lifecycle check miss a container that
+// stopped while a successful readiness check was running.
+func TestWaitTargetFinalProbeDetectsStopDuringCheck(t *testing.T) {
+	validUID := strings.Repeat("a", 64)
+	inspects := 0
+	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
+		inspects++
+		status := "running"
+		if inspects > 1 {
+			status = "exited"
+		}
+		return []byte(fmt.Sprintf(`[{"Id":%q,"Name":"/myctr","State":{"Status":%q,"ExitCode":0}}]`, validUID, status)), nil, nil
+	})
+	ctr := &Container{id: "myctr", runner: runner, eng: dockerEngine{}}
+	ctr.pack().uid = validUID
+	installDynamicClock(ctr)
+
+	err := wait.ForFunc(func(context.Context, wait.Target) error { return nil }).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), waitTarget{c: ctr})
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want a stopped lifecycle failure", err)
+	}
+	if inspects != 2 {
+		t.Fatalf("inspects = %d, want the initial probe and a fresh final probe", inspects)
+	}
+}
+
+// stateDelegatingWaitTarget exposes only State through a wrapper, as a custom
+// target wrapping wait.Target does. It must keep fresh final probes.
+type stateDelegatingWaitTarget struct {
+	wait.Target
+}
+
+func (t stateDelegatingWaitTarget) State(ctx context.Context) (wait.State, error) {
+	return t.Target.(wait.StateTarget).State(ctx)
+}
+
+// TestWrappedWaitTargetKeepsFreshFinalState pins that wrapping the adapter in
+// a struct that only delegates State does not reintroduce a cached final
+// lifecycle observation.
+func TestWrappedWaitTargetKeepsFreshFinalState(t *testing.T) {
+	validUID := strings.Repeat("a", 64)
+	inspects := 0
+	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
+		inspects++
+		status := "running"
+		if inspects > 1 {
+			status = "exited"
+		}
+		return []byte(fmt.Sprintf(`[{"Id":%q,"Name":"/myctr","State":{"Status":%q,"ExitCode":0}}]`, validUID, status)), nil, nil
+	})
+	ctr := &Container{id: "myctr", runner: runner, eng: dockerEngine{}}
+	ctr.pack().uid = validUID
+	installDynamicClock(ctr)
+
+	target := stateDelegatingWaitTarget{Target: waitTarget{c: ctr}}
+	err := wait.ForFunc(func(context.Context, wait.Target) error { return nil }).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), target)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want a stopped lifecycle failure from the wrapper's fresh State", err)
+	}
+	if inspects != 2 {
+		t.Fatalf("inspects = %d, want the initial probe and a fresh final probe", inspects)
+	}
+}
+
 type waitFailureTailRunner struct {
 	*dockerRunner
 	logTargets []string

@@ -97,15 +97,23 @@ func (s *FuncStrategy) validate() error {
 }
 
 func (s *FuncStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *FuncStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
 	}
 	pollTarget := target
+	pollObservation := observation
 	if !s.exitCheck {
 		pollTarget = noExitCheckTarget{Target: target}
+		// The no-exit wrapper reports Running unconditionally. It must never
+		// publish that synthetic state as a final observation for a composite.
+		pollObservation = nil
 	}
-	return poll(ctx, s.options, pollTarget, "wait for custom function", func(ctx context.Context) error {
+	return pollWithObservation(ctx, s.options, pollTarget, "wait for custom function", func(ctx context.Context) error {
 		err := s.fn(ctx, target)
 		if err == nil {
 			return nil
@@ -120,7 +128,7 @@ func (s *FuncStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 			return fatalCheckError{err: cause}
 		}
 		return fatalCheckError{err: funcStopError{}}
-	})
+	}, pollObservation)
 }
 
 // noExitCheckTarget keeps poll's lifecycle guard from ending a ForFunc wait

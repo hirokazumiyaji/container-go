@@ -203,6 +203,43 @@ func TestForExitStartupTimeout(t *testing.T) {
 	}
 }
 
+// TestForExitDefaultBackoffRespectsStartupTimeout pins that the default
+// backoff starts at 100ms and does not extend a shorter wait budget: no
+// second check runs inside a startup timeout shorter than the first delay.
+func TestForExitDefaultBackoffRespectsStartupTimeout(t *testing.T) {
+	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateRunning}})
+	start := time.Now()
+	err := ForExit().
+		WithStartupTimeout(50*time.Millisecond).
+		WaitUntilReady(context.Background(), target)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("wait took %v, want the 50ms startup timeout", elapsed)
+	}
+	if calls := target.callCount(); calls != 1 {
+		t.Errorf("calls = %d, want only the initial check before the timeout", calls)
+	}
+}
+
+func TestNextExitPollIntervalBacksOffToCap(t *testing.T) {
+	interval := defaultExitPollInterval
+	want := []time.Duration{
+		200 * time.Millisecond,
+		400 * time.Millisecond,
+		800 * time.Millisecond,
+		time.Second,
+		time.Second,
+	}
+	for i, expected := range want {
+		interval = nextExitPollInterval(interval)
+		if interval != expected {
+			t.Fatalf("backoff %d = %v, want %v", i+1, interval, expected)
+		}
+	}
+}
+
 func TestForExitPreservesCallerCancellation(t *testing.T) {
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateRunning}})
 	ctx, cancel := context.WithCancel(context.Background())

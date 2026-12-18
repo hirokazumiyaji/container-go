@@ -893,7 +893,7 @@ provides:
 
 Every leaf strategy carries `WithStartupTimeout` (zero means 60s) and
 `WithPollInterval` (zero means 100ms, except `ForExec`, which defaults to
-250ms). For `ForLog`, the poll interval is the delay before reopening a
+250ms, and `ForExit`, which backs off from 100ms to a 1s cap). For `ForLog`, the poll interval is the delay before reopening a
 stream that ends before the pattern is found. A stopping, stopped, or
 paused container fails the wait without burning the remaining timeout.
 Created, restarting, unknown, and transient inspect states remain
@@ -1456,24 +1456,30 @@ is cached after validation. Endpoint, Host, MappedPort, and ContainerIP
 reuse a short (~1s) dynamic inspect snapshot—aligned with the wait
 package's once-per-second lifecycle probe cadence—so connection readiness
 retries do not spawn a CLI process every 100ms. Incomplete Created data
-(no usable IP or host binding) is not treated as a cache hit. `State`
-always re-inspects. Post-reuse verification reuses an identity-checked
-observation only within the same ~1-second window: after a wait that can be
-the wait's final lifecycle observation (or an earlier probe within the
-window), and without a wait only when no `WithFiles` copy ran; otherwise it
-inspects again. Reuse's flight leader also reuses the ensure image resolution
-and inspect observation, so an attach without a wait needs one container
-inspect and one image inspect (plus Apple's pinned-reference addressability
-inspect); waiters re-resolve and re-inspect. This limits subprocess fan-out
-without retaining stale network or port data indefinitely or treating
-published ports as immutable.
+(no usable IP or host binding) is not treated as a cache hit. The verified
+post-create inspect seeds that snapshot. Initial wait probes and composite
+monitors can reuse a recent Running lifecycle observation for a bounded
+(~100ms) window. A leaf's final check always re-inspects; the composite
+final check reuses only a recent Running observation recorded by the child's
+own final check and re-inspects otherwise, so a stop during a successful
+readiness probe is observed. `State` always re-inspects. Post-reuse
+verification reuses an identity-checked observation only within the same
+~1-second window: after a wait that can be the wait's final lifecycle
+observation (or an earlier probe within the window), and without a wait only
+when no `WithFiles` copy ran; otherwise it inspects again. Reuse's flight
+leader also reuses the ensure image resolution and inspect observation, so
+an attach without a wait needs one container inspect and one image inspect
+(plus Apple's pinned-reference addressability inspect); waiters re-resolve
+and re-inspect. This limits subprocess fan-out without retaining stale
+network or port data indefinitely or treating published ports as immutable.
 
 **Wait via connections where possible**. `ForListeningPort` and
 `ForHTTP` use the resolved endpoint directly. `ForExec` and state
 queries invoke the backend CLI; `ForLog` uses the streaming logs API.
 The default polling intervals are 100ms for connection probes and
-250ms for exec probes. Ongoing lifecycle queries are limited to once per
-second, while a log-stream failure is classified immediately.
+250ms for exec probes; `ForExit` backs off from 100ms to a 1s cap because
+every check is a lifecycle inspect. Ongoing lifecycle queries are limited
+to once per second, while a log-stream failure is classified immediately.
 
 **Never serialize parallel startups**. The library holds no global
 lock for container creation (reaper ID registration takes a mutex for

@@ -80,6 +80,12 @@ func (t *lifecycleTarget) currentState() State {
 	return t.state
 }
 
+func (t *lifecycleTarget) setState(state State) {
+	t.mu.Lock()
+	t.state = state
+	t.mu.Unlock()
+}
+
 func (t *lifecycleTarget) FollowLogs(context.Context) (io.ReadCloser, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -336,5 +342,231 @@ func TestStateProbeTransitionsAndRecoversFromInspectError(t *testing.T) {
 	}
 	if target.stateCalls < 3 {
 		t.Fatalf("State calls = %d, want inspect-error/Created/Running transitions", target.stateCalls)
+	}
+}
+
+// reusableLifecycleTarget offers a cached lifecycle observation through the
+// optional extension while State reports the target's current scripted state.
+type reusableLifecycleTarget struct {
+	*lifecycleTarget
+	reusedState State
+	reusedOK    bool
+	reusedCalls int
+}
+
+func (t *reusableLifecycleTarget) LifecycleState(ctx context.Context) (State, error) {
+	t.mu.Lock()
+	t.reusedCalls++
+	state, ok := t.reusedState, t.reusedOK
+	t.mu.Unlock()
+	if ok && state == StateRunning {
+		return StateRunning, nil
+	}
+	return t.State(ctx)
+}
+
+type stateChangeStrategy struct {
+	change func()
+}
+
+func (s stateChangeStrategy) WaitUntilReady(context.Context, Target) error {
+	s.change()
+	return nil
+}
+
+// TestForAllFinalCheckReinspectsForCustomChildStop pins that a custom child
+// strategy does not inherit a cached pre-child Running observation: the
+// composite final check re-inspects and detects the stop.
+func TestForAllFinalCheckReinspectsForCustomChildStop(t *testing.T) {
+	target := &reusableLifecycleTarget{
+		lifecycleTarget: newLifecycleTarget(StateRunning),
+		reusedState:     StateRunning,
+		reusedOK:        true,
+	}
+	strategy := stateChangeStrategy{change: func() {
+		target.setState(StateStopped)
+	}}
+	err := ForAll(strategy).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), target)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want a stopped lifecycle failure from the final check", err)
+	}
+}
+
+// TestForAllFinalCheckReinspectsCreatedToRunningForCustomChild pins that a
+// cached non-running observation cannot reject a child that is now running.
+func TestForAllFinalCheckReinspectsCreatedToRunningForCustomChild(t *testing.T) {
+	target := &reusableLifecycleTarget{
+		lifecycleTarget: newLifecycleTarget(StateCreated),
+		reusedState:     StateCreated,
+		reusedOK:        true,
+	}
+	strategy := stateChangeStrategy{change: func() {
+		target.setState(StateRunning)
+	}}
+	err := ForAll(strategy).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), target)
+	if err != nil {
+		t.Fatalf("ForAll: %v, want the fresh Running state accepted", err)
+	}
+}
+
+// TestCompositeFinalCheckIgnoresCachedNonRunningObservation pins that a
+// non-running child observation is never a hard failure; the target is
+// re-inspected instead.
+func TestCompositeFinalCheckIgnoresCachedNonRunningObservation(t *testing.T) {
+	target := newLifecycleTarget(StateRunning)
+	observation := newFinalObservation()
+	observation.state = StateStopped
+	observation.at = time.Now()
+	if err := finalLifecycleCheck(context.Background(), target, "wait for test", observation, nil); err != nil {
+		t.Fatalf("finalLifecycleCheck: %v, want a fresh Running probe", err)
+	}
+	target.mu.Lock()
+	calls := target.stateCalls
+	target.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("State calls = %d, want a fresh re-inspect", calls)
+	}
+}
+
+// TestCompositeFinalCheckReusesChildRunningObservation pins that a recent
+// Running observation made by the child's own final check is reused.
+func TestCompositeFinalCheckReusesChildRunningObservation(t *testing.T) {
+	target := newLifecycleTarget(StateStopped)
+	observation := newFinalObservation()
+	observation.publishRunning(time.Now())
+	if err := finalLifecycleCheck(context.Background(), target, "wait for test", observation, nil); err != nil {
+		t.Fatalf("finalLifecycleCheck: %v, want the child observation reused", err)
+	}
+	target.mu.Lock()
+	calls := target.stateCalls
+	target.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("State calls = %d, want the child's final observation reused", calls)
+	}
+}
+
+// TestCompositeFinalCheckReinspectsStaleChildObservation pins that the reuse
+// window is bounded.
+func TestCompositeFinalCheckReinspectsStaleChildObservation(t *testing.T) {
+	target := newLifecycleTarget(StateStopped)
+	observation := newFinalObservation()
+	observation.publishRunning(time.Now().Add(-finalObservationReuseWindow - time.Millisecond))
+	err := finalLifecycleCheck(context.Background(), target, "wait for test", observation, nil)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want a fresh stopped probe", err)
+	}
+	target.mu.Lock()
+	calls := target.stateCalls
+	target.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("State calls = %d, want a fresh re-inspect for the stale observation", calls)
+	}
+}
+
+type waitFuncStrategy struct {
+	wait func(context.Context, Target) error
+}
+
+func (s waitFuncStrategy) WaitUntilReady(ctx context.Context, target Target) error {
+	return s.wait(ctx, target)
+}
+
+// TestForAllCustomChildConcurrentForFuncDoesNotPublishOrRace pins that a
+// custom child cannot reach the parent's final-observation slot: concurrent
+// built-in calls inside it neither race on that slot nor let the composite
+// accept a container that stopped before the child returned.
+func TestForAllCustomChildConcurrentForFuncDoesNotPublishOrRace(t *testing.T) {
+	lifecycle := &reusableLifecycleTarget{
+		lifecycleTarget: newLifecycleTarget(StateRunning),
+		reusedState:     StateRunning,
+		reusedOK:        true,
+	}
+	strategy := waitFuncStrategy{wait: func(ctx context.Context, childTarget Target) error {
+		var wg sync.WaitGroup
+		errs := make(chan error, 3)
+		for range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- ForFunc(func(context.Context, Target) error { return nil }).
+					WithStartupTimeout(time.Second).
+					WaitUntilReady(ctx, childTarget)
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				return err
+			}
+		}
+		lifecycle.setState(StateStopped)
+		return nil
+	}}
+	err := ForAll(strategy).
+		WithStartupTimeout(2*time.Second).
+		WaitUntilReady(context.Background(), lifecycle)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want the composite final check to re-inspect and see stopped", err)
+	}
+}
+
+// TestForAllCustomChildOtherTargetDoesNotPublish pins that a nested built-in
+// success against a different target cannot satisfy the composite final check
+// for the real stopped target.
+func TestForAllCustomChildOtherTargetDoesNotPublish(t *testing.T) {
+	stopped := &reusableLifecycleTarget{
+		lifecycleTarget: newLifecycleTarget(StateStopped),
+		reusedState:     StateRunning,
+		reusedOK:        true,
+	}
+	other := newFakeTarget()
+	strategy := waitFuncStrategy{wait: func(ctx context.Context, _ Target) error {
+		return ForAll(ForFunc(func(context.Context, Target) error { return nil })).
+			WithStartupTimeout(time.Second).
+			WaitUntilReady(ctx, other)
+	}}
+	err := ForAll(strategy).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), stopped)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want the real stopped target re-inspected", err)
+	}
+}
+
+type noExitFuncStrategy struct{}
+
+func (noExitFuncStrategy) WaitUntilReady(ctx context.Context, target Target) error {
+	return ForFunc(func(context.Context, Target) error { return nil }).
+		WithExitCheck(false).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(ctx, target)
+}
+
+// TestForAllWrappedNoExitCheckFuncCannotPublishRunning pins that a wrapper
+// around ForFunc(WithExitCheck(false)) cannot publish its synthetic Running
+// state into the composite's final check.
+func TestForAllWrappedNoExitCheckFuncCannotPublishRunning(t *testing.T) {
+	lifecycle := &reusableLifecycleTarget{
+		lifecycleTarget: newLifecycleTarget(StateRunning),
+		reusedState:     StateRunning,
+		reusedOK:        true,
+	}
+	strategy := waitFuncStrategy{wait: func(ctx context.Context, childTarget Target) error {
+		if err := (noExitFuncStrategy{}).WaitUntilReady(ctx, childTarget); err != nil {
+			return err
+		}
+		lifecycle.setState(StateStopped)
+		return nil
+	}}
+	err := ForAll(strategy).
+		WithStartupTimeout(time.Second).
+		WaitUntilReady(context.Background(), lifecycle)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want the composite final check to re-inspect and see stopped", err)
 	}
 }

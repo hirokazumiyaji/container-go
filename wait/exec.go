@@ -269,6 +269,10 @@ func (s *ExecStrategy) validate() error {
 }
 
 func (s *ExecStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *ExecStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -308,7 +312,7 @@ func (s *ExecStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 		pollOptions.pollInterval = defaultExecPollInterval
 	}
 	attemptTimeout := s.attemptTimeout()
-	return poll(ctx, pollOptions, target, fmt.Sprintf("wait for exec %v", s.cmd), func(ctx context.Context) error {
+	return pollWithObservation(ctx, pollOptions, target, fmt.Sprintf("wait for exec %v", s.cmd), func(ctx context.Context) error {
 		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
 		var code int
 		var output []byte
@@ -358,7 +362,7 @@ func (s *ExecStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 			return fmt.Errorf("exit code %d accepted but command output rejected", code)
 		}
 		return nil
-	})
+	}, observation)
 }
 
 // execAttemptTimeoutError reports one ExecCommand attempt that exceeded its

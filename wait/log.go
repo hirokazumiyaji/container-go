@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"regexp/syntax"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -28,11 +29,13 @@ const (
 var errLogLineTooLong = errors.New("log line exceeds 1 MiB")
 
 // LogStrategy waits until a pattern appears in the container's log
-// stream. Patterns are matched per line. If the stream ends first,
-// readiness is not implied: the strategy probes whether the container is
-// stopped and otherwise reports the stream ending before the pattern. A
-// match in an unterminated final line is provisional while the container
-// runs, because a later connection can replay that line grown.
+// stream. Patterns are matched per line after the line terminator is
+// removed, so a pattern that requires a newline can never match and is
+// rejected by Validate. If the stream ends first, readiness is not implied:
+// the strategy probes whether the container is stopped and otherwise
+// reports the stream ending before the pattern. A match in an unterminated
+// final line is provisional while the container runs, because a later
+// connection can replay that line grown.
 type LogStrategy struct {
 	options
 	pattern     string
@@ -40,8 +43,10 @@ type LogStrategy struct {
 	occurrences int
 }
 
-// ForLog waits for a substring to appear in the logs. Patterns and individual
-// log lines are bounded; oversized inputs are reported as matcher errors.
+// ForLog waits for a substring to appear in the logs. Each log line is
+// matched separately after its line terminator is removed; a pattern that
+// contains a newline is invalid configuration. Patterns and individual log
+// lines are bounded; oversized inputs are reported as matcher errors.
 func ForLog(pattern string) *LogStrategy {
 	return &LogStrategy{pattern: pattern, occurrences: 1}
 }
@@ -54,7 +59,11 @@ func (s *LogStrategy) clone() *LogStrategy {
 	return &cloned
 }
 
-// AsRegexp interprets the pattern as a regular expression.
+// AsRegexp interprets the pattern as a regular expression matched against
+// each log line separately. An expression whose every match requires a
+// newline (for example \n, an actual line break, or a character class that
+// matches only a newline) is invalid configuration; an expression where the
+// newline is optional is valid.
 func (s *LogStrategy) AsRegexp() *LogStrategy {
 	cloned := s.clone()
 	cloned.isRegexp = true
@@ -102,16 +111,73 @@ func (s *LogStrategy) validate() error {
 		return invalidConfigf("ForLog", "occurrence count", strconv.Itoa(s.occurrences), "must be positive")
 	}
 	if s.isRegexp {
+		parsed, err := syntax.Parse(s.pattern, syntax.Perl)
+		if err != nil {
+			return invalidConfigf("ForLog", "pattern", s.pattern, "%s", err)
+		}
+		if regexpRequiresNewline(parsed) {
+			return invalidConfigf("ForLog", "pattern", s.pattern, "must not require a newline")
+		}
 		if _, err := regexp.Compile(s.pattern); err != nil {
-			return &ConfigError{
-				Strategy: "ForLog",
-				Field:    "pattern",
-				Value:    s.pattern,
-				Reason:   err.Error(),
+			return invalidConfigf("ForLog", "pattern", s.pattern, "%s", err)
+		}
+	} else if strings.ContainsRune(s.pattern, '\n') {
+		return invalidConfigf("ForLog", "pattern", s.pattern, "must not contain a newline")
+	}
+	return nil
+}
+
+// regexpRequiresNewline reports whether every match of the parsed expression
+// needs a newline. Log lines never contain one, so such an expression cannot
+// match; a newline in an optional part or in only some alternation branches
+// does not make it required.
+func regexpRequiresNewline(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpLiteral:
+		for _, r := range re.Rune {
+			if r == '\n' {
+				return true
+			}
+		}
+		return false
+	case syntax.OpCharClass:
+		return charClassOnlyNewline(re.Rune)
+	case syntax.OpConcat:
+		for _, sub := range re.Sub {
+			if regexpRequiresNewline(sub) {
+				return true
+			}
+		}
+		return false
+	case syntax.OpAlternate:
+		for _, sub := range re.Sub {
+			if !regexpRequiresNewline(sub) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpCapture, syntax.OpPlus:
+		return regexpRequiresNewline(re.Sub[0])
+	case syntax.OpRepeat:
+		return re.Min > 0 && regexpRequiresNewline(re.Sub[0])
+	default:
+		// Star, quest, and the remaining ops can match without a newline.
+		return false
+	}
+}
+
+func charClassOnlyNewline(ranges []rune) bool {
+	if len(ranges) == 0 {
+		return false
+	}
+	for i := 0; i < len(ranges); i += 2 {
+		for r := ranges[i]; r <= ranges[i+1]; r++ {
+			if r != '\n' {
+				return false
 			}
 		}
 	}
-	return nil
+	return true
 }
 
 type logScanResult struct {

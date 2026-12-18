@@ -113,10 +113,18 @@ func isReuseIncompleteSetupError(err error) bool {
 
 // reuseFlightKey identifies one get-or-create request. Creation-time resource
 // and security options are part of the identity: callers that ask for the same
-// name with different settings must not share a leader's result. The order of
-// capabilities, ulimits, extra hosts, and network aliases is irrelevant.
+// name with different settings must not share a leader's result. Image
+// resolution also depends on the caller's pull policy and mutable-tag opt-in:
+// the leader resolves the image with its own ensureImageRef, so policies that
+// pull differently (PullMissing, PullAlways) and policies that never pull must
+// not share a flight. The order of capabilities, ulimits, extra hosts, and
+// network aliases is irrelevant.
 func reuseFlightKey(cfg *config, image string) string {
 	parts := []string{cfg.eng.name(), cfg.eng.targetID(), cfg.name, image, cfg.platform, cfg.network, fmt.Sprint(cfg.networkExplicit), cfg.reuseGroup, cfg.runOptionsKey(), cfg.reuseConfigHash()}
+	parts = append(parts, "pull="+strconv.Itoa(int(cfg.pullPolicy)))
+	if cfg.allowMutableImageTag {
+		parts = append(parts, "allow-mutable-tag")
+	}
 	ports := make([]string, 0, len(cfg.exposed)+len(cfg.published))
 	for _, port := range cfg.exposed {
 		ports = append(ports, "expose="+port.String())

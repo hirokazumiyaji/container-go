@@ -283,6 +283,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is discarded so the next `Run` creates a fresh one and reports `Created` (#451).
 - `WithTestLogOnFailure` rejects a typed-nil `testing.TB` with
   `ErrInvalidOption` instead of panicking in `Cleanup` (#458).
+- Include the caller's pull policy and mutable-tag opt-in in the `WithReuse`
+  shared flight key so concurrent callers with different image resolution
+  policies do not share one leader's result (#453).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

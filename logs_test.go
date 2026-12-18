@@ -183,7 +183,7 @@ func TestForLogUsesReadErrorFromStatuslessStream(t *testing.T) {
 	}
 }
 
-func TestFollowLogsClassificationProbeFailurePreservesTerminalNotFound(t *testing.T) {
+func TestFollowLogsDaemonNotFoundPreservesTerminalNotFoundWithoutProbe(t *testing.T) {
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -209,8 +209,19 @@ func TestFollowLogsClassificationProbeFailurePreservesTerminalNotFound(t *testin
 	if !errors.Is(terminalErr, ErrContainerNotFound) {
 		t.Fatalf("terminal error = %v, want ErrContainerNotFound", terminalErr)
 	}
-	if !errors.Is(terminalErr, cli.ErrSystemNotRunning) {
-		t.Fatalf("terminal error = %v, want failed classification probe", terminalErr)
+	if errors.Is(terminalErr, cli.ErrSystemNotRunning) {
+		t.Fatalf("terminal error = %v, daemon not-found response must skip the liveness probe", terminalErr)
+	}
+	runner.mu.Lock()
+	var probes int
+	for _, call := range runner.calls {
+		if len(call) > 0 && call[0] == "version" {
+			probes++
+		}
+	}
+	runner.mu.Unlock()
+	if probes != 0 {
+		t.Fatalf("probe calls = %d, want none for a daemon not-found response", probes)
 	}
 	var got *CLIError
 	if !errors.As(terminalErr, &got) {

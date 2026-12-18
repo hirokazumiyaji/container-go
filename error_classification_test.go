@@ -1130,7 +1130,9 @@ func TestAmbiguousRunPreservesOriginalAndCleansPartialCreate(t *testing.T) {
 	}{
 		{name: "ordinary run", container: "ambiguous-run-original", wantInspect: 1, wantProbe: 1},
 		{name: "ordinary run partial", container: "ambiguous-run-partial", partial: true, wantInspect: 1},
-		{name: "reuse no retry", container: "ambiguous-reuse-original", withReuse: true, wantInspect: 2, wantProbe: 2},
+		// Both failed inspects target the same backend and runner, so the
+		// short-lived probe cache collapses their probes into one.
+		{name: "reuse no retry", container: "ambiguous-reuse-original", withReuse: true, wantInspect: 2, wantProbe: 1},
 		{name: "reuse partial cleanup", container: "ambiguous-reuse-partial", withReuse: true, partial: true, wantInspect: 2, wantProbe: 1},
 	}
 	for _, tc := range cases {

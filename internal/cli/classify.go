@@ -17,6 +17,14 @@ type Probe struct {
 	Args   []string
 	Hint   string
 	Binary string
+	// Target identifies the backend daemon this probe checks. Probe
+	// outcomes are cached briefly per target; an empty Target disables
+	// caching.
+	Target string
+	// DaemonAnswered reports whether the original failure is itself a
+	// daemon response (for example a definitive not-found). Such a failure
+	// proves the backend is reachable, so the liveness probe is skipped.
+	DaemonAnswered func(error) bool
 	// Timeout bounds the diagnostic liveness check. When zero, probeTimeout
 	// (5 seconds) is used.
 	Timeout time.Duration
@@ -173,6 +181,9 @@ func Classify(ctx context.Context, r Runner, err error, probe Probe) error {
 	if IsOperationTimeoutError(err) {
 		return withContextError(ctx, err)
 	}
+	if probe.DaemonAnswered != nil && probe.DaemonAnswered(err) {
+		return withContextError(ctx, err)
+	}
 
 	timeout := probe.Timeout
 	if timeout <= 0 {
@@ -180,7 +191,20 @@ func Classify(ctx context.Context, r Runner, err error, probe Probe) error {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	probeStdout, probeStderr, probeErr := r.Run(probeCtx, probe.Args...)
+	cacheKey := probeCacheKey(probe)
+	var probeStdout, probeStderr []byte
+	var probeErr error
+	if entry, ok := probeResults.lookup(cacheKey); ok {
+		probeStdout, probeStderr, probeErr = entry.stdout, entry.stderr, entry.err
+	} else {
+		probeStdout, probeStderr, probeErr = r.Run(probeCtx, probe.Args...)
+		if ctx.Err() == nil && probeCtx.Err() == nil &&
+			!errors.Is(probeErr, context.Canceled) && !errors.Is(probeErr, context.DeadlineExceeded) {
+			probeResults.store(cacheKey, probeCacheEntry{
+				stdout: probeStdout, stderr: probeStderr, err: probeErr, keep: r,
+			})
+		}
+	}
 	if probeErr != nil {
 		// Runners may return stdout/stderr separately from the error.
 		// Attach both before backend classifiers inspect the probe so

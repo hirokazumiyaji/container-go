@@ -666,7 +666,7 @@ Docker の `dead` 状態では報告済みのプロセス終了コードを保�
 
 root と backend の error は `errors.Is` と `errors.As` で判別できる。`Classify` は元の CLI エラーと probe エラーを `ErrSystemNotRunning` の error chain に保持する。target に一致する entry がない successful inspect response は `ErrContainerNotFound` を返す。Docker では empty な output も not-found、malformed な output は decode error であり、要求した ID や name に一致しない valid object は parser が拒否する。built-in wait strategy は timeout / cancellation 経路で context error を保持する。
 
-- `ErrSystemNotRunning`：CLI 呼び出しが失敗した後、バックエンド固有の liveness probe が Apple Container のシステムサービスまたは Docker daemon の停止を判定した場合に返す。元の CLI エラーと probe エラーは error chain に保持し、permission、configuration、caller cancellation はこの sentinel に分類しない。
+- `ErrSystemNotRunning`：CLI 呼び出しが失敗した後、バックエンド固有の liveness probe が Apple Container のシステムサービスまたは Docker daemon の停止を判定した場合に返す。元の CLI エラーと probe エラーは error chain に保持し、permission、configuration、caller cancellation はこの sentinel に分類しない。Docker の失敗自体がデーモンの応答や確定的な not-found（例: `Error response from daemon: No such container: ...`）であれば daemon が応答した証拠なので probe を省く。ただし `Error response from daemon:` の後が Docker の daemon 停止診断（`Docker Desktop is unable to start` や `connection refused` など）に一致する場合は応答済みとして扱わない。probe の結果は target ごとに 1 秒キャッシュし、待機ループで失敗が続いても失敗ごとに probe を起動しない。
 - `ErrContainerNotFound`：backend が missing container を示す CLI failure を分類した場合、または inspect response に要求した ID / name に一致する entry がない場合。malformed な inspect output は decode error であり、この sentinel にはならない。
 - `ErrImageNotFound`：Docker の `PullNever` precheck がローカルイメージを見つけなかった場合。
 - `ErrPullNeverUnsupported`：backend（Apple Container）が暗黙の fetch なしに `PullNever` を守れない場合。`Run` と `Pull` は CLI 呼び出し前に拒否する。`PullMissing` または `PullAlways` を使う。

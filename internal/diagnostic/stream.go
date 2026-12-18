@@ -23,29 +23,58 @@ const (
 	streamChunkSize          = 32 * 1024
 	streamMatchOverlap       = 256
 	maxStreamValueCandidates = 65536
+	// maxStreamContinuationLines bounds how many wrapped value lines follow a
+	// structural secret before the stream resumes normal output. It matches
+	// the one-shot multiline extension limit.
+	maxStreamContinuationLines = 64
+	// maxStreamBatchBytes bounds how much following input is passed to Text
+	// together with a structural line before the overflow discard takes over.
+	maxStreamBatchBytes = 2 * MaxStreamOverlap
+	streamEncodedProbe  = "zqprobencoded1234567890\n"
+	streamFinalProbe    = "zqprobefinal=\n"
 )
 
 var errStreamValueTooLarge = errors.New("diagnostic value exceeds stream safety limit")
 
 type streamProcessor struct {
-	redactor          *Redactor
-	overlap           int
-	pending           []byte
-	pendingStart      int64
-	nextValueScan     int64
-	nextShortScan     int64
-	valueCandidates   []streamValueCandidate
-	valueMatches      []streamValueMatch
-	valueOverflow     bool
-	index             *valueHashIndex
-	limit             int
-	output            []byte
-	done              bool
-	discard           *structuralDiscard
-	structuralPending bool
-	structuralTail    []byte
-	configErr         error
-	emit              func([]byte)
+	redactor         *Redactor
+	overlap          int
+	pending          []byte
+	pendingStart     int64
+	nextValueScan    int64
+	nextShortScan    int64
+	valueCandidates  []streamValueCandidate
+	valueMatches     []streamValueMatch
+	valueOverflow    bool
+	index            *valueHashIndex
+	limit            int
+	output           []byte
+	done             bool
+	discard          *overflowDiscard
+	structuralTail   []byte
+	structuralLine   int64
+	structuralStarts []int64
+	structuralHead   int
+	probesReady      bool
+	probeEncodedOut  string
+	probeFinalOut    string
+	redactCache      map[string]string
+	configErr        error
+	emit             func([]byte)
+}
+
+type streamContext struct {
+	hard    bool
+	encoded bool
+	final   bool
+}
+
+func (c streamContext) closed() bool {
+	return !c.hard && !c.encoded
+}
+
+func (c streamContext) conditional() bool {
+	return !c.hard && c.encoded
 }
 
 type streamValueCandidate struct {
@@ -154,23 +183,69 @@ func (p *streamProcessor) observe(input []byte) {
 	scan := make([]byte, 0, len(p.structuralTail)+len(input))
 	scan = append(scan, p.structuralTail...)
 	scan = append(scan, input...)
-	start := 0
-	for i, c := range scan {
-		if c != '\n' {
-			continue
-		}
-		if oversizedStructuralLine(scan[start:i]) {
-			p.structuralPending = true
-		}
-		start = i + 1
+	base := p.pendingStart + int64(len(p.pending)) - int64(len(p.structuralTail))
+	pos := 0
+	if p.structuralLine > base {
+		pos = int(p.structuralLine - base)
 	}
-	if start < len(scan) && oversizedStructuralLine(scan[start:]) {
-		p.structuralPending = true
+	for pos < len(scan) {
+		next := bytes.IndexByte(scan[pos:], '\n')
+		if next < 0 {
+			if isStructuralLine(scan[pos:]) {
+				p.recordStructuralStart(p.structuralLine)
+			}
+			break
+		}
+		if isStructuralLine(scan[pos : pos+next]) {
+			p.recordStructuralStart(p.structuralLine)
+		}
+		p.structuralLine = base + int64(pos+next+1)
+		pos += next + 1
 	}
 	if len(scan) > streamMatchOverlap {
 		scan = scan[len(scan)-streamMatchOverlap:]
 	}
 	p.structuralTail = append(p.structuralTail[:0], scan...)
+}
+
+func (p *streamProcessor) recordStructuralStart(start int64) {
+	if start < p.pendingStart {
+		start = p.pendingStart
+	}
+	if n := len(p.structuralStarts); n > 0 && p.structuralStarts[n-1] == start {
+		return
+	}
+	p.structuralStarts = append(p.structuralStarts, start)
+}
+
+func (p *streamProcessor) trimStructuralStarts() {
+	for p.structuralHead < len(p.structuralStarts) && p.structuralStarts[p.structuralHead] < p.pendingStart {
+		p.structuralHead++
+	}
+	if p.structuralHead == len(p.structuralStarts) {
+		p.structuralStarts = p.structuralStarts[:0]
+		p.structuralHead = 0
+		return
+	}
+	if p.structuralHead >= 1024 && p.structuralHead*2 >= len(p.structuralStarts) {
+		n := copy(p.structuralStarts, p.structuralStarts[p.structuralHead:])
+		p.structuralStarts = p.structuralStarts[:n]
+		p.structuralHead = 0
+	}
+}
+
+func (p *streamProcessor) nextStructuralStart() (int64, bool) {
+	p.trimStructuralStarts()
+	if p.structuralHead >= len(p.structuralStarts) {
+		return 0, false
+	}
+	return p.structuralStarts[p.structuralHead], true
+}
+
+func (p *streamProcessor) dropStructuralStart() {
+	if p.structuralHead < len(p.structuralStarts) {
+		p.structuralHead++
+	}
 }
 
 func (p *streamProcessor) scanValueMatches() {
@@ -267,6 +342,46 @@ func (p *streamProcessor) safeCut(cut int) int {
 	return cut
 }
 
+// cutPastCompleteMatches advances a cut that safeCut delayed for a completed
+// value match, so a value spanning a structural line boundary cannot pin
+// pending indefinitely once the match is known.
+func (p *streamProcessor) cutPastCompleteMatches(cut int) int {
+	absCut := p.pendingStart + int64(cut)
+	absEnd := absCut
+	found := false
+	for _, match := range p.valueMatches {
+		if match.start < absCut && match.end > absCut {
+			found = true
+			if match.end > absEnd {
+				absEnd = match.end
+			}
+		}
+	}
+	if !found {
+		return cut
+	}
+	for {
+		grew := false
+		for _, match := range p.valueMatches {
+			if match.start < absEnd && match.end > absEnd {
+				absEnd = match.end
+				grew = true
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	end := int(absEnd - p.pendingStart)
+	if end > len(p.pending) {
+		end = len(p.pending)
+	}
+	if end <= cut || p.safeCut(end) < end {
+		return cut
+	}
+	return end
+}
+
 func (p *streamProcessor) dropValueState() {
 	p.valueCandidates = nil
 	p.valueMatches = nil
@@ -292,12 +407,13 @@ func (p *streamProcessor) advancePending(n int) {
 	if len(p.valueMatches) > 0 {
 		kept := p.valueMatches[:0]
 		for _, match := range p.valueMatches {
-			if match.end > p.pendingStart {
+			if match.start >= p.pendingStart && match.end > p.pendingStart {
 				kept = append(kept, match)
 			}
 		}
 		p.valueMatches = kept
 	}
+	p.trimStructuralStarts()
 }
 
 func shortPrefixAtBytes(s []byte, start int) uint32 {
@@ -346,49 +462,198 @@ func hashMatchesAtBytes(s []byte, start int, entry valueHash, force bool) bool {
 	return sha256.Sum256(s[start:start+entry.length]) == entry.digest
 }
 
-type discardMode uint8
-
-const (
-	discardContinuation discardMode = iota
-	discardPEM
-	discardBrace
-	discardQuote
-)
-
-type structuralDiscard struct {
-	mode      discardMode
-	endMarker []byte
-	depth     int
-	quote     byte
-	escaped   bool
-	firstLine bool
-	start     int
-	started   bool
-	tail      []byte
+type overflowDiscard struct {
+	prevEncoded bool
+	lines       int
+	lineOpen    bool
+	unlimited   bool
 }
 
-func newStructuralDiscard(line []byte) *structuralDiscard {
-	if marker := pemEndMarker(line); marker != nil {
-		return &structuralDiscard{mode: discardPEM, endMarker: marker, firstLine: true}
+func (o *overflowDiscard) consume(data []byte) (int, bool) {
+	if len(data) == 0 {
+		return 0, false
 	}
-	if start := cookieObjectBrace(line); start >= 0 {
-		return &structuralDiscard{mode: discardBrace, depth: 1, firstLine: true, start: start}
-	}
-	if start, quote := sensitiveValueStart(line); start >= 0 {
-		if quote != 0 {
-			return &structuralDiscard{mode: discardQuote, quote: quote, firstLine: true, start: start}
+	pos := 0
+	for {
+		if o.lineOpen {
+			lineEnd := bytes.IndexByte(data[pos:], '\n')
+			if lineEnd < 0 {
+				return len(data), false
+			}
+			pos += lineEnd + 1
+			o.lineOpen = false
 		}
-		return &structuralDiscard{mode: discardContinuation, firstLine: true}
+		if pos >= len(data) {
+			return pos, false
+		}
+		lineEnd := bytes.IndexByte(data[pos:], '\n')
+		if lineEnd < 0 {
+			line := data[pos:]
+			if !plausibleEncodedPrefix(line) {
+				return pos, true
+			}
+			if len(line) >= streamChunkSize {
+				if !o.unlimited && o.lines >= maxStreamContinuationLines {
+					return pos, true
+				}
+				o.lines++
+				o.lineOpen = true
+				o.prevEncoded = true
+				return len(data), false
+			}
+			return pos, false
+		}
+		line := data[pos : pos+lineEnd]
+		trimmed := strings.TrimSpace(string(line))
+		if blankOrAssignmentLine(line) {
+			return pos, true
+		}
+		encoded := isEncodedSecretLine(trimmed)
+		final := o.prevEncoded && isFinalEncodedSecretLine(trimmed)
+		if (o.unlimited || o.lines < maxStreamContinuationLines) && (encoded || final) {
+			o.lines++
+			o.prevEncoded = encoded
+			pos += lineEnd + 1
+			continue
+		}
+		return pos, true
 	}
-	for _, marker := range [][]byte{[]byte("bearer "), []byte("basic "), []byte("eyj"), []byte("--password"), []byte("--token"), []byte("--secret"), []byte("--env"), []byte("--label"), []byte("cookie:"), []byte("set-cookie:")} {
+}
+
+func isStructuralLine(line []byte) bool {
+	if structural, _ := scanSecretLine(line); structural {
+		return true
+	}
+	if pemEndMarker(line) != nil || cookieObjectBrace(line) >= 0 {
+		return true
+	}
+	if secretHeaderLine(line) {
+		return true
+	}
+	for _, marker := range [][]byte{
+		[]byte("bearer "), []byte("basic "), []byte("eyj"),
+		[]byte("--password"), []byte("--token"), []byte("--secret"),
+		[]byte("--env"), []byte("--label"), []byte("cookie:"), []byte("set-cookie:"),
+	} {
 		if containsFoldASCII(line, marker) {
-			return &structuralDiscard{mode: discardContinuation, firstLine: true}
+			return true
 		}
 	}
-	if hasSecretMarkerBytes(line) {
-		return &structuralDiscard{mode: discardContinuation, firstLine: true}
+	return hasSecretMarkerBytes(line)
+}
+
+func scanSecretLine(line []byte) (structural, open bool) {
+	folded := secretHeaderLine(line)
+	trimmed := bytes.TrimRight(line, " \t\r")
+	endsWithValue := false
+	for i := 0; i < len(line); {
+		if !isNameStartByte(line[i]) {
+			i++
+			continue
+		}
+		quotedKey := i > 0 && (line[i-1] == '"' || line[i-1] == '\'')
+		if !quotedKey && i > 0 && isNameByte(line[i-1]) && !flagNamePrefix(line, i) {
+			for i < len(line) && isNameByte(line[i]) {
+				i++
+			}
+			continue
+		}
+		start := i
+		i++
+		for i < len(line) && isNameByte(line[i]) {
+			i++
+		}
+		name := string(line[start:i])
+		if !isSecretName(name) && !isOpaqueName(name) {
+			continue
+		}
+		j := i
+		if quotedKey && j < len(line) && (line[j] == '"' || line[j] == '\'') {
+			j++
+		}
+		for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+			j++
+		}
+		if j >= len(line) || line[j] != '=' && line[j] != ':' {
+			continue
+		}
+		structural = true
+		j++
+		for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+			j++
+		}
+		if j >= len(line) {
+			return true, true
+		}
+		if line[j] == '"' || line[j] == '\'' {
+			close := closingQuoteIndex(line, j+1, line[j])
+			if close < 0 {
+				return true, true
+			}
+			i = close + 1
+			endsWithValue = i >= len(trimmed)
+			continue
+		}
+		valueEnd := j
+		for valueEnd < len(line) && !valueStopByte(line[valueEnd]) {
+			valueEnd++
+		}
+		if valueEnd == j {
+			i = j + 1
+			continue
+		}
+		i = valueEnd
+		endsWithValue = valueEnd >= len(trimmed)
 	}
-	return nil
+	if folded {
+		return true, true
+	}
+	if quotedSecretKeySuffix(line) {
+		return true, true
+	}
+	if endsWithValue {
+		return structural, false
+	}
+	if name, ok := trailingSecretName(line); ok && name != "" {
+		return true, true
+	}
+	return structural, false
+}
+
+func quotedSecretKeySuffix(line []byte) bool {
+	trimmed := bytes.TrimRight(line, " \t\r")
+	if len(trimmed) < 3 {
+		return false
+	}
+	quote := trimmed[len(trimmed)-1]
+	if quote != '"' && quote != '\'' {
+		return false
+	}
+	for i := len(trimmed) - 2; i >= 0; i-- {
+		if trimmed[i] != quote {
+			continue
+		}
+		content := trimmed[i+1 : len(trimmed)-1]
+		if len(content) == 0 || !isNameStartByte(content[0]) {
+			return false
+		}
+		for _, c := range content {
+			if !isNameByte(c) {
+				return false
+			}
+		}
+		name := string(content)
+		return isSecretName(name) || isOpaqueName(name)
+	}
+	return false
+}
+
+func secretHeaderLine(line []byte) bool {
+	if bytes.IndexByte(line, ':') < 0 {
+		return false
+	}
+	match := headerRE.FindStringSubmatch(string(line))
+	return len(match) == 4 && isSecretHeader(match[2])
 }
 
 func hasSecretMarkerBytes(line []byte) bool {
@@ -406,99 +671,64 @@ func hasSecretMarkerBytes(line []byte) bool {
 	return false
 }
 
-func (d *structuralDiscard) consume(data []byte) (int, bool) {
-	switch d.mode {
-	case discardPEM:
-		combined := make([]byte, 0, len(d.tail)+len(data))
-		combined = append(combined, d.tail...)
-		combined = append(combined, data...)
-		if index := indexFoldASCII(combined, d.endMarker); index >= 0 {
-			consumed := index + len(d.endMarker) - len(d.tail)
-			d.tail = nil
-			if consumed < 0 {
-				consumed = 0
-			}
-			return consumed, true
-		}
-		keep := len(d.endMarker) - 1
-		if keep > len(combined) {
-			keep = len(combined)
-		}
-		d.tail = append(d.tail[:0], combined[len(combined)-keep:]...)
-		return len(data), false
-	case discardQuote:
-		i := 0
-		if !d.started {
-			i = d.start + 1
-			d.started = true
-		}
-		for ; i < len(data); i++ {
-			c := data[i]
-			if d.escaped {
-				d.escaped = false
-				continue
-			}
-			if c == '\\' {
-				d.escaped = true
-				continue
-			}
-			if c == d.quote {
-				return i + 1, true
-			}
-		}
-		return len(data), false
-	case discardBrace:
-		i := 0
-		if !d.started {
-			i = d.start
-			d.started = true
-		}
-		for ; i < len(data); i++ {
-			c := data[i]
-			if d.quote != 0 {
-				switch {
-				case d.escaped:
-					d.escaped = false
-				case c == '\\':
-					d.escaped = true
-				case c == d.quote:
-					d.quote = 0
-				}
-				continue
-			}
-			switch c {
-			case '"', '\'':
-				d.quote = c
-			case '{':
-				d.depth++
-			case '}':
-				d.depth--
-				if d.depth == 0 {
-					return i + 1, true
-				}
-			}
-		}
-		return len(data), false
-	default:
-		for i := 0; i < len(data); {
-			lineEnd := bytes.IndexByte(data[i:], '\n')
-			if lineEnd < 0 {
-				return len(data), false
-			}
-			lineEnd += i
-			if d.firstLine {
-				d.firstLine = false
-				i = lineEnd + 1
-				continue
-			}
-			line := data[i:lineEnd]
-			if blankOrAssignmentLine(line) {
-				return i, true
-			}
-			i = lineEnd + 1
-		}
-		return len(data), false
+func flagNamePrefix(line []byte, i int) bool {
+	j := i - 1
+	for j >= 0 && line[j] == '-' {
+		j--
 	}
+	return j < i-1 && (j < 0 || !isNameByte(line[j]))
+}
+
+func valueStopByte(c byte) bool {
+	switch c {
+	case ' ', '\t', '\r', '\n', ',', ';', '}', ']', ')', '"', '\'':
+		return true
+	}
+	return false
+}
+
+func closingQuoteIndex(line []byte, start int, quote byte) int {
+	escaped := false
+	for i := start; i < len(line); i++ {
+		c := line[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' {
+			escaped = true
+			continue
+		}
+		if c == quote {
+			return i
+		}
+	}
+	return -1
+}
+
+func trailingSecretName(line []byte) (string, bool) {
+	trimmed := bytes.TrimRight(line, " \t\r")
+	start := len(trimmed)
+	for start > 0 && isNameByte(trimmed[start-1]) {
+		start--
+	}
+	if start == len(trimmed) {
+		return "", false
+	}
+	run := trimmed[start:]
+	if len(run) > 256 {
+		run = run[len(run)-256:]
+	}
+	for i := 0; i < len(run); i++ {
+		if !isNameStartByte(run[i]) {
+			continue
+		}
+		name := string(run[i:])
+		if isSecretName(name) || isOpaqueName(name) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func blankOrAssignmentLine(line []byte) bool {
@@ -506,7 +736,30 @@ func blankOrAssignmentLine(line []byte) bool {
 	return trimmed == "" || looksLikeAssignmentLine(trimmed)
 }
 
+func plausibleEncodedPrefix(line []byte) bool {
+	padding := 0
+	for i, c := range line {
+		if c == '=' {
+			if i == 0 || padding >= 2 {
+				return false
+			}
+			padding++
+			continue
+		}
+		if padding > 0 {
+			return false
+		}
+		if !isBase64URLByte(c) && c != '+' && c != '/' {
+			return false
+		}
+	}
+	return true
+}
+
 func pemEndMarker(line []byte) []byte {
+	if bytes.IndexByte(line, '-') < 0 {
+		return nil
+	}
 	lower := strings.ToLower(string(line))
 	begin := strings.Index(lower, "-----begin ")
 	if begin < 0 {
@@ -520,7 +773,10 @@ func pemEndMarker(line []byte) []byte {
 	}
 	labelEnd := labelStart + rel
 	label := strings.TrimSpace(string(line[labelStart:labelEnd]))
-	return []byte("-----end " + label + "private key-----")
+	if label == "" {
+		return []byte("-----end private key-----")
+	}
+	return []byte("-----end " + label + " private key-----")
 }
 
 func cookieObjectBrace(line []byte) int {
@@ -554,37 +810,6 @@ func cookieObjectBrace(line []byte) int {
 	return -1
 }
 
-func sensitiveValueStart(line []byte) (int, byte) {
-	for i := 0; i < len(line); {
-		if !isNameStartByte(line[i]) || i > 0 && isNameByte(line[i-1]) {
-			i++
-			continue
-		}
-		start := i
-		i++
-		for i < len(line) && isNameByte(line[i]) {
-			i++
-		}
-		name := string(line[start:i])
-		sep := i
-		for sep < len(line) && (line[sep] == ' ' || line[sep] == '\t' || line[sep] == '\r' || line[sep] == '\n') {
-			sep++
-		}
-		if sep >= len(line) || line[sep] != '=' && line[sep] != ':' || !isSecretName(name) && !isOpaqueName(name) {
-			continue
-		}
-		sep++
-		for sep < len(line) && (line[sep] == ' ' || line[sep] == '\t' || line[sep] == '\r' || line[sep] == '\n') {
-			sep++
-		}
-		if sep < len(line) && (line[sep] == '\'' || line[sep] == '"') {
-			return sep, line[sep]
-		}
-		return sep, 0
-	}
-	return -1, 0
-}
-
 func isNameStartByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
@@ -593,69 +818,68 @@ func (p *streamProcessor) process(final bool) {
 	if p.done {
 		return
 	}
-	if p.discard != nil {
-		consumed, done := p.discard.consume(p.pending)
-		if !done {
-			p.advancePending(len(p.pending))
-			p.pending = p.pending[:0]
+	for {
+		if p.done {
 			return
 		}
-		p.advancePending(consumed)
-		p.pending = append(p.pending[:0], p.pending[consumed:]...)
-		p.dropValueState()
-		p.discard = nil
-		p.structuralPending = false
-		p.structuralTail = nil
-	}
-	if p.valueOverflow {
-		p.discard = &structuralDiscard{mode: discardContinuation, firstLine: true}
-		p.advancePending(len(p.pending))
-		p.pending = nil
-		p.dropValueState()
-		return
-	}
-	if final {
-		raw := string(p.pending)
-		p.advancePending(len(p.pending))
-		p.pending = nil
-		p.dropValueState()
-		p.emitSafe(raw)
-		return
-	}
-
-	lastNewline := bytes.LastIndexByte(p.pending, '\n')
-	partialLine := len(p.pending) - lastNewline - 1
-	if partialLine > p.overlap {
-		line := p.pending[lastNewline+1:]
-		guard := newStructuralDiscard(line)
-		if guard == nil && p.structuralPending {
-			if prior := newStructuralDiscard(p.pending); prior != nil && prior.mode == discardPEM {
-				guard = prior
-			}
-		}
-		if p.structuralPending || guard != nil {
-			if guard == nil {
-				guard = &structuralDiscard{mode: discardContinuation, firstLine: true}
-			}
-			consumed, done := guard.consume(line)
-			if done {
-				suffix := line[consumed:]
-				p.advancePending(len(p.pending) - len(suffix))
-				p.pending = append(p.pending[:0], suffix...)
-				p.dropValueState()
-				p.structuralPending = false
-				p.structuralTail = nil
+		if p.discard != nil {
+			guard := p.discard
+			consumed, done := guard.consume(p.pending)
+			if !done {
+				if consumed > 0 {
+					p.advancePending(consumed)
+					p.pending = append(p.pending[:0], p.pending[consumed:]...)
+					if len(p.pending) == 0 {
+						return
+					}
+					continue
+				}
 				return
 			}
-			p.discard = guard
+			p.advancePending(consumed)
+			p.pending = append(p.pending[:0], p.pending[consumed:]...)
+			p.discard = nil
+			p.scanValueMatches()
+			continue
+		}
+		if p.valueOverflow {
 			p.advancePending(len(p.pending))
 			p.pending = nil
 			p.dropValueState()
-			p.structuralPending = false
-			p.structuralTail = nil
 			return
 		}
-		cut := p.safeCut(len(p.pending) - p.overlap)
+		if final {
+			streamStart := p.pendingStart == 0
+			raw := string(p.pending)
+			if pemOpen(p.pending) && (p.pendingStart > 0 || len(p.pending) > p.overlap) {
+				raw = stripUnclosedPEM(raw)
+			}
+			p.advancePending(len(p.pending))
+			p.pending = nil
+			p.dropValueState()
+			p.emitRedacted([]byte(p.redactText(raw, streamStart)))
+			return
+		}
+		limit := len(p.pending) - p.overlap
+		if limit <= 0 {
+			return
+		}
+		if start, ok := p.nextStructuralStart(); ok && start < p.pendingStart+int64(limit) {
+			if !p.processStructural(start) {
+				return
+			}
+			continue
+		}
+		cutLimit := limit
+		if end := bytes.LastIndexByte(p.pending[:limit], '\n'); end >= 0 {
+			cutLimit = end + 1
+		}
+		cut := p.safeCut(cutLimit)
+		if cut < cutLimit {
+			if extended := p.cutPastCompleteMatches(cutLimit); extended > cut {
+				cut = extended
+			}
+		}
 		if cut <= 0 {
 			return
 		}
@@ -663,33 +887,394 @@ func (p *streamProcessor) process(final bool) {
 		p.advancePending(cut)
 		p.pending = append(p.pending[:0], p.pending[cut:]...)
 		p.emitSafe(raw)
-		p.structuralPending = false
 		return
 	}
-	if lastNewline < 0 {
-		return
-	}
-	cut := p.safeCut(len(p.pending) - p.overlap)
-	if cut <= 0 {
-		return
-	}
-	if p.structuralPending {
-		p.discard = &structuralDiscard{mode: discardContinuation, firstLine: true}
-		p.advancePending(len(p.pending))
-		p.pending = nil
-		p.dropValueState()
-		p.structuralPending = false
-		p.structuralTail = nil
-		return
-	}
-	raw := string(p.pending[:cut])
-	p.advancePending(cut)
-	p.pending = append(p.pending[:0], p.pending[cut:]...)
-	p.emitSafe(raw)
 }
 
-func oversizedStructuralLine(line []byte) bool {
-	return newStructuralDiscard(line) != nil
+// processStructural passes a structural line together with the lines its
+// Text rules consume through a single redaction pass. Constructs that outgrow
+// the bounded batch are discarded by a compact overflow state.
+func (p *streamProcessor) processStructural(start int64) bool {
+	s := int(start - p.pendingStart)
+	if s < 0 || s >= len(p.pending) {
+		p.dropStructuralStart()
+		return true
+	}
+	if s > 0 {
+		pre := p.safeCut(s)
+		if pre > 0 {
+			raw := string(p.pending[:pre])
+			p.advancePending(pre)
+			p.pending = append(p.pending[:0], p.pending[pre:]...)
+			p.emitSafe(raw)
+			return true
+		}
+		if end := p.cutPastCompleteMatches(s); end > s {
+			raw := string(p.pending[:end])
+			p.advancePending(end)
+			p.pending = append(p.pending[:0], p.pending[end:]...)
+			p.emitSafe(raw)
+			return true
+		}
+		return false
+	}
+	firstEnd := bytes.IndexByte(p.pending, '\n')
+	if firstEnd < 0 {
+		if len(p.pending) > maxStreamBatchBytes {
+			unlimited := pemOpen(p.pending)
+			p.advancePending(len(p.pending))
+			p.pending = nil
+			p.discard = &overflowDiscard{lineOpen: true, prevEncoded: true, unlimited: unlimited}
+			p.dropValueState()
+			return true
+		}
+		return false
+	}
+	if firstEnd+1 > maxStreamBatchBytes {
+		unlimited := pemOpen(p.pending[:firstEnd+1])
+		p.advancePending(firstEnd + 1)
+		p.pending = append(p.pending[:0], p.pending[firstEnd+1:]...)
+		p.discard = &overflowDiscard{unlimited: unlimited}
+		p.dropValueState()
+		return true
+	}
+	end := firstEnd + 1
+	grown := 0
+	ctx, base := p.structuralContext(p.pending[:end])
+	for !ctx.closed() {
+		if ctx.conditional() {
+			lineEnd := bytes.IndexByte(p.pending[end:], '\n')
+			if lineEnd < 0 {
+				return p.finishConditionalBatch(end, base, ctx)
+			}
+			nextEnd := end + lineEnd + 1
+			if !p.nextLineInteracts(p.pending[:end], p.pending[end:nextEnd], base) {
+				break
+			}
+			if nextEnd > maxStreamBatchBytes {
+				return p.overflowStructural(end, base, ctx)
+			}
+			end = nextEnd
+			ctx, base = p.structuralContext(p.pending[:end])
+			continue
+		}
+		budget := min(len(p.pending), maxStreamBatchBytes)
+		from := end
+		if grown++; grown > 128 {
+			from = min(2*end, budget)
+		}
+		lineEnd := bytes.IndexByte(p.pending[from:budget], '\n')
+		if lineEnd >= 0 {
+			lineEnd += from - end
+		} else {
+			lineEnd = bytes.LastIndexByte(p.pending[end:budget], '\n')
+		}
+		if lineEnd < 0 {
+			if len(p.pending) > maxStreamBatchBytes {
+				return p.overflowStructural(end, base, ctx)
+			}
+			return false
+		}
+		end += lineEnd + 1
+		ctx, base = p.structuralContext(p.pending[:end])
+	}
+	if p.safeCut(end) < end {
+		if extended := p.cutPastCompleteMatches(end); extended > end {
+			end = extended
+			base = p.redactText(string(p.pending[:end]), p.pendingStart == 0)
+		}
+	}
+	if p.safeCut(end) < end {
+		if len(p.pending) > maxStreamBatchBytes {
+			return p.overflowStructural(end, base, ctx)
+		}
+		return false
+	}
+	p.advancePending(end)
+	p.pending = append(p.pending[:0], p.pending[end:]...)
+	p.emitRedacted([]byte(base))
+	return true
+}
+
+func (p *streamProcessor) finishConditionalBatch(end int, base string, ctx streamContext) bool {
+	p.advancePending(end)
+	p.pending = append(p.pending[:0], p.pending[end:]...)
+	p.emitRedacted([]byte(base))
+	p.discard = &overflowDiscard{prevEncoded: ctx.final}
+	return true
+}
+
+func (p *streamProcessor) overflowStructural(end int, base string, ctx streamContext) bool {
+	if ctx.conditional() {
+		p.advancePending(end)
+		p.pending = append(p.pending[:0], p.pending[end:]...)
+		p.emitRedacted([]byte(base))
+		p.discard = &overflowDiscard{prevEncoded: ctx.final}
+		return true
+	}
+	unlimited := pemOpen(p.pending[:end])
+	firstEnd := bytes.IndexByte(p.pending, '\n')
+	drop := len(p.pending)
+	if firstEnd >= 0 {
+		drop = firstEnd + 1
+	}
+	p.advancePending(drop)
+	p.pending = append(p.pending[:0], p.pending[drop:]...)
+	p.discard = &overflowDiscard{
+		unlimited: unlimited,
+		lineOpen:  bytes.IndexByte(p.pending, '\n') < 0,
+	}
+	p.dropValueState()
+	return true
+}
+
+func (p *streamProcessor) structuralContext(segment []byte) (streamContext, string) {
+	if pemOpen(segment) {
+		return streamContext{hard: true}, ""
+	}
+	if openCookieBrace(segment) {
+		return streamContext{hard: true}, ""
+	}
+	if quote, _ := quoteState(segment); quote != 0 {
+		return streamContext{hard: true}, ""
+	}
+	rest := p.pending[len(segment):]
+	if foldedOpen(segment) && (len(rest) == 0 || rest[0] == ' ' || rest[0] == '\t') ||
+		needsHardContext(segment, rest) {
+		return streamContext{hard: true}, ""
+	}
+	if !p.probesReady {
+		p.probeEncodedOut = p.redactText(streamEncodedProbe, false)
+		p.probeFinalOut = p.redactText(streamFinalProbe, false)
+		p.probesReady = true
+	}
+	text := string(segment)
+	atStart := p.pendingStart == 0
+	base := p.redactCached(text, atStart)
+	ctx := streamContext{}
+	if p.redactCached(text+streamEncodedProbe, atStart) != base+p.probeEncodedOut {
+		ctx.encoded = true
+		if p.redactCached(text+streamFinalProbe, atStart) != base+p.probeFinalOut {
+			ctx.final = true
+		}
+	}
+	return ctx, base
+}
+
+func needsHardContext(segment, rest []byte) bool {
+	trimmed := bytes.TrimRight(segment, "\n")
+	if len(trimmed) == 0 {
+		return true
+	}
+	line := trimmed
+	if lastNewline := bytes.LastIndexByte(trimmed, '\n'); lastNewline >= 0 {
+		line = trimmed[lastNewline+1:]
+	}
+	if len(bytes.TrimSpace(line)) == 0 {
+		return true
+	}
+	if _, open := scanSecretLine(line); open {
+		name, trailing := trailingSecretName(line)
+		if (trailing && name != "" || quotedSecretKeySuffix(line)) &&
+			!secretHeaderLine(line) {
+			next := bytes.TrimLeft(rest, " \t\r\n")
+			return len(next) == 0 || next[0] == '=' || next[0] == ':'
+		}
+		return true
+	}
+	line = bytes.TrimRight(line, " \t\r")
+	switch line[len(line)-1] {
+	case '=', ':', '\\':
+		return true
+	}
+	return false
+}
+
+func quoteState(segment []byte) (byte, bool) {
+	var quote byte
+	escaped := false
+	for i, c := range segment {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			if i > 0 && wordByte(segment[i-1]) {
+				continue
+			}
+			quote = c
+		}
+	}
+	return quote, escaped
+}
+
+func openCookieBrace(segment []byte) bool {
+	offset := 0
+	for offset < len(segment) {
+		start := cookieObjectBrace(segment[offset:])
+		if start < 0 {
+			return false
+		}
+		start += offset
+		end := matchingBrace(string(segment), start)
+		if end < 0 {
+			return true
+		}
+		offset = end + 1
+	}
+	return false
+}
+
+func foldedOpen(segment []byte) bool {
+	lines := bytes.Split(bytes.TrimRight(segment, "\n"), []byte("\n"))
+	if len(lines) == 0 {
+		return false
+	}
+	last := lines[len(lines)-1]
+	if len(last) == 0 || last[0] != ' ' && last[0] != '\t' {
+		return false
+	}
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := lines[index]
+		if secretHeaderLine(line) {
+			return true
+		}
+		if len(line) == 0 || line[0] != ' ' && line[0] != '\t' {
+			return false
+		}
+	}
+	return false
+}
+
+func pemOpen(segment []byte) bool {
+	if !containsFoldASCII(segment, []byte("-----begin ")) {
+		return false
+	}
+	search := 0
+	open := false
+	for {
+		index := indexFoldASCII(segment[search:], []byte("-----begin "))
+		if index < 0 {
+			return open
+		}
+		index += search
+		line := segment[index:]
+		if lineEnd := bytes.IndexByte(line, '\n'); lineEnd >= 0 {
+			line = line[:lineEnd]
+		}
+		marker := pemEndMarker(line)
+		search = index + len("-----begin ")
+		if marker == nil {
+			continue
+		}
+		if endIndex := indexFoldASCII(segment[search:], marker); endIndex >= 0 {
+			search += endIndex + len(marker)
+			open = false
+		} else {
+			open = true
+		}
+	}
+}
+
+func stripUnclosedPEM(raw string) string {
+	search := 0
+	openStart := -1
+	for {
+		index := indexFoldASCII([]byte(raw[search:]), []byte("-----begin "))
+		if index < 0 {
+			break
+		}
+		index += search
+		line := raw[index:]
+		if lineEnd := strings.IndexByte(line, '\n'); lineEnd >= 0 {
+			line = line[:lineEnd]
+		}
+		marker := pemEndMarker([]byte(line))
+		search = index + len("-----begin ")
+		if marker == nil {
+			continue
+		}
+		if endIndex := indexFoldASCII([]byte(raw[search:]), marker); endIndex >= 0 {
+			search += endIndex + len(marker)
+			openStart = -1
+		} else if openStart < 0 {
+			openStart = index
+		}
+	}
+	if openStart < 0 {
+		return raw
+	}
+	lineStart := strings.LastIndexByte(raw[:openStart], '\n') + 1
+	var b strings.Builder
+	b.WriteString(raw[:lineStart])
+	b.WriteString(Redacted)
+	b.WriteByte('\n')
+	rest := raw[lineStart:]
+	first, prevEncoded := true, false
+	for len(rest) > 0 {
+		lineEnd := strings.IndexByte(rest, '\n')
+		line := rest
+		next := len(rest)
+		if lineEnd >= 0 {
+			line = rest[:lineEnd]
+			next = lineEnd + 1
+		}
+		if first {
+			first = false
+			rest = rest[next:]
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "-----") &&
+			(isEncodedSecretLine(trimmed) || prevEncoded && isFinalEncodedSecretLine(trimmed)) {
+			prevEncoded = isEncodedSecretLine(trimmed)
+			rest = rest[next:]
+			continue
+		}
+		b.WriteString(stripUnclosedPEM(rest))
+		return b.String()
+	}
+	return b.String()
+}
+
+func (p *streamProcessor) nextLineInteracts(segment, next []byte, base string) bool {
+	nextText := p.redactCached(string(next), false)
+	return p.redactCached(string(segment)+string(next), p.pendingStart == 0) != base+nextText
+}
+
+// redactText applies Text with the surrounding stream context. Text's
+// non-multiline start anchors only match at the start of the stream, so a
+// mid-stream line boundary is represented by a leading newline.
+func (p *streamProcessor) redactText(text string, streamStart bool) string {
+	if streamStart {
+		return p.redactor.Text(text)
+	}
+	return strings.TrimPrefix(p.redactor.Text("\n"+text), `\n`)
+}
+
+func (p *streamProcessor) redactCached(text string, streamStart bool) string {
+	if streamStart || len(text) > 512 {
+		return p.redactText(text, streamStart)
+	}
+	if out, ok := p.redactCache[text]; ok {
+		return out
+	}
+	if p.redactCache == nil || len(p.redactCache) >= 256 {
+		p.redactCache = make(map[string]string)
+	}
+	out := p.redactText(text, false)
+	p.redactCache[text] = out
+	return out
 }
 
 func indexFoldASCII(s, substr []byte) int {
@@ -712,7 +1297,11 @@ func (p *streamProcessor) emitSafe(raw string) {
 	if raw == "" {
 		return
 	}
-	safe := []byte(p.redactor.Text(raw))
+	start := p.pendingStart - int64(len(raw))
+	p.emitRedacted([]byte(p.redactText(raw, start == 0)))
+}
+
+func (p *streamProcessor) emitRedacted(safe []byte) {
 	if p.limit > 0 && len(p.output) >= p.limit {
 		p.done = true
 		p.pending = nil

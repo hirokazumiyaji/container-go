@@ -464,8 +464,8 @@ entry を開始する。budget が切れて未開始の entry が残る場合、
 ローカルの process tree や runner VM が破棄された後、self-exec できない host、
 または remote Docker daemon 上でローカル環境より長く残るコンテナには
 動作できません。対応策は `TestMain` の前後で `Prune(ctx)` を呼ぶことです。
-`Prune` は session に関係なく停止済みの managed コンテナを削除し、running と
-created は残します。`WithPruneOlderThan(d)` は backend が報告する作成時刻が
+`Prune` は session に関係なく停止済みと created の managed コンテナを削除し、
+running は残します。`WithPruneOlderThan(d)` は backend が報告する作成時刻が
 now-d より前の candidate だけに絞り、作成時刻が不明な candidate も残します。
 これにより共有 daemon や remote daemon で他の job が最近停止したコンテナを
 保護できます。`WithPruneLabel(key, value)` は exact-or-presence の label filter を
@@ -500,7 +500,7 @@ grep したり、シンボリックリンクを追跡したり、broad recursive
 - `com.github.hirokazumiyaji.container-go.session`：プロセスごとのランダム ID
 - 作成世代ラベルと、Reuse 時の再利用グループラベル
 
-Apple CLI にはラベルフィルタがないため、孤児の掃除は `container ls -a --format json` をクライアント側で絞り込んで行う。`Prune(ctx)` は現在の backend の managed filter が選ぶコンテナを削除する。Apple は stopped 状態を選ぶ。Docker は exited と dead 状態を選ぶ。running と created 状態は選ばない。Apple では、各 candidate は削除前に安定した名前単位 lock の下で再 inspect され、世代、session、管理対象ラベル、および停止状態が再確認される。
+Apple CLI にはラベルフィルタがないため、孤児の掃除は `container ls -a --format json` をクライアント側で絞り込んで行う。`Prune(ctx)` は現在の backend の managed filter が選ぶコンテナを削除する。Apple は stopped と created 状態を選ぶ。Docker は exited、dead、created 状態を選ぶ。running 状態は選ばない。Apple では、各 candidate は削除前に安定した名前単位 lock の下で再 inspect され、世代、session、管理対象ラベル、および stopped または created 状態が再確認される。
 
 package レベルの `Prune` は backend 中立の `PruneOption` だけを受け付け、Docker target の option を持たない。特定の Docker daemon や context を対象にする場合は、`WithClientDockerHost` または `WithClientDockerContext` で `Client` を作り、`Client.Prune` を使う。`Pull` は pull 固有の target option (`WithPullDockerHost`、`WithPullDockerContext`) を維持するが、`Client.Pull` は Client が target を固定するためこれらの上書きを拒否する。
 
@@ -509,15 +509,15 @@ package レベルの `Prune` は backend 中立の `PruneOption` だけを受け
 `WithFiles` コピー失敗、wait strategy 失敗時の自動 rollback を抑制して、
 調査のためにコンテナを残す。明示的な `Container.Terminate` は抑制
 されず、`Prune` や `PruneReuseGroup` は引き続きコンテナを削除できる。
-`WithReuse` の停止済みコンテナ置換も変わらないため、条件に一致した stopped
-reuse container は削除・再作成される。この変数をグローバルな削除ロック
-として扱わない。
+`WithReuse` の置換ルールも変わらないため、条件に一致した stopped または
+stale created な reuse container は削除・再作成される。この変数を
+グローバルな削除ロックとして扱わない。
 
 匿名ボリュームは `--rm` でも残るので、ライブラリは匿名ボリュームを作らない。ボリュームを使う場合は名前付きで、そのライフサイクルは呼び出し元に委ねる。bind source は host OS の path 構文を使うため、ローカル Docker daemon では Windows の host path も受け付ける。remote Docker daemon への bind mount は、daemon が source path を自分の host で解決するため `ErrUnsupportedCapability` で拒否する。
 
 ## Reuse
 
-`WithReuse` は安定した `WithName` に対する `Run` を get-or-create にする。共有は同じ host の process 間で行う。既存コンテナは managed marker、`WithReuse` marker、有効な creation generation、および Docker では有効な immutable UID を持つ必要があり、各呼び出しは自分の wait strategy を再実行する。停止済みコンテナはこれらの ownership check と image check に合格した場合だけ削除・再作成の対象になる。image 互換性は元の mutable tag ではなく解決済み digest / image ID で判定し、Docker では要求した network identity も一致する必要がある。reuse は互換性 check の前と readiness 後、handle を返す直前に再 inspect する。Docker は immutable UID、Apple は creation generation を再確認するため、wait 中の置き換えは adopt せず error になる。port 互換性は backend ごとに異なる。Docker は `WithExposedPorts` の自動公開 binding と明示的な `WithPublishedPort` binding を比較する。Apple は明示的な published binding を比較するが、library の Apple inspect model に `WithExposedPorts` の宣言が残らないため、その宣言は比較できない。Apple の各呼び出しは自分の exposed-port 宣言を共有コンテナ IP へ使う。宣言を分離したい場合は名前を変える。`WithFiles` は attach caller を含むすべての caller でコピーされ、attach 時のコピー失敗は共有コンテナを削除せずエラーを返す。`PullAlways` は attach 前にも各 caller で実行される。`Container.Created()` はその呼び出しが generation の作成を所有するかを返し、`Reused()` はその逆を返す（`Shared()` も引き継ぐ）。`WithReuse` で共有 flight の leader が結果を受け取った場合はその leader が作成を所有する。leader が flight 完了前にキャンセルされた場合は、その generation を受け取った最初の残りの caller が作成を引き継いで `Created` を報告し、attach した caller は `Reused` を報告する。leader が flight 完了後に作成未所有のまま離脱した場合、または受け取る caller が誰も残っていない場合は、作成済み generation を flight entry の削除前に `cleanupReuseCreate` で破棄するため、後続の `Run` が新しい generation を作成して `Created` を報告する。作成を所有する caller が handle を返す前にキャンセルされた場合も、その generation を best-effort で破棄する。`CONTAINERGO_KEEP=1` はこれらの generation を調査用に残し、破棄に失敗した場合はそれを観測した caller に `CleanupError` として報告される。`WithPostReadyHook` は全 caller の readiness 後に実行され、作成者の失敗時はその generation を破棄する。attach caller は作成者のフック完了と同期しないため、caller 間の初期化は冪等にするか readiness で検出する。`WithMemory`、user、working directory、entrypoint、cmd、mounts、custom labels、read-only root filesystem、init、DNS server のリスト、stop signal は作成時に予約ラベルへ保存した fingerprint と比較し、不一致なら `ErrReuseMismatch` を返す。省略した設定と reuse group も一致する必要があり、fingerprint のない既存コンテナへ attach するには再作成が必要となる。`WithReuseEnvFingerprint` を指定しない限り、`env` の差は attach 時に無視する。分離が必要なら異なる名前を使う。`CONTAINERGO_KEEP=1` はこの reuse rule を変えない。条件に一致した stopped reuse container は削除・再作成され、`PruneReuseGroup` はその group を削除できる。
+`WithReuse` は安定した `WithName` に対する `Run` を get-or-create にする。共有は同じ host の process 間で行う。既存コンテナは managed marker、`WithReuse` marker、有効な creation generation、および Docker では有効な immutable UID を持つ必要があり、各呼び出しは自分の wait strategy を再実行する。停止済みコンテナ、または start 失敗が報告された（0 でない exit code または Docker の `State.Error`）か作成時刻から 30 秒の猶予を過ぎた created コンテナは、これらの ownership check と image check に合格した場合だけ削除・再作成の対象になる。新しい created コンテナは起動するまで poll する。image 互換性は元の mutable tag ではなく解決済み digest / image ID で判定し、Docker では要求した network identity も一致する必要がある。reuse は互換性 check の前と readiness 後、handle を返す直前に再 inspect する。Docker は immutable UID、Apple は creation generation を再確認するため、wait 中の置き換えは adopt せず error になる。port 互換性は backend ごとに異なる。Docker は `WithExposedPorts` の自動公開 binding と明示的な `WithPublishedPort` binding を比較する。Apple は明示的な published binding を比較するが、library の Apple inspect model に `WithExposedPorts` の宣言が残らないため、その宣言は比較できない。Apple の各呼び出しは自分の exposed-port 宣言を共有コンテナ IP へ使う。宣言を分離したい場合は名前を変える。`WithFiles` は attach caller を含むすべての caller でコピーされ、attach 時のコピー失敗は共有コンテナを削除せずエラーを返す。`PullAlways` は attach 前にも各 caller で実行される。`Container.Created()` はその呼び出しが generation の作成を所有するかを返し、`Reused()` はその逆を返す（`Shared()` も引き継ぐ）。`WithReuse` で共有 flight の leader が結果を受け取った場合はその leader が作成を所有する。leader が flight 完了前にキャンセルされた場合は、その generation を受け取った最初の残りの caller が作成を引き継いで `Created` を報告し、attach した caller は `Reused` を報告する。leader が flight 完了後に作成未所有のまま離脱した場合、または受け取る caller が誰も残っていない場合は、作成済み generation を flight entry の削除前に `cleanupReuseCreate` で破棄するため、後続の `Run` が新しい generation を作成して `Created` を報告する。作成を所有する caller が handle を返す前にキャンセルされた場合も、その generation を best-effort で破棄する。`CONTAINERGO_KEEP=1` はこれらの generation を調査用に残し、破棄に失敗した場合はそれを観測した caller に `CleanupError` として報告される。`WithPostReadyHook` は全 caller の readiness 後に実行され、作成者の失敗時はその generation を破棄する。attach caller は作成者のフック完了と同期しないため、caller 間の初期化は冪等にするか readiness で検出する。`WithMemory`、user、working directory、entrypoint、cmd、mounts、custom labels、read-only root filesystem、init、DNS server のリスト、stop signal は作成時に予約ラベルへ保存した fingerprint と比較し、不一致なら `ErrReuseMismatch` を返す。省略した設定と reuse group も一致する必要があり、fingerprint のない既存コンテナへ attach するには再作成が必要となる。`WithReuseEnvFingerprint` を指定しない限り、`env` の差は attach 時に無視する。分離が必要なら異なる名前を使う。`CONTAINERGO_KEEP=1` はこの reuse rule を変えない。条件に一致した stopped または stale created な reuse container は削除・再作成され、`PruneReuseGroup` はその group を削除できる。
 
 Apple では delete 前に fresh inspect を行い、inspect と delete を `<UserCacheDir>/containergo/locks` 内で、コンテナ名を固定数のハッシュバケットへ割り当てた名前単位 `flock` で直列化する。lock file は名前ごとに増えず、world-writable な一時ディレクトリの固定パスにもならない。バケット衝突は無関係な名前を直列化するだけで、排他の保証は弱めない。ただし衝突した reaper は無関係な作成を待つため、lock 待ちの上限に達するとその削除を次回に回すことがある。reaper は同じ lock を使い、現在ユーザー所有の 0600 通常ファイルではない lock file を拒否する。別の `HOME` や `XDG_CACHE_HOME` で解決される cache ディレクトリが異なるプロセスは、同じ lock 名前空間を共有するために `CONTAINERGO_LOCK_DIR` を同じパスへ設定する必要がある。同じ host で本ライブラリの generation-checked `Terminate` と failed-create cleanup、Apple の `Prune` と `PruneReuseGroup`、および名前で address する reaper entry は名前単位 `flock` で保護される。外部ツールによる同じ窓の delete / recreate は保証外である。Docker の handle は `docker run` が出力した、または inspect で検証した完全な不変 `Id` で削除するため、同じ名前の置き換えとは delete target の ID が一致しない。Docker のすべての backend operation はその immutable ID を使い、inspect parser は要求した ID や name に一致しない object を拒否する。これらは別の保護であり、reuse は backend CLI を直接使う信頼できない process に対する一般的な fail-closed 保証ではない。
 
@@ -838,7 +838,7 @@ Apple Container バックエンドの既定(直接 IP)は変えない。
 
 **クリーンアップの違い**: watchdog リーパーは削除サブコマンドをバックエンドごとに切り替え(Apple は `delete --force`、Docker は `rm --force`)、対応するすべてのプラットフォームで同じ Go ループを動かす。
 self-exec できない build (`c-shared`、`c-archive`、setuid/setgid、build info がこの module を含まない host) にはリーパーがなく、異常終了時の回収は通常経路(`Cleanup`、ロールバック)と `Prune` に依存する。
-`Prune` は Docker ではデーモンのフィルタ(`--filter label=... --filter status=exited --filter status=dead`)を使える。`dead` はデーモンが回収できない停止済みコンテナで、`exited` だけだと取りこぼす。出力は `--no-trunc --format {{.ID}}` の full container ID である。
+`Prune` は Docker ではデーモンのフィルタ(`--filter label=... --filter status=exited --filter status=dead --filter status=created`)を使える。`dead` はデーモンが回収できない停止済みコンテナで、`exited` だけだと取りこぼす。`created` は作成途中で放置された起動を回収する。出力は `--no-trunc --format {{.ID}}` の full container ID である。
 
 **liveness detection**：probe command は backend ごとに切り替える（Apple は `system status`、Docker は `version --format {{.Server.Version}}`）。
 

@@ -163,38 +163,38 @@ func TestIntegrationDockerPruneExactFixtures(t *testing.T) {
 	if !slices.Contains(runner.calls[0], "label="+fixtureLabel) {
 		t.Fatalf("Prune list call lacks fixture scope: %v", runner.calls[0])
 	}
-	for _, want := range []string{"status=exited", "status=dead"} {
+	for _, want := range []string{"status=exited", "status=dead", "status=created"} {
 		if !slices.Contains(runner.calls[0], want) {
 			t.Fatalf("Prune list call lacks %q: %v", want, runner.calls[0])
 		}
 	}
-	for _, unwanted := range []string{"status=created", "status=running"} {
+	for _, unwanted := range []string{"status=running"} {
 		if slices.Contains(runner.calls[0], unwanted) {
 			t.Fatalf("Prune list call unexpectedly includes %q: %v", unwanted, runner.calls[0])
 		}
 	}
-	if len(removed) != 1 || removed[0] != exitedID {
-		t.Fatalf("removed = %v, want full Docker ID %s", removed, exitedID)
+	if len(removed) != 2 || !slices.Contains(removed, exitedID) || !slices.Contains(removed, createdID) {
+		t.Fatalf("removed = %v, want full Docker IDs %s and %s", removed, exitedID, createdID)
 	}
 	unrelated := []struct{ role, id string }{
-		{"created", createdID},
 		{"running", runningID},
 		{"unmanaged", unmanagedID},
 		{"other managed", otherManagedID},
 	}
 	for _, u := range unrelated {
-		if removed[0] == u.id || strings.HasPrefix(u.id, removed[0]) {
+		if slices.Contains(removed, u.id) {
 			t.Errorf("Prune returned unrelated %s container %s", u.role, u.id)
 		}
 	}
 
-	if state, found, err := inspectDockerContainerState(exitedName); err != nil {
-		t.Fatalf("inspect removed exited fixture: %v", err)
-	} else if found {
-		t.Fatalf("exited container %s survived Prune (state=%q)", exitedName, state)
+	for _, removedName := range []string{createdName, exitedName} {
+		if state, found, err := inspectDockerContainerState(removedName); err != nil {
+			t.Fatalf("inspect removed fixture %s: %v", removedName, err)
+		} else if found {
+			t.Fatalf("container %s survived Prune (state=%q)", removedName, state)
+		}
 	}
 	preserved := []struct{ name, want string }{
-		{createdName, "created"},
 		{runningName, "running"},
 		{unmanagedName, "exited"},
 		{otherManagedName, "exited"},

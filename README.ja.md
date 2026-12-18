@@ -1151,16 +1151,17 @@ recursive delete を実行しないでください。該当 run に確実に帰�
 `WithFiles` コピー失敗、wait strategy 失敗時の自動 rollback を抑制して、
 調査のためにコンテナを残します。明示的な `Container.Terminate` は抑制
 されず、`Prune` や `PruneReuseGroup` は引き続きコンテナを削除できます。
-`WithReuse` の停止済みコンテナ置換も変わらないため、条件に一致した stopped
-reuse container は削除・再作成されます。この変数をグローバルな削除ロック
-として扱わないでください。
+`WithReuse` の置換ルールも変わらないため、条件に一致した stopped または
+stale created な reuse container は削除・再作成されます。この変数を
+グローバルな削除ロックとして扱わないでください。
 
 `container.Prune(ctx)` は、現在の backend の filter が選ぶ、本 library が
-作成したコンテナを削除します。Apple は managed コンテナのうち stopped
-状態を選びます。Docker は managed コンテナのうち exited と dead 状態を
-選びます。この filter は running または created 状態を選びません。Apple
+作成したコンテナを削除します。Apple は managed コンテナのうち stopped と
+created 状態を選びます。Docker は managed コンテナのうち exited、dead、
+created 状態を選びます。この filter は running 状態を選びません。Apple
 では、各 candidate は削除前に安定した名前単位 lock の下で再 inspect され、
-世代、session、管理対象ラベル、および停止状態が再確認されます。
+世代、session、管理対象ラベル、および stopped または created 状態が
+再確認されます。
 
 package レベルの `Prune` は backend 中立の `PruneOption` だけを受け付け、
 Docker target の option を持ちません。特定の Docker daemon や context を
@@ -1211,8 +1212,8 @@ Client の query timeout は Client 構築と短い inspect にも適用され�
 now-d より前の candidate だけに対象を絞ります。共有 daemon や remote
 daemon で掃除するとき、並行して動く job が最近停止したコンテナを
 残せます。作成時刻を報告しない candidate も残します。通常の `Prune` は
-引き続き停止済みの managed コンテナだけを選ぶため、実行中のまま残った
-コンテナは停止するまで削除されません。
+引き続き停止済みと created の managed コンテナだけを選ぶため、実行中の
+まま残ったコンテナは停止するまで削除されません。
 
 `container.WithPruneLabel(key, value)` は `Prune` と `PruneReuseGroup` の
 対象を、その label を持つコンテナに限定します。value が空でない場合は完全一致、
@@ -1232,7 +1233,7 @@ job cancel や `go test -timeout` でローカルの process tree や runner VM 
 ありません。リーパーが動作する場合でも登録と削除は best-effort であり、
 cleanup の成功確認には使えません。
 
-そのような環境では、suite の前後に `TestMain` から停止済みの managed
+そのような環境では、suite の前後に `TestMain` から停止済みと created の managed
 コンテナを掃除します。次の helper を `TestMain` から呼び、その戻り値で
 終了してください（`func TestMain(m *testing.M) { os.Exit(pruneAndRun(m)) }`）。
 
@@ -1252,14 +1253,14 @@ func pruneAndRun(m *testing.M) int {
 	// Reap leftovers that are old enough not to belong to a concurrent run.
 	_, _ = container.Prune(ctx, container.WithPruneOlderThan(6*time.Hour))
 	code := m.Run()
-	// Remove this run's stopped containers.
+	// Remove this run's stopped and created containers.
 	_, _ = container.Prune(ctx)
 	return code
 }
 ```
 
-`Prune` は本 library が作成した停止済みコンテナだけを、session に
-関係なく削除します。running と created は対象外です。共有 daemon や
+`Prune` は本 library が作成した停止済みと created コンテナだけを、session に
+関係なく削除します。running は対象外です。共有 daemon や
 remote daemon では、suite 前の掃除に age filter を残して他の job が
 最近停止したコンテナを保護し、suite 後に通常の `Prune` を使うのは
 その job 専用の daemon のときだけにしてください。これらの呼び出しは、
@@ -1307,9 +1308,11 @@ func TestReuse(t *testing.T) {
   generation、および Docker では有効な immutable UID を持つ必要があります。
   image も互換でなければなりません。create 競合による name conflict は成功
   として扱い、既存へ attach します。
-- 停止済みコンテナは、これらの ownership check と image check に合格した
-  場合だけ削除・再作成の対象にします。running のまま ready にならない場合は
-  削除せず error を返します。
+- 停止済みコンテナ、または start 失敗が報告された（0 でない exit code または
+  Docker の `State.Error`）か作成時刻から 30 秒の猶予を過ぎた created
+  コンテナは、これらの ownership check と image check に合格した場合だけ
+  削除・再作成の対象にします。新しい created コンテナは起動するまで poll し、
+  running のまま ready にならない場合は削除せず error を返します。
 - image 互換性は元の mutable tag ではなく、解決済み digest / image ID で
   判定します。Docker では要求した network identity も一致する必要があります。
   `WithNetwork` 省略時は daemon の platform default を意味し、inspect の
@@ -1366,8 +1369,8 @@ func TestReuse(t *testing.T) {
   秘密鍵 block を抑止し、CR/CRLF を改行へ正規化して terminal 制御文字を escape します。
   `WithTestLogOnFailure(t)` は bounded な代替で、直近 64 KiB を ring buffer に保持し、
   `t.Cleanup` 時に `t.Failed()` が真のときだけ redact 済み log を出力します。
-- 各作成は generation label を持ちます。`Terminate`、stopped 再作成経路、
-  watchdog reaper は置き換わった generation の削除を拒否します。Docker の
+- 各作成は generation label を持ちます。`Terminate`、stopped / stale created
+  再作成経路、watchdog reaper は置き換わった generation の削除を拒否します。Docker の
   handle は `docker run` が出力した（または inspect で検証した）immutable ID で
   削除するため、same-name replacement は削除対象になりません。Apple の名前
   ベース削除は generation を要求し、名前単位 `flock` の下で inspect と delete を
@@ -1375,8 +1378,8 @@ func TestReuse(t *testing.T) {
 - `Cleanup` / `TerminateContainer` / watchdog reaper は reused handle を
   削除しません。明示的な `ctr.Terminate` だけが共有コンテナを削除できます。
 - `CONTAINERGO_KEEP=1` はこの reuse contract を変えません。条件に一致した
-  stopped reuse container は削除・再作成され、`PruneReuseGroup` はその
-  group を削除できます。
+  stopped または stale created な reuse container は削除・再作成され、
+  `PruneReuseGroup` はその group を削除できます。
 - 名前単位の `flock` は generation-checked な通常の `Terminate` /
   failed-create cleanup 経路、Apple の `Prune` と `PruneReuseGroup`、および
   名前で address する reaper entry を保護します。完全な immutable ID を使う
@@ -1386,9 +1389,9 @@ func TestReuse(t *testing.T) {
   コンテナを強制削除します（CI teardown）。group は label であり、
   reuse 互換性と shared-flight key の一部です。attach には完全一致が必要です。
   Apple Container では、削除前に名前単位 lock の下で fresh
-  candidate 検査（世代、session、managed/reuse/group ラベル、running/stopped
-  状態）を適用します。通常の `Prune` は上記の backend filter を使い、
-  Docker では exited と dead コンテナが対象です。
+  candidate 検査（世代、session、managed/reuse/group ラベル、
+  running/stopped/created 状態）を適用します。通常の `Prune` は上記の
+  backend filter を使い、Docker では exited、dead、created コンテナが対象です。
 - reused ハンドルでは、peer の観測結果を変えてしまう操作を
   `ErrSharedContainer` で拒否します: `Stop`、`CopyToContainer`、
   `CopyContentToContainer`、`CopyFileFromContainer`。ガードがなければ 1 パッケージの `Stop` が
@@ -1491,10 +1494,10 @@ symbol はここで説明します。
 
 **コンストラクタとパッケージ関数** — `Run` はコンテナを作成・起動・待機して
 handle を返します。`Pull` はコンテナを作らずに image を取得します。`Prune` は
-この library が管理する停止済みコンテナを force なしで削除するため、inspect
-後に再起動したコンテナは残ります。`PruneReuseGroup` は指定した
-`WithReuseGroup` の値でタグ付けされたすべてのコンテナを、実行中も含めて
-強制削除します（CI teardown 用）。
+この library が管理する停止済みと created のコンテナを force なしで削除する
+ため、inspect 後に再起動したコンテナは残ります。`PruneReuseGroup` は指定した
+`WithReuseGroup` の値でタグ付けされたすべてのコンテナを、実行中・停止済み・
+created も含めて強制削除します（CI teardown 用）。
 `NewClient` と `NewClientContext` は `Client.Run`、`Client.Pull`、
 `Client.Prune`、`Client.PruneReuseGroup` が使う backend・target・runner の
 設定を固定し、process の環境変数を構築時に一度だけ読んで凍結します。

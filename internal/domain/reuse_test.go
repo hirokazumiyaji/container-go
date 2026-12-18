@@ -34,6 +34,16 @@ func TestDecideReuse(t *testing.T) {
 			want: ReuseDecision{Action: ReuseStartExisting, Reason: "container is starting"},
 		},
 		{
+			name: "stale created",
+			in:   ReuseInput{Exists: true, State: StateCreated, OwnershipVerified: true, ImageCompatible: true, CreatedStale: true},
+			want: ReuseDecision{Action: ReuseRecreateIncompatible, Reason: "container is stale in created state"},
+		},
+		{
+			name: "stale created after recreate",
+			in:   ReuseInput{Exists: true, State: StateCreated, OwnershipVerified: true, ImageCompatible: true, CreatedStale: true, Recreated: true},
+			want: ReuseDecision{Action: ReuseFailMismatch, Reason: "container stayed created after recreate"},
+		},
+		{
 			name: "restarting",
 			in:   ReuseInput{Exists: true, State: StateRestarting, OwnershipVerified: true, ImageCompatible: true},
 			want: ReuseDecision{Action: ReuseStartExisting, Reason: "container is starting"},

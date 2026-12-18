@@ -1302,14 +1302,14 @@ func TestDockerParseStoppedManaged(t *testing.T) {
 	}
 }
 
-func TestDockerListArgsIncludeStoppedStatuses(t *testing.T) {
+func TestDockerListArgsIncludeStoppedAndCreatedStatuses(t *testing.T) {
 	args := (dockerEngine{}).listArgs()
-	for _, want := range []string{"status=exited", "status=dead"} {
+	for _, want := range []string{"status=exited", "status=dead", "status=created"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("listArgs = %v, missing %q", args, want)
 		}
 	}
-	for _, unwanted := range []string{"status=created", "status=running"} {
+	for _, unwanted := range []string{"status=running"} {
 		if slices.Contains(args, unwanted) {
 			t.Errorf("listArgs = %v, unexpectedly includes %q", args, unwanted)
 		}
@@ -1375,7 +1375,7 @@ func (d *dockerPruneRunner) Run(_ context.Context, args ...string) ([]byte, []by
 	}
 }
 
-func TestDockerPruneRemovesExitedAndDeadOnly(t *testing.T) {
+func TestDockerPruneRemovesExitedDeadAndCreated(t *testing.T) {
 	exitedID := strings.Repeat("a", 64)
 	deadID := strings.Repeat("b", 64)
 	createdID := strings.Repeat("c", 64)
@@ -1396,7 +1396,7 @@ func TestDockerPruneRemovesExitedAndDeadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if want := []string{exitedID, deadID}; !slices.Equal(removed, want) {
+	if want := []string{exitedID, deadID, createdID}; !slices.Equal(removed, want) {
 		t.Fatalf("removed = %v, want %v", removed, want)
 	}
 
@@ -1410,7 +1410,7 @@ func TestDockerPruneRemovesExitedAndDeadOnly(t *testing.T) {
 	// part of the contract. The returned slice asserted above carries the
 	// ordering guarantee.
 	slices.Sort(deleted)
-	wantDeleted := []string{exitedID, deadID}
+	wantDeleted := []string{exitedID, deadID, createdID}
 	slices.Sort(wantDeleted)
 	if !slices.Equal(deleted, wantDeleted) {
 		t.Errorf("deleted = %v, want %v", deleted, wantDeleted)

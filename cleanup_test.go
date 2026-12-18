@@ -248,14 +248,14 @@ func TestDockerPruneAcceptsPreciseContainerNotFound(t *testing.T) {
 	}
 }
 
-func TestDockerPruneSelectsExitedAndDeadOnly(t *testing.T) {
+func TestDockerPruneSelectsExitedDeadAndCreated(t *testing.T) {
 	args := (dockerEngine{}).listArgs()
-	for _, want := range []string{"status=exited", "status=dead"} {
+	for _, want := range []string{"status=exited", "status=dead", "status=created"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("listArgs = %v, missing %q", args, want)
 		}
 	}
-	for _, unwanted := range []string{"status=created", "status=running"} {
+	for _, unwanted := range []string{"status=running"} {
 		if slices.Contains(args, unwanted) {
 			t.Errorf("listArgs = %v, unexpectedly includes %q", args, unwanted)
 		}

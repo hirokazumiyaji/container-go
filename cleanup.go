@@ -128,7 +128,7 @@ func WithPruneQueryTimeout(d time.Duration) PruneOption {
 // WithPruneOlderThan limits Prune and PruneReuseGroup to candidates the
 // backend reports as created before now-d. A non-positive duration is
 // rejected. Candidates whose creation time is unknown are retained rather
-// than treated as old enough. Ordinary Prune still removes only stopped
+// than treated as old enough. Ordinary Prune removes only stopped and created
 // managed containers, so a running leftover remains in place.
 func WithPruneOlderThan(d time.Duration) PruneOption {
 	return func(c *pruneConfig) error {
@@ -250,12 +250,13 @@ func parsePruneOptions(name string, opts []PruneOption) (pruneConfig, error) {
 	return cfg, nil
 }
 
-// Prune removes stopped containers created by this library, from any
-// session. PruneOption values such as WithPruneTimeout, WithPruneOlderThan,
-// WithPruneLabel, and WithPruneDryRun apply. It returns the IDs it removed, or
-// the IDs a dry run would remove. The package-level function uses the process
-// backend and has no Docker target options; use Client.Prune with
-// WithClientDockerHost or WithClientDockerContext to select a target.
+// Prune removes stopped and created containers created by this library, from
+// any session. PruneOption values such as WithPruneTimeout,
+// WithPruneOlderThan, WithPruneLabel, and WithPruneDryRun apply. It returns
+// the IDs it removed, or the IDs a dry run would remove. The package-level
+// function uses the process backend and has no Docker target options; use
+// Client.Prune with WithClientDockerHost or WithClientDockerContext to select
+// a target.
 func Prune(ctx context.Context, opts ...PruneOption) ([]string, error) {
 	cfg, err := parsePruneOptions("Prune", opts)
 	if err != nil {
@@ -613,12 +614,12 @@ func pruneCandidateEligible(candidate pruneCandidate, reuseGroup string) bool {
 		return false
 	}
 	if reuseGroup == "" {
-		return candidate.state == StateStopped
+		return candidate.state == StateStopped || candidate.state == StateCreated
 	}
 	// A group label alone does not prove that an object is a reusable
-	// generation owned by this library. Only settled running/stopped
+	// generation owned by this library. Settled running/stopped/created
 	// generations are eligible; transitional states remain untouched.
-	return candidate.state == StateRunning || candidate.state == StateStopped
+	return candidate.state == StateRunning || candidate.state == StateStopped || candidate.state == StateCreated
 }
 
 func pruneCandidateStillCurrent(candidate pruneCandidate, fresh *engineInfo, reuseGroup string) bool {

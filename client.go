@@ -350,9 +350,9 @@ func (c *Client) Pull(ctx context.Context, image string, opts ...PullOption) err
 	return nil
 }
 
-// Prune removes stopped containers managed by this library on this Client's
-// target. PruneOption values such as WithPruneTimeout and WithPruneOlderThan
-// apply to this prune.
+// Prune removes stopped and created containers managed by this library on
+// this Client's target. PruneOption values such as WithPruneTimeout and
+// WithPruneOlderThan apply to this prune.
 func (c *Client) Prune(ctx context.Context, opts ...PruneOption) ([]string, error) {
 	cfg, err := c.parsePrune("Client.Prune", opts)
 	if err != nil {

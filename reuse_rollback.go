@@ -3,27 +3,42 @@ package container
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
 
-// deleteStoppedReuse removes a stopped reuse container only after a
-// fresh ownership/state check. Docker binds the delete to the original
-// immutable UID; Apple holds the cooperating-process name lock across
-// the fresh inspect and delete. A same-generation running replacement is
-// therefore never deleted.
-func deleteStoppedReuse(ctx context.Context, cfg *config, info *engineInfo) error {
-	deleted, err := deleteStoppedReuseResult(ctx, cfg, info)
-	if err != nil {
-		return err
+// reuseCreatedStale reports whether a created reuse generation can no longer
+// be expected to reach running. A backend-reported start failure (a non-zero
+// exit code or Docker's State.Error) marks it immediately; otherwise it must
+// outlive the startup grace period since its backend-reported creation time.
+func reuseCreatedStale(info *engineInfo, now time.Time) bool {
+	if info.state != StateCreated {
+		return false
 	}
-	if !deleted {
-		return nil
+	if info.stateError != "" || (info.exitCodeReported && info.exitCode != 0) {
+		return true
 	}
-	return nil
+	return !info.createdAt.IsZero() && now.Sub(info.createdAt) > reuseCreatedStaleAfter
 }
 
-func deleteStoppedReuseResult(ctx context.Context, cfg *config, info *engineInfo) (bool, error) {
+// reuseGenerationReplaceable reports whether a verified reuse generation may
+// be deleted and recreated: it is stopped or it is a stale created generation.
+func reuseGenerationReplaceable(info *engineInfo, now time.Time) bool {
+	return info.state == StateStopped || reuseCreatedStale(info, now)
+}
+
+// deleteReuseGeneration removes a stopped or stale created reuse container
+// only after a fresh ownership/state check. Docker binds the delete to the
+// original immutable UID; Apple holds the cooperating-process name lock
+// across the fresh inspect and delete. A same-generation running replacement
+// is therefore never deleted.
+func deleteReuseGeneration(ctx context.Context, cfg *config, info *engineInfo) error {
+	_, err := deleteReuseGenerationResult(ctx, cfg, info)
+	return err
+}
+
+func deleteReuseGenerationResult(ctx context.Context, cfg *config, info *engineInfo) (bool, error) {
 	if info == nil {
 		return false, fmt.Errorf("reuse %s: missing inspected container", cfg.name)
 	}
@@ -53,7 +68,7 @@ func deleteStoppedReuseResult(ctx context.Context, cfg *config, info *engineInfo
 		return false, nil
 	}
 	creation := info.labels[creationLabel]
-	if info.state != StateStopped {
+	if !reuseGenerationReplaceable(info, time.Now()) {
 		return false, nil
 	}
 	if cfg.eng.capabilities().immutableID && !validImmutableID(cfg.eng, info.uid) {
@@ -81,13 +96,13 @@ func deleteStoppedReuseResult(ctx context.Context, cfg *config, info *engineInfo
 	}
 	if err != nil {
 		protectReuseReaper(cfg)
-		return false, fmt.Errorf("reuse %s: verify stopped generation: %w", cfg.name, err)
+		return false, fmt.Errorf("reuse %s: verify reusable generation: %w", cfg.name, err)
 	}
-	if !sameStoppedReuseGeneration(info, fresh) {
+	if !sameReuseGeneration(info, fresh) {
 		unregisterContainerReaper(cfg, cfg.name, creation, info.uid)
 		return false, nil
 	}
-	if fresh.state != StateStopped {
+	if !reuseGenerationReplaceable(fresh, time.Now()) {
 		protectReuseReaper(cfg)
 		return false, nil
 	}
@@ -103,15 +118,15 @@ func deleteStoppedReuseResult(ctx context.Context, cfg *config, info *engineInfo
 	}
 	_, _, err = cfg.runner.Run(guardCtx, cfg.eng.deleteArgs(target)...)
 	if err != nil && !isNotFoundFor(cfg.eng, err) {
-		return false, fmt.Errorf("reuse %s: delete stopped generation: %w", cfg.name, err)
+		return false, fmt.Errorf("reuse %s: delete reusable generation: %w", cfg.name, err)
 	}
 	unregisterContainerReaper(cfg, cfg.name, creation, target)
 	return true, nil
 }
 
-func sameStoppedReuseGeneration(before, after *engineInfo) bool {
+func sameReuseGeneration(before, after *engineInfo) bool {
 	if before == nil || after == nil {
 		return false
 	}
-	return after.state == StateStopped && domain.SameOwnershipLabels(before.labels, after.labels)
+	return domain.SameOwnershipLabels(before.labels, after.labels)
 }

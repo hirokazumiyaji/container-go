@@ -94,6 +94,7 @@ type dockerImageManifestDescriptor struct {
 type dockerInspectState struct {
 	Status     strictjson.NonNull[string] `json:"Status"`
 	ExitCode   *int                       `json:"ExitCode"`
+	Error      string                     `json:"Error"`
 	StartedAt  string                     `json:"StartedAt"`
 	FinishedAt string                     `json:"FinishedAt"`
 	// Health is null when the image defines no HEALTHCHECK.
@@ -245,6 +246,7 @@ func (dockerEngine) parseInspect(data []byte, target string) (*engineInfo, error
 			info.exitCode = *state.ExitCode
 			info.exitCodeReported = true
 		}
+		info.stateError = state.Error
 		info.startedAt = parseInspectTime(state.StartedAt)
 		info.finishedAt = parseInspectTime(state.FinishedAt)
 		if state.Health != nil {

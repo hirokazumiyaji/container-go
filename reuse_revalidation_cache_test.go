@@ -197,11 +197,11 @@ func TestReuseRejectsUnmanagedOrUngeneratedAdoption(t *testing.T) {
 
 func TestDeleteStoppedReuseRefusesEmptyGeneration(t *testing.T) {
 	runner := &replacementInspectRunner{}
-	err := deleteStoppedReuse(context.Background(), &config{
+	err := deleteReuseGeneration(context.Background(), &config{
 		runner: runner, eng: appleEngine{}, name: "shared",
 	}, &engineInfo{state: StateStopped, labels: map[string]string{managedLabel: "true", reuseLabel: "true"}})
 	if err == nil {
-		t.Fatal("deleteStoppedReuse accepted an empty generation")
+		t.Fatal("deleteReuseGeneration accepted an empty generation")
 	}
 }
 

@@ -153,8 +153,8 @@ func TestReuseCreateCopyFailureDiscardsRunningGeneration(t *testing.T) {
 func TestDeleteStoppedReuseFailsClosedWithoutOwnershipLabels(t *testing.T) {
 	r := &reuseRollbackSafetyRunner{}
 	info := &engineInfo{state: StateStopped, labels: map[string]string{reuseLabel: "true"}}
-	if err := deleteStoppedReuse(context.Background(), &config{runner: r, eng: appleEngine{}, name: "shared"}, info); err == nil {
-		t.Fatal("deleteStoppedReuse accepted missing managed/creation labels")
+	if err := deleteReuseGeneration(context.Background(), &config{runner: r, eng: appleEngine{}, name: "shared"}, info); err == nil {
+		t.Fatal("deleteReuseGeneration accepted missing managed/creation labels")
 	}
 	if r.deletes != 0 {
 		t.Fatalf("delete calls = %d, want 0 for unowned container", r.deletes)

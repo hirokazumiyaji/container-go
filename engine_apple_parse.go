@@ -193,7 +193,8 @@ func applePruneList(data []byte) ([]inspect.Container, map[string]pruneCandidate
 
 // parsePruneListed applies Apple's client-side prune selection: the CLI
 // exposes no label or status filter, so ordinary Prune selects managed
-// stopped containers and a reuse-group prune selects by the group label.
+// stopped and created containers and a reuse-group prune selects by the
+// group label.
 func (appleEngine) parsePruneListed(data []byte, reuseGroup string) ([]string, map[string]pruneCandidate, error) {
 	containers, candidates, err := applePruneList(data)
 	if err != nil {
@@ -203,7 +204,8 @@ func (appleEngine) parsePruneListed(data []byte, reuseGroup string) ([]string, m
 	for _, c := range containers {
 		configuration := c.Configuration.Value
 		if reuseGroup == "" {
-			if configuration.Labels[managedLabel] == "true" && c.Status.Value.State.Value == string(StateStopped) {
+			state := c.Status.Value.State.Value
+			if configuration.Labels[managedLabel] == "true" && (state == string(StateStopped) || state == string(StateCreated)) {
 				ids = append(ids, c.ID.Value)
 			}
 			continue

@@ -75,8 +75,8 @@ func TestDeleteStoppedReuseSkipsMismatchedGeneration(t *testing.T) {
 	// there is nothing stopped to delete.
 	r := &generationStateRunner{creation: "bbbbbbbbbbbbbbbb", state: "running"}
 	cfg.runner = r
-	if err := deleteStoppedReuse(context.Background(), cfg, info); err != nil {
-		t.Fatalf("deleteStoppedReuse = %v", err)
+	if err := deleteReuseGeneration(context.Background(), cfg, info); err != nil {
+		t.Fatalf("deleteReuseGeneration = %v", err)
 	}
 	if r.deleteCalls != 0 {
 		t.Errorf("deleteCalls = %d, want 0 for replaced generation", r.deleteCalls)
@@ -90,8 +90,8 @@ func TestDeleteStoppedReuseSkipsUnlabeledReplacement(t *testing.T) {
 	}
 	r := &generationStateRunner{creation: "", state: "stopped"}
 	cfg := &config{runner: r, eng: appleEngine{}, name: "shared"}
-	if err := deleteStoppedReuse(context.Background(), cfg, info); err != nil {
-		t.Fatalf("deleteStoppedReuse = %v", err)
+	if err := deleteReuseGeneration(context.Background(), cfg, info); err != nil {
+		t.Fatalf("deleteReuseGeneration = %v", err)
 	}
 	if r.deleteCalls != 0 {
 		t.Errorf("deleteCalls = %d, want 0 for unlabeled replacement", r.deleteCalls)
@@ -112,8 +112,8 @@ func TestDeleteStoppedReuseDeletesByImmutableID(t *testing.T) {
 	}
 	r := &dockerGenerationRunner{creation: "aaaaaaaaaaaaaaaa", uid: uid}
 	cfg := &config{runner: r, eng: dockerEngine{}, name: "shared"}
-	if err := deleteStoppedReuse(context.Background(), cfg, info); err != nil {
-		t.Fatalf("deleteStoppedReuse = %v", err)
+	if err := deleteReuseGeneration(context.Background(), cfg, info); err != nil {
+		t.Fatalf("deleteReuseGeneration = %v", err)
 	}
 	// The delete must target the ID inspect returned, never the name,
 	// so a same-name replacement created after the check is not found.

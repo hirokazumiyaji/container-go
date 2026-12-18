@@ -377,9 +377,10 @@ func TestPruneReuseGroupAppleUsesSameCandidateGuard(t *testing.T) {
 			fresh:  withLabel(matching(StateRunning), managedLabel, ""),
 		},
 		{
-			name:   "created transitional state",
+			name:   "matching created candidate",
 			listed: matching(StateCreated),
 			fresh:  matching(StateCreated),
+			remove: true,
 		},
 		{
 			name:   "stopping transitional state",

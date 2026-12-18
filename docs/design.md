@@ -978,8 +978,8 @@ process tree or runner VM is destroyed (for example on CI cancellation or
 `go test -timeout`), on a host that cannot self-execute, or for containers
 that outlive the local environment on a remote Docker daemon. The supported
 recovery pattern is to call `Prune(ctx)` from `TestMain` before and after the
-suite. `Prune` removes stopped managed containers from any session;
-running and created containers remain. `WithPruneOlderThan(d)` restricts
+suite. `Prune` removes stopped and created managed containers from any session;
+running containers remain. `WithPruneOlderThan(d)` restricts
 a sweep to candidates the backend reports as created before now-d and
 leaves candidates whose creation time is unknown, so a shared or remote
 daemon does not lose another job's recent containers. `WithPruneLabel`
@@ -1026,10 +1026,11 @@ files, but old installations are not covered by a no-leak guarantee.
 The Apple CLI has no label filter, so orphan sweeps filter
 `container ls -a --format json` client-side. `Prune(ctx)` removes the
 containers selected by the active backend's managed filter. Apple selects
-the stopped state. Docker selects the exited and dead states; running and
-created containers are not selected. On Apple, each candidate is
+the stopped and created states. Docker selects the exited, dead, and created
+states; running containers are not selected. On Apple, each candidate is
 re-inspected and re-verified (generation, session, managed/reuse/group
-labels, stopped state) under the stable per-name lock before deletion.
+labels, stopped or created state) under the stable per-name lock before
+deletion.
 
 Package-level `Prune` intentionally accepts only backend-neutral
 `PruneOption` values and no Docker target options. A caller that needs a
@@ -1045,7 +1046,7 @@ registration, and suppresses automatic rollback on failed creates, `WithFiles`
 copies, and wait strategy failures, leaving containers in place for
 inspection. It does not suppress explicit `Container.Terminate`, and `Prune`
 or `PruneReuseGroup` can still delete containers. `WithReuse` also keeps its
-stopped-container replacement behavior, so a matching stopped reuse container
+replacement behavior, so a matching stopped or stale created reuse container
 can still be deleted and recreated. Treat the variable as a debugging aid,
 not a global deletion lock.
 
@@ -1117,14 +1118,19 @@ clock skew, while Apple has no `--since` and replays history.
 Each creation carries a `creationLabel` (16-hex). Reuse requires the
 managed marker, the `WithReuse` marker, a valid creation generation, and
 (on Docker) a valid immutable UID before it adopts or recycles an existing
-container. A stopped container with an empty or invalid generation is
-rejected rather than reaching a name-based delete. `Terminate` also
+container. A stopped container, or a created container whose start is reported failed
+(a non-zero exit code or Docker's `State.Error`) or whose creation time is
+older than the 30-second grace period, is considered for deletion and
+recreation only after ownership and image identity check pass; a fresh
+created container is polled until it starts. A created container with an
+empty or invalid generation is rejected rather than reaching a name-based
+delete. `Terminate` also
 requires a valid generation for Apple name deletion and a valid immutable
 UID for Docker. `reuseRun` re-inspects the container by its immutable
 identity after the readiness strategy returns and re-runs the ownership
 and compatibility checks, so a replacement during the wait is not adopted.
-`CONTAINERGO_KEEP=1` does not change these reuse rules: a matching stopped
-reuse container can still be deleted and recreated, and
+`CONTAINERGO_KEEP=1` does not change these reuse rules: a matching stopped or
+stale created reuse container can still be deleted and recreated, and
 `PruneReuseGroup` can still remove the group.
 
 For Apple, inspect plus delete runs under a per-name `flock` in a persistent
@@ -1759,9 +1765,10 @@ cleanup then relies on the normal cleanup paths (`Cleanup`, rollback) and
 `Prune`. `Prune` uses
 daemon-side filters on
 Docker (`--filter label=... --filter status=exited --filter
-status=dead`; `dead` is a stopped container the daemon can no longer
-reap, so listing only `exited` would miss it). Output is full container
-IDs via `--no-trunc --format {{.ID}}`.
+status=dead --filter status=created`; `dead` is a stopped container the
+daemon can no longer reap, so listing only `exited` would miss it, and
+`created` covers starts abandoned in the created state). Output is full
+container IDs via `--no-trunc --format {{.ID}}`.
 
 **Liveness detection**: the probe command switches per backend
 (`system status` for Apple, `version --format {{.Server.Version}}` for

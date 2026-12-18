@@ -194,9 +194,12 @@ type engineInfo struct {
 	bound            []boundPort
 	exitCode         int
 	exitCodeReported bool
-	createdAt        time.Time
-	startedAt        time.Time
-	finishedAt       time.Time
+	// stateError is the backend-reported failure message for the container's
+	// last start attempt (Docker's State.Error). Empty when none was reported.
+	stateError string
+	createdAt  time.Time
+	startedAt  time.Time
+	finishedAt time.Time
 	// runOptions is the creation-time resource and security configuration
 	// the backend reported. Reuse compares it with the requested options so
 	// an existing container cannot silently differ from what the caller

@@ -158,7 +158,7 @@ func TestReuseAttachRetriesPerQueryDeadline(t *testing.T) {
 	cfg.reusePollInterval = time.Millisecond
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := reuseEnsureContainer(ctx, "redis:7-alpine", cfg); err != nil {
+	if _, err := reuseEnsure(ctx, "redis:7-alpine", cfg); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 2 {
@@ -282,9 +282,9 @@ func TestInspectRetryLoopsPreserveOuterDeadline(t *testing.T) {
 			case "wait":
 				_, err = ctr.Wait(ctx)
 			case "reuse":
-				_, err = reuseEnsureContainer(ctx, "redis:7-alpine", cfg)
+				_, err = reuseEnsure(ctx, "redis:7-alpine", cfg)
 			case "refresh":
-				_, err = reuseInfoForCaller(ctx, cfg, ctr, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine")
+				_, err = reuseInfoForCallerFrom(ctx, cfg, ctr, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine", nil)
 			case "ownership":
 				_, err = verifyCreatedOwnership(ctx, ctr, cfg)
 			}
@@ -407,7 +407,7 @@ func TestReuseAttachRetriesImageQueryDeadline(t *testing.T) {
 	cfg.reusePollInterval = time.Millisecond
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := reuseEnsureContainer(ctx, "redis:7-alpine", cfg); err != nil {
+	if _, err := reuseEnsure(ctx, "redis:7-alpine", cfg); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 3 {
@@ -442,7 +442,7 @@ func TestReusePreservesSlowPullFailure(t *testing.T) {
 			cfg.eng = appleEngine{}
 			cfg.runner = runner
 			cfg.name = "myctr"
-			_, err := reuseEnsureContainer(ctx, "redis:7-alpine", cfg)
+			_, err := reuseEnsure(ctx, "redis:7-alpine", cfg)
 			if !errors.Is(err, pullErr) {
 				t.Fatalf("err=%v, want manifest failure after attach deadline", err)
 			}

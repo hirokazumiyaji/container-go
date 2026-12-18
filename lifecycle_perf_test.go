@@ -101,11 +101,11 @@ func TestReuseRunReusesVerifiedCreateInspect(t *testing.T) {
 		withRunner(runner), withEngine(appleEngine{})); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	// Inspects: initial name lookup (not found), ownership verification,
-	// per-caller compatibility read, and the post-wait lifecycle check.
-	// The created generation's ownership and image checks reuse one result.
-	if got := containerInspectCalls(base.fakeRunner); got != 4 {
-		t.Fatalf("container inspect calls = %d, want 4: created-generation inspects should be reused", got)
+	// Inspects: initial name lookup (not found) and ownership verification.
+	// The leader's per-caller compatibility and return checks reuse the
+	// ownership observation when there is no wait.
+	if got := containerInspectCalls(base.fakeRunner); got != 2 {
+		t.Fatalf("container inspect calls = %d, want 2: created-generation inspects should be reused", got)
 	}
 }
 

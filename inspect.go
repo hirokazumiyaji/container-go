@@ -23,13 +23,6 @@ const (
 	queryTimeout = 30 * time.Second
 	// runTimeout also covers an implicit image pull.
 	runTimeout = 10 * time.Minute
-
-	// dynamicInspectTTL bounds how long Host/Endpoint/MappedPort/ContainerIP
-	// may reuse a dynamic inspect snapshot. It matches the wait package's
-	// lifecycle probe cadence (once per second) so readiness polls do not
-	// spawn a backend CLI process on every 100ms Endpoint retry, while
-	// network and port data are still not retained indefinitely.
-	dynamicInspectTTL = time.Second
 )
 
 var (
@@ -37,6 +30,15 @@ var (
 	// including waiting for another process' name lock. It is a var so tests
 	// can exercise the bounded cleanup contract without a long wait.
 	terminateTimeout = queryTimeout
+
+	// dynamicInspectTTL bounds how long Host/Endpoint/MappedPort/ContainerIP
+	// may reuse a dynamic inspect snapshot, and how long a reuse caller's
+	// observation may stand in for the return check. It matches the wait
+	// package's lifecycle probe cadence (once per second) so readiness polls
+	// do not spawn a backend CLI process on every 100ms Endpoint retry, while
+	// network and port data are still not retained indefinitely. It is a var
+	// so tests can exercise the reuse window without sleeping for a second.
+	dynamicInspectTTL = time.Second
 )
 
 // State is a container lifecycle state.
@@ -495,6 +497,29 @@ func (c *Container) cachedDynamic() *engineInfo {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !c.usableDynamicSnapshot(p.dynamic) {
+		return nil
+	}
+	if !p.currentTime().Before(p.dynamicAt.Add(dynamicInspectTTL)) {
+		return nil
+	}
+	info := cloneEngineInfo(p.dynamic)
+	if p.defaultNetwork != "" {
+		info.defaultNetwork = p.defaultNetwork
+	}
+	return info
+}
+
+// freshDynamicObservation returns the latest short-TTL inspect observation
+// even when it cannot answer endpoint reads, such as a stopped container.
+// Reuse accepts any identity-checked snapshot stored within
+// dynamicInspectTTL, which may precede the final probe of a custom wait
+// strategy; callers therefore observe a window of up to one second rather
+// than a guaranteed post-probe observation.
+func (c *Container) freshDynamicObservation() *engineInfo {
+	p := c.pack()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.dynamic == nil || p.dynamicAt.IsZero() {
 		return nil
 	}
 	if !p.currentTime().Before(p.dynamicAt.Add(dynamicInspectTTL)) {

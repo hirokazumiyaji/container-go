@@ -1112,8 +1112,15 @@ special `default` inspect mode is resolved against the actual network names
 (`bridge` on Linux, `nat` on native Windows), rather than being assumed to
 be `bridge`; omission is not a wildcard for `host`, `none`, or a named
 network.
-Reuse re-inspects by immutable Docker UID before compatibility checks and
-again before returning the handle.
+Reuse checks compatibility against an inspect observation (the flight leader
+reuses the ensure observation; waiters refresh their own) and re-verifies
+before returning the handle. The final check accepts an identity-checked
+observation no older than the ~1-second dynamic inspect TTL: after a wait,
+that may be the wait's final lifecycle observation or an earlier probe within
+the same window; without a wait, the ensure observation is accepted only when
+no `WithFiles` copy ran and it is within that window. Otherwise reuse inspects
+again by immutable Docker UID (or Apple creation generation), so a replacement
+during a wait or a slow pull or copy is rejected.
 A loopback binding inspected on a remote daemon fails with
 `ErrEndpointUnreachable`.
 `WithMemory`, user, working directory, entrypoint, command, mounts, custom
@@ -1159,11 +1166,15 @@ created container is polled until it starts. A created container with an
 empty or invalid generation is rejected rather than reaching a name-based
 delete. `Terminate` also
 requires a valid generation for Apple name deletion and a valid immutable
-UID for Docker. `reuseRun` re-inspects the container by its immutable
-identity after the readiness strategy returns and re-runs the ownership
-and compatibility checks, so a replacement during the wait is not adopted.
-`CONTAINERGO_KEEP=1` does not change these reuse rules: a matching stopped or
-stale created reuse container can still be deleted and recreated, and
+UID for Docker. `reuseRun` re-runs the ownership and compatibility checks
+against the latest observation after the readiness strategy returns,
+inspecting by immutable identity unless a fresh identity-checked observation
+(at most about 1 second old) is available, so a replacement during the wait
+is not adopted. Without a wait, the ensure observation is reused only while
+it is within that window and no `WithFiles` copy ran; otherwise `reuseRun`
+inspects again. `CONTAINERGO_KEEP=1` does not change these reuse rules: a
+matching stopped or stale created reuse container can still be deleted and
+recreated, and
 `PruneReuseGroup` can still remove the group.
 
 For Apple, inspect plus delete runs under a per-name `flock` in a persistent
@@ -1369,8 +1380,15 @@ is cached after validation. Endpoint, Host, MappedPort, and ContainerIP
 reuse a short (~1s) dynamic inspect snapshot—aligned with the wait
 package's once-per-second lifecycle probe cadence—so connection readiness
 retries do not spawn a CLI process every 100ms. Incomplete Created data
-(no usable IP or host binding) is not treated as a cache hit. `State` and
-post-reuse verification always re-inspect. This limits subprocess fan-out
+(no usable IP or host binding) is not treated as a cache hit. `State`
+always re-inspects. Post-reuse verification reuses an identity-checked
+observation only within the same ~1-second window: after a wait that can be
+the wait's final lifecycle observation (or an earlier probe within the
+window), and without a wait only when no `WithFiles` copy ran; otherwise it
+inspects again. Reuse's flight leader also reuses the ensure image resolution
+and inspect observation, so an attach without a wait needs one container
+inspect and one image inspect (plus Apple's pinned-reference addressability
+inspect); waiters re-resolve and re-inspect. This limits subprocess fan-out
 without retaining stale network or port data indefinitely or treating
 published ports as immutable.
 
@@ -1521,8 +1539,11 @@ and cancellation paths.
 - `ErrPortNotExposed`: a port was neither declared nor published, or
   the declared port had no usable host binding.
 - `ErrGenerationReplaced`: a delete-time generation check found a
-  same-name replacement. Reuse re-inspects after readiness and rejects a
-  replacement rather than returning the handle.
+  same-name replacement. Reuse rejects a replacement observed by its
+  windowed pre-return verification rather than returning the handle; that
+  verification re-inspects after a wait unless a fresh identity-checked
+  observation is available, and without a wait unless the ensure observation
+  is fresh and no `WithFiles` copy ran.
 - `*CLIError`: a backend CLI exited non-zero. It carries the binary,
   arguments, exit code, and a bounded trailing stderr window for
   classification; the rendered diagnostic is redacted and capped at

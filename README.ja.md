@@ -1336,10 +1336,15 @@ func TestReuse(t *testing.T) {
   `WithNetwork` 省略時は daemon の platform default を意味し、inspect の
   `default` mode は `NetworkSettings.Networks`（Linux では `bridge`、native
   Windows では `nat`）と照合します。`host`、`none`、名前付き network は
-  wildcard にしません。reuse は互換性 check の前と readiness 後、handle を
-  返す直前に再 inspect します。Docker は immutable UID、Apple は creation
-  generation を再確認するため、wait 中に置き換えが起きた場合は adopt せず
-  error を返します。
+  wildcard にしません。reuse は handle を返す前に再検証します。Docker は
+  immutable UID、Apple は creation generation を再確認するため、wait 中に
+  置き換えが起きた場合は adopt せず error を返します。最終検証は、同一性を
+  検証済みの inspect 観測を既存の約 1 秒の動的 inspect ウィンドウ内にある間
+  だけ再利用します。wait 後は、カスタム戦略の最後の probe より前に得た観測
+  でも、約 1 秒のウィンドウ内なら新鮮な観測として再利用します。wait がない
+  場合は、`WithFiles` のコピーが走っておらず、ensure の観測がそのウィンドウ内に
+  ある場合だけ再利用します。それ以外は再 inspect するため、遅い image pull や
+  ファイルコピー中に停止・置換されたコンテナを返すことはありません。
 - port の互換性は backend ごとに異なります。Docker は自動公開された
   exposed-port binding と明示的な publication を比較します。Apple は明示的な
   published binding を比較しますが、library の Apple inspect model に

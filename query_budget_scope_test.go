@@ -205,7 +205,7 @@ func TestReusePullRunDeadlineIsTerminal(t *testing.T) {
 			cfg.reusePollInterval = time.Millisecond
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
-			_, err := reuseEnsureContainer(ctx, "redis:7-alpine", cfg)
+			_, err := reuseEnsure(ctx, "redis:7-alpine", cfg)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("err=%v, want run deadline", err)
 			}

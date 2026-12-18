@@ -407,13 +407,22 @@ func imageRepositoriesCompatible(a, b string) bool {
 	return ak != "" && bk != "" && strings.EqualFold(ak, bk)
 }
 
-func reuseInfoForCaller(ctx context.Context, cfg *config, base *Container, requested imageIdentity, original string) (*engineInfo, error) {
+// reuseInfoForCallerFrom applies the per-caller compatibility checks to
+// current when the caller already holds an observation (the flight leader's
+// ensure result), or inspects the base handle when current is nil. Any
+// polling iteration after that first observation still inspects.
+func reuseInfoForCallerFrom(ctx context.Context, cfg *config, base *Container, requested imageIdentity, original string, current *engineInfo) (*engineInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var pendingPort error
 	for ctx.Err() == nil {
-		info, err := inspectReuseBase(ctx, base, cfg)
+		info := current
+		current = nil
+		var err error
+		if info == nil {
+			info, err = inspectReuseBase(ctx, base, cfg)
+		}
 		if err == nil {
 			pendingPort = nil
 			generationVerified := reuseGenerationMatches(base, info)

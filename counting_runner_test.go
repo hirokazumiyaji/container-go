@@ -175,3 +175,76 @@ func TestCountingRunnerExternalForwarding(t *testing.T) {
 		t.Errorf("ExternalBinary = %q, want %q", got, "docker")
 	}
 }
+
+// stateOnlyWaitStrategy performs the final lifecycle observation real wait
+// strategies make before success, without any probe of its own.
+type stateOnlyWaitStrategy struct{}
+
+func (stateOnlyWaitStrategy) WaitUntilReady(ctx context.Context, target wait.Target) error {
+	stateTarget, ok := target.(wait.StateTarget)
+	if !ok {
+		return fmt.Errorf("wait target does not report state")
+	}
+	_, err := stateTarget.State(ctx)
+	return err
+}
+
+// TestReuseAttachInvocationUpperBounds pins the CLI subprocess count for
+// attaching to an existing running container. The leader reuses the ensure
+// observation and image resolution, and the post-wait check reuses the wait's
+// final lifecycle observation when it is fresh.
+func TestReuseAttachInvocationUpperBounds(t *testing.T) {
+	backends := reuseBackendFixtures()
+	cases := []struct {
+		name        string
+		backend     reuseBackendFixture
+		withoutWait int64
+		withWait    int64
+	}{
+		// Docker: the container inspect and image inspect. The explicit
+		// network keeps the daemon-default lookup out of the shared path.
+		{name: "docker", backend: backends[0], withoutWait: 2, withWait: 3},
+		// Apple additionally inspects its pinned reference for strict
+		// image identity; the wait adds one final lifecycle inspect.
+		{name: "apple", backend: backends[1], withoutWait: 3, withWait: 4},
+	}
+	for _, backendCase := range cases {
+		backend := backendCase.backend
+		t.Run(backendCase.name, func(t *testing.T) {
+			t.Setenv("DOCKER_HOST", "")
+			t.Setenv("DOCKER_CONTEXT", "")
+			spec := backend.runningSpec()
+			for _, tc := range []struct {
+				name  string
+				wait  wait.Strategy
+				limit int64
+			}{
+				{name: "without wait", limit: backendCase.withoutWait},
+				{name: "with wait", wait: stateOnlyWaitStrategy{}, limit: backendCase.withWait},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					inner := newReuseTransitionRunner(backend.inspect(spec), backend.inspect(spec), backend.eng)
+					runner := newCountingRunner(inner)
+					opts := []Option{
+						WithName("shared"),
+						WithReuse(),
+						withRunner(runner),
+						withEngine(backend.eng),
+					}
+					if backend.eng.name() == "docker" {
+						opts = append(opts, WithDockerHost("unix:///var/run/docker.sock"), WithNetwork("bridge"))
+					}
+					if tc.wait != nil {
+						opts = append(opts, WithWaitStrategy(tc.wait))
+					}
+					if _, err := Run(context.Background(), "redis:7-alpine", opts...); err != nil {
+						t.Fatalf("Run: %v", err)
+					}
+					if got := runner.count(); got > tc.limit {
+						t.Fatalf("CLI invocations = %d, want at most %d: %v", got, tc.limit, runner.args)
+					}
+				})
+			}
+		})
+	}
+}

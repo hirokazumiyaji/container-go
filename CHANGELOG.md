@@ -99,6 +99,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Reuse flight leaders reuse the image resolution and inspect observation from
+  ensure, so attaching to an existing container without a wait needs one
+  container inspect and one image inspect (plus Apple's pinned-reference
+  addressability check), while waiters still re-resolve and re-inspect. The
+  pre-return verification now reuses an identity-checked observation only
+  within the existing ~1-second dynamic inspect window: after a wait, any
+  fresh observation (which may precede a custom strategy's final probe by up
+  to that window) is accepted; without a wait, the ensure observation is
+  reused only when no `WithFiles` copy ran and it is still within the window.
+  Otherwise reuse inspects again, so a slow pull, copy, or wait cannot return
+  a stopped or replaced container (#464).
 - Reclaim abandoned environment-file directories at most once per 30 seconds per
   cache root instead of on every `WithEnv`/`WithExecEnv` write, keeping the
   root-lock critical section to the staging directory. A failed scan is not

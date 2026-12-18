@@ -269,7 +269,7 @@ func TestReuseMismatchPrecedesPortPolling(t *testing.T) {
 	base := &Container{id: "shared", runner: runner, eng: cfg.eng, creation: spec.creation, sync: &lockPack{uid: spec.uid}}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	_, err := reuseInfoForCaller(ctx, cfg, base, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine")
+	_, err := reuseInfoForCallerFrom(ctx, cfg, base, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine", nil)
 	if !errors.Is(err, ErrReuseMismatch) {
 		t.Fatalf("got %v, want mismatch before missing port poll", err)
 	}
@@ -534,7 +534,7 @@ func TestReuseAppleMissingPublicationIsPermanentMismatch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := Run(ctx, "redis:7-alpine", WithName("shared"), WithReuse(), WithPublishedPort("8080:9999"), WithReuseAttachTimeout(50*time.Millisecond), withEngine(backend.eng), withRunner(runner))
-	if !errors.Is(err, ErrReuseMismatch) || errors.Is(err, context.DeadlineExceeded) || runner.inspectCalls != 2 {
+	if !errors.Is(err, ErrReuseMismatch) || errors.Is(err, context.DeadlineExceeded) || runner.inspectCalls != 1 {
 		t.Fatalf("inspects=%d error=%v, want immediate Apple publication mismatch", runner.inspectCalls, err)
 	}
 }

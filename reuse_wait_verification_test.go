@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hirokazumiyaji/container-go/wait"
 )
@@ -167,11 +168,10 @@ func marshalReuseInspectJSON(value any) []byte {
 
 type reuseTransitionRunner struct {
 	*fakeRunner
-	before            []byte
-	after             []byte
-	currentIsAfter    bool
-	replaceAfterFirst bool
-	inspectCalls      int
+	before         []byte
+	after          []byte
+	currentIsAfter bool
+	inspectCalls   int
 }
 
 func newReuseTransitionRunner(before, after []byte, eng engine) *reuseTransitionRunner {
@@ -203,9 +203,6 @@ func (r *reuseTransitionRunner) Run(ctx context.Context, args ...string) ([]byte
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, args)
 	r.inspectCalls++
-	if r.replaceAfterFirst && r.inspectCalls > 2 {
-		r.currentIsAfter = true
-	}
 	if r.currentIsAfter {
 		return r.after, nil, nil
 	}
@@ -218,6 +215,34 @@ func (r *reuseTransitionRunner) replace() {
 	r.currentIsAfter = true
 }
 
+// triggerReplaceRunner replaces the inspected container when command runs.
+// pull matches both the Docker pull command and Apple's image pull form.
+type triggerReplaceRunner struct {
+	*reuseTransitionRunner
+	command string
+	delay   time.Duration
+}
+
+func (r *triggerReplaceRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	if triggerMatchesReuseCommand(args, r.command) {
+		if r.delay > 0 {
+			time.Sleep(r.delay)
+		}
+		r.replace()
+	}
+	return r.reuseTransitionRunner.Run(ctx, args...)
+}
+
+func triggerMatchesReuseCommand(args []string, command string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if command == "pull" {
+		return args[0] == "pull" || (args[0] == "image" && len(args) > 1 && args[1] == "pull")
+	}
+	return args[0] == command
+}
+
 type replaceDuringWaitStrategy struct {
 	replace func()
 	called  bool
@@ -227,6 +252,69 @@ func (s *replaceDuringWaitStrategy) WaitUntilReady(_ context.Context, _ wait.Tar
 	s.called = true
 	s.replace()
 	return nil
+}
+
+// stateThenReplaceWaitStrategy records a fresh lifecycle observation, replaces
+// the container, then lets that observation age past the dynamic TTL.
+type stateThenReplaceWaitStrategy struct {
+	replace func()
+	delay   time.Duration
+	called  bool
+}
+
+func (s *stateThenReplaceWaitStrategy) WaitUntilReady(ctx context.Context, target wait.Target) error {
+	stateTarget, ok := target.(wait.StateTarget)
+	if !ok {
+		return fmt.Errorf("wait target does not report state")
+	}
+	if _, err := stateTarget.State(ctx); err != nil {
+		return err
+	}
+	s.called = true
+	s.replace()
+	time.Sleep(s.delay)
+	return nil
+}
+
+func TestReusePostWaitSnapshotExpiryRechecksContainer(t *testing.T) {
+	oldTTL := dynamicInspectTTL
+	dynamicInspectTTL = 5 * time.Millisecond
+	t.Cleanup(func() { dynamicInspectTTL = oldTTL })
+	t.Setenv("DOCKER_HOST", "")
+	for _, backend := range reuseBackendFixtures() {
+		t.Run(backend.name, func(t *testing.T) {
+			before := backend.runningSpec()
+			after := before
+			if backend.eng.name() == "docker" {
+				after.uid = strings.Repeat("b", 64)
+			} else {
+				after.creation = "bbbbbbbbbbbbbbbb"
+			}
+			runner := newReuseTransitionRunner(backend.inspect(before), backend.inspect(after), backend.eng)
+			strategy := &stateThenReplaceWaitStrategy{
+				replace: runner.replace,
+				delay:   25 * time.Millisecond,
+			}
+
+			ctr, err := Run(context.Background(), "redis:7-alpine",
+				WithName("shared"), WithReuse(),
+				withRunner(runner), withEngine(backend.eng),
+				WithWaitStrategy(strategy),
+			)
+			if err == nil || ctr != nil {
+				t.Fatalf("Run = (%v, %v), want nil handle and replacement error", ctr, err)
+			}
+			if !errors.Is(err, ErrGenerationReplaced) {
+				t.Fatalf("error = %v, want ErrGenerationReplaced", err)
+			}
+			if !strategy.called {
+				t.Fatal("wait strategy did not record the lifecycle observation")
+			}
+			if runner.inspectCalls < 3 {
+				t.Fatalf("inspect calls = %d, want initial, wait, and post-expiry verification", runner.inspectCalls)
+			}
+		})
+	}
 }
 
 func TestReuseRejectsReplacementDuringWait(t *testing.T) {
@@ -275,8 +363,50 @@ func TestReuseVerifiesGenerationWithoutWait(t *testing.T) {
 			} else {
 				after.creation = "bbbbbbbbbbbbbbbb"
 			}
-			runner := newReuseTransitionRunner(backend.inspect(before), backend.inspect(after), backend.eng)
-			runner.replaceAfterFirst = true
+			runner := &triggerReplaceRunner{
+				reuseTransitionRunner: newReuseTransitionRunner(backend.inspect(before), backend.inspect(after), backend.eng),
+				command:               "cp",
+			}
+
+			ctr, err := Run(context.Background(), "redis:7-alpine",
+				WithName("shared"), WithReuse(),
+				WithFiles(File{Content: []byte("payload"), ContainerPath: "/payload.txt"}),
+				withRunner(runner), withEngine(backend.eng),
+			)
+			if err == nil || ctr != nil {
+				t.Fatalf("Run = (%v, %v), want nil handle and replacement error", ctr, err)
+			}
+			if !errors.Is(err, ErrGenerationReplaced) {
+				t.Fatalf("error = %v, want ErrGenerationReplaced", err)
+			}
+			if runner.inspectCalls < 2 {
+				t.Fatalf("inspect calls = %d, want initial and post-copy verification", runner.inspectCalls)
+			}
+		})
+	}
+}
+
+func TestReuseSlowPullRechecksContainer(t *testing.T) {
+	oldTTL := dynamicInspectTTL
+	dynamicInspectTTL = 5 * time.Millisecond
+	t.Cleanup(func() { dynamicInspectTTL = oldTTL })
+	t.Setenv("DOCKER_HOST", "")
+	for _, backend := range reuseBackendFixtures() {
+		t.Run(backend.name, func(t *testing.T) {
+			before := backend.runningSpec()
+			after := before
+			if backend.eng.name() == "docker" {
+				after.uid = strings.Repeat("b", 64)
+			} else {
+				after.creation = "bbbbbbbbbbbbbbbb"
+			}
+			transition := newReuseTransitionRunner(backend.inspect(before), backend.inspect(after), backend.eng)
+			transition.imagePresent = false
+			runner := &triggerReplaceRunner{
+				reuseTransitionRunner: transition,
+				command:               "pull",
+				delay:                 25 * time.Millisecond,
+			}
 
 			ctr, err := Run(context.Background(), "redis:7-alpine",
 				WithName("shared"), WithReuse(),
@@ -289,7 +419,86 @@ func TestReuseVerifiesGenerationWithoutWait(t *testing.T) {
 				t.Fatalf("error = %v, want ErrGenerationReplaced", err)
 			}
 			if runner.inspectCalls < 2 {
-				t.Fatalf("inspect calls = %d, want at least initial and final inspect", runner.inspectCalls)
+				t.Fatalf("inspect calls = %d, want initial and post-pull verification", runner.inspectCalls)
+			}
+		})
+	}
+}
+
+type reuseCreateFilesCopyRunner struct {
+	*reuseCreateRunner
+	afterCopy bool
+}
+
+func (r *reuseCreateFilesCopyRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	if len(args) == 0 {
+		return r.reuseCreateRunner.Run(ctx, args...)
+	}
+	if args[0] == "cp" {
+		r.mu.Lock()
+		r.afterCopy = true
+		r.mu.Unlock()
+	}
+	if args[0] == "inspect" && r.created.Load() {
+		r.mu.Lock()
+		afterCopy := r.afterCopy
+		name := args[len(args)-1]
+		creation := r.creations[name]
+		if afterCopy {
+			r.calls = append(r.calls, args)
+		}
+		r.mu.Unlock()
+		if afterCopy {
+			if creation == "" {
+				creation = "0123456789abcdef"
+			}
+			return []byte(reuseInspectJSONForCreation(name, "stopped", "redis:7-alpine", creation)), nil, nil
+		}
+	}
+	return r.reuseCreateRunner.Run(ctx, args...)
+}
+
+func TestReuseCreateRechecksContainerAfterFilesCopy(t *testing.T) {
+	runner := &reuseCreateFilesCopyRunner{reuseCreateRunner: newReuseCreateRunner()}
+	ctr, err := Run(context.Background(), "redis:7-alpine",
+		WithName("myctr"), WithReuse(),
+		WithFiles(File{Content: []byte("payload"), ContainerPath: "/payload.txt"}),
+		withRunner(runner), withEngine(appleEngine{}),
+	)
+	if err == nil || ctr != nil {
+		t.Fatalf("Run = (%v, %v), want nil handle and state verification error", ctr, err)
+	}
+	if !strings.Contains(err.Error(), "state changed to stopped") {
+		t.Fatalf("error = %v, want stopped-state verification failure", err)
+	}
+}
+
+func TestReuseEnsuredObservationRejectsDifferentGeneration(t *testing.T) {
+	for _, backend := range reuseBackendFixtures() {
+		t.Run(backend.name, func(t *testing.T) {
+			spec := backend.runningSpec()
+			base := &Container{
+				id:       "shared",
+				eng:      backend.eng,
+				creation: spec.creation,
+			}
+			if backend.uid != "" {
+				base.sync = &lockPack{uid: spec.uid}
+			}
+			other := spec
+			other.creation = "bbbbbbbbbbbbbbbb"
+			if backend.uid != "" {
+				other.uid = strings.Repeat("b", 64)
+			}
+			data := backend.inspect(other)
+			info, err := backend.eng.parseInspect(data, "shared")
+			if err != nil {
+				t.Fatalf("parseInspect: %v", err)
+			}
+			cfg := &config{name: "shared", eng: backend.eng}
+			got, err := reuseInfoForCallerFrom(context.Background(), cfg, base, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine", info)
+			if !errors.Is(err, ErrGenerationReplaced) {
+				t.Fatalf("reuseInfoForCallerFrom = (%+v, %v), want ErrGenerationReplaced", got, err)
 			}
 		})
 	}

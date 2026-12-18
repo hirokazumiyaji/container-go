@@ -34,6 +34,9 @@ const (
 	testNativeReaperRankDir          = "CONTAINERGO_TEST_NATIVE_REAPER_RANK_DIR"
 	testNativeReaperRankSleepMS      = "CONTAINERGO_TEST_NATIVE_REAPER_RANK_SLEEP_MS"
 	testNativeReaperBusyDir          = "CONTAINERGO_TEST_NATIVE_REAPER_BUSY_DIR"
+	testNativeReaperActiveEndpoints  = "CONTAINERGO_TEST_NATIVE_REAPER_ACTIVE_ENDPOINTS"
+	testNativeReaperBusyTargets      = "CONTAINERGO_TEST_NATIVE_REAPER_BUSY_TARGETS"
+	testNativeReaperBusyFails        = "CONTAINERGO_TEST_NATIVE_REAPER_BUSY_FAILS"
 
 	testNativeReaperParentCommand = "containergo-test-native-reaper-parent"
 	testNativeReaperParentID      = "CONTAINERGO_TEST_NATIVE_REAPER_PARENT_ID"
@@ -48,7 +51,7 @@ func init() {
 		return
 	}
 	switch os.Args[1] {
-	case "inspect", "rm", "delete":
+	case "inspect", "rm", "delete", "network":
 	default:
 		return
 	}
@@ -78,7 +81,8 @@ func runTestNativeReaperParent() int {
 func runTestNativeReaperBackend() int {
 	args := os.Args[1:]
 	logPath := os.Getenv(testNativeReaperLog)
-	if args[0] == "inspect" {
+	inspect := args[0] == "inspect" || (args[0] == "network" && len(args) > 1 && args[1] == "inspect")
+	if inspect {
 		if logPath != "" {
 			_ = appendTestLine(logPath+".inspect", strings.Join(args[1:], " "))
 		}
@@ -92,6 +96,36 @@ func runTestNativeReaperBackend() int {
 		sleepTestMS(os.Getenv(testNativeReaperInspectSleepMS))
 		fmt.Print(os.Getenv(testNativeReaperInspectJSON))
 		return 0
+	}
+	if args[0] == "network" && len(args) > 1 && args[1] == "rm" {
+		if busy := os.Getenv(testNativeReaperBusyTargets); busy != "" {
+			target := args[len(args)-1]
+			for _, item := range strings.Split(busy, ",") {
+				if strings.TrimSpace(item) != target {
+					continue
+				}
+				fails, _ := strconv.Atoi(os.Getenv(testNativeReaperBusyFails))
+				attemptsPath := logPath + ".attempts." + target
+				if logPath != "" {
+					_ = appendTestLine(attemptsPath, target)
+				}
+				data, _ := os.ReadFile(attemptsPath)
+				if strings.Count(string(data), "\n") <= fails {
+					fmt.Fprintln(os.Stderr, "Error response from daemon: error while removing network: network testnet id "+target+" has active endpoints")
+					return 1
+				}
+			}
+		}
+		if count, _ := strconv.Atoi(os.Getenv(testNativeReaperActiveEndpoints)); count > 0 {
+			if logPath != "" {
+				_ = appendTestLine(logPath+".attempts", args[len(args)-1])
+			}
+			data, _ := os.ReadFile(logPath + ".attempts")
+			if attempts := strings.Count(string(data), "\n"); attempts <= count {
+				fmt.Fprintln(os.Stderr, "Error response from daemon: error while removing network: network testnet id "+args[len(args)-1]+" has active endpoints")
+				return 1
+			}
+		}
 	}
 	if pidPath := os.Getenv(testNativeReaperDeletePIDFile); pidPath != "" {
 		_ = os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)

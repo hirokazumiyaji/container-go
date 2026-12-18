@@ -36,6 +36,11 @@ func redactedPublicError(err error, target any, r *cli.Redactor) bool {
 		if errors.As(err, &value) {
 			return value.asRedacted(target, r)
 		}
+	case **NetworkCleanupError:
+		var value *NetworkCleanupError
+		if errors.As(err, &value) {
+			return value.asRedacted(target, r)
+		}
 	}
 	return false
 }

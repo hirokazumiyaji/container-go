@@ -37,6 +37,7 @@ context)
 pull|ps)
  printf 'operation=%s\n' "${DOCKER_CONTEXT-unset}" >> "$TARGET_ENV_LOG"
  ;;
+network) ;;
 *) exit 1 ;;
 esac
 `

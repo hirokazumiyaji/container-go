@@ -351,8 +351,15 @@ func (c *Client) Pull(ctx context.Context, image string, opts ...PullOption) err
 }
 
 // Prune removes stopped and created containers managed by this library on
-// this Client's target. PruneOption values such as WithPruneTimeout and
-// WithPruneOlderThan apply to this prune.
+// this Client's target. On Docker it also removes managed user-defined
+// networks with no attached endpoints or remaining container references,
+// preserving recently created networks. PruneOption values such as
+// WithPruneTimeout, WithPruneOlderThan, WithPruneLabel, and WithPruneDryRun
+// apply to containers and, where applicable, to the network sweep. The
+// returned slice contains the container and network IDs removed, or the IDs a
+// dry run would remove. A per-network inspect, reference, or remove failure
+// skips only that network and its error is returned joined with the removed
+// IDs while remaining candidates are still checked.
 func (c *Client) Prune(ctx context.Context, opts ...PruneOption) ([]string, error) {
 	cfg, err := c.parsePrune("Client.Prune", opts)
 	if err != nil {

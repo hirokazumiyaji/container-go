@@ -177,6 +177,7 @@ func Run(ctx context.Context, image string, opts ...Option) (*Container, error)
 - `WithUser(u string)` / `WithWorkDir(dir string)`：実行ユーザーと作業ディレクトリを指定する。
 - `WithNetwork(name string)`：既存の名前付きネットワークへ接続する。省略時は Docker が daemon の既定 network（Linux では `bridge`、native Windows では `nat`）を使う。
 - `WithNetworkAliases(aliases ...string)`：Docker の `--network-alias` として network-scoped DNS alias を追加する。明示的な user-defined `WithNetwork` が必要で、default bridge（`bridge`/`nat`）、`host`、`none` は `*ConfigError`、Apple は `ErrUnsupportedCapability` で拒否する。alias は DNS label として検証し、reuse の互換性比較にも含める。
+- `Client.NewNetwork(ctx, name, opts...)` / `Network.Remove(ctx)`：Docker 専用の user-defined network 作成・削除。network には library の managed・session・creation label と `WithNetworkLabels` の値が付く。`Network` は `Name`、`ID`、`Labels`、`Remove` を公開し、削除は Docker の immutable network ID を対象にする。既に存在しない network の削除は冪等に成功し、endpoint が接続中なら `ErrNetworkInUse` を返す。作成失敗後の cleanup 失敗は `*NetworkCleanupError`（`ErrCleanupFailed` に一致）で返す。名前は共有 network grammar を使い組み込み名を拒否する。Apple Container は CLI 呼び出し前に `ErrUnsupportedCapability` を返す。Prune と reaper の統合はクリーンアップ節を参照。
 - `WithPlatform(p string)`：`linux/amd64` のようなイメージプラットフォームを指定する（Apple Container では Rosetta を含む）。
 
 
@@ -482,7 +483,8 @@ pool の並列度は `CONTAINERGO_REAPER_BUDGET_SECONDS`（既定 120）と
 または remote Docker daemon 上でローカル環境より長く残るコンテナには
 動作できません。対応策は `TestMain` の前後で `Prune(ctx)` を呼ぶことです。
 `Prune` は session に関係なく停止済みと created の managed コンテナを削除し、
-running は残します。`WithPruneOlderThan(d)` は backend が報告する作成時刻が
+running は残します。Docker では後述の通り managed network も削除します。
+`WithPruneOlderThan(d)` は backend が報告する作成時刻が
 now-d より前の candidate だけに絞り、作成時刻が不明な candidate も残します。
 これにより共有 daemon や remote daemon で他の job が最近停止したコンテナを
 保護できます。`WithPruneLabel(key, value)` は exact-or-presence の label filter を
@@ -501,6 +503,23 @@ entry として登録する。名前で address する entry（Apple は常に�
 Docker ID entry は name lookup なしで ID により削除される。backend が解析可能な
 ID を返さない場合は、name と generation の経路が削除対象として残る。
 
+`Client.NewNetwork` が作成する Docker network は、コンテナの `rm` ではなく
+`network rm` を実行する別の reaper 登録を使う。作成前に network 名と creation
+generation を pre-register し、成功後はその記録を immutable network ID に置き換える。
+generation entry は `network inspect` で creation label を検証し、inspect が
+返した immutable ID で削除する。`Network.Remove` と成功した `Prune` の sweep は
+name/generation と ID の記録を unregister する。network 作成失敗時は名前を
+inspect し、その呼び出しの managed と creation label が一致する network だけを
+削除する。cleanup の失敗は `*NetworkCleanupError`（`ErrCleanupFailed` に一致）
+として元の error に連結される。コンテナと network の reaper は EOF で同時に
+起動する別々の子プロセスなので、network の子プロセスは Docker が active
+endpoints を返す間、コンテナの子プロセスが削除を終えるか reap 予算が尽きるまで
+`network rm` を再試行する。再試行は worker slot をすべて解放した後の後続パスで
+指数的なバックオフを伴って行い、network の重複 entry は immutable network ID で
+重複排除するため、使用中の network が無関係な entry を枯渇させない。
+Apple Container は managed network を作らないため network の reaper entry を
+持たない。
+
 現在の reaper は inspect output をメモリ上で解析し、raw JSON を disk へ
 書きません。旧バージョンは namespace のない `mktemp` file を使っていたため、
 inspect 中に reaper が kill されると環境 data を含む file が残る可能性が
@@ -517,18 +536,37 @@ grep したり、シンボリックリンクを追跡したり、broad recursive
 - `com.github.hirokazumiyaji.container-go.session`：プロセスごとのランダム ID
 - 作成世代ラベルと、Reuse 時の再利用グループラベル
 
+managed な Docker network は同じ managed・session・creation label を持つ
+（reuse label はない）。custom label は `WithNetworkLabels` で渡す。
+
 Apple CLI にはラベルフィルタがないため、孤児の掃除は `container ls -a --format json` をクライアント側で絞り込んで行う。`Prune(ctx)` は現在の backend の managed filter が選ぶコンテナを削除する。Apple は stopped と created 状態を選ぶ。Docker は exited、dead、created 状態を選ぶ。running 状態は選ばない。Apple では、各 candidate は削除前に安定した名前単位 lock の下で再 inspect され、世代、session、管理対象ラベル、および stopped または created 状態が再確認される。
+
+Docker では、コンテナの削除後に managed network を list し、fresh な inspect で
+managed と creation label を検証し、endpoint が接続しておらず残っているどの
+コンテナからも参照されていない network（endpoint がまだ接続されていない
+created コンテナを含む。`ps --all --filter network=<name>` で確認）を対象にする。
+同じ prune pass で
+削除対象に選ばれたコンテナはこの参照確認では無視するため、dry-run は実際の
+prune と同じ network 候補を返す。
+作成から既定の最小 prune 経過時間（10 分）未満の network は、作成直後から最初の
+コンテナ接続までの間を保護するため残す。そのうえで残りを immutable ID で削除する。
+network の sweep は `WithPruneOlderThan`、
+`WithPruneLabel`、`WithPruneDryRun` に従い、削除した network ID をコンテナ ID と
+合わせて返す。per-network の inspect・コンテナ参照クエリ・削除が失敗した場合は
+その network だけを残し、残りの候補を確認し続け、全体の prune context が終了した
+ときだけ止まる。error は収集して削除済み ID と連結して返す。
 
 package レベルの `Prune` は backend 中立の `PruneOption` だけを受け付け、Docker target の option を持たない。特定の Docker daemon や context を対象にする場合は、`WithClientDockerHost` または `WithClientDockerContext` で `Client` を作り、`Client.Prune` を使う。`Pull` は pull 固有の target option (`WithPullDockerHost`、`WithPullDockerContext`) を維持するが、`Client.Pull` は Client が target を固定するためこれらの上書きを拒否する。
 
 `CONTAINERGO_KEEP=1` はプロセス全体の診断用フラグである。`Cleanup` と
 `TerminateContainer` による自動削除、リーパー登録を省略し、作成失敗、
 `WithFiles` コピー失敗、wait strategy 失敗時の自動 rollback を抑制して、
-調査のためにコンテナを残す。明示的な `Container.Terminate` は抑制
-されず、`Prune` や `PruneReuseGroup` は引き続きコンテナを削除できる。
-`WithReuse` の置換ルールも変わらないため、条件に一致した stopped または
-stale created な reuse container は削除・再作成される。この変数を
-グローバルな削除ロックとして扱わない。
+調査のためにコンテナを残す。明示的な `Container.Terminate` と
+`Network.Remove` は抑制されず、`Prune` や `PruneReuseGroup` は引き続き
+コンテナと managed network を削除できる。`WithReuse` の置換ルールも
+変わらないため、条件に一致した stopped または stale created な reuse
+container は削除・再作成される。この変数をグローバルな削除ロックと
+して扱わない。
 
 匿名ボリュームは `--rm` でも残るので、ライブラリは匿名ボリュームを作らない。ボリュームを使う場合は名前付きで、そのライフサイクルは呼び出し元に委ねる。bind source は host OS の path 構文を使うため、ローカル Docker daemon では Windows の host path も受け付ける。remote Docker daemon への bind mount は、daemon が source path を自分の host で解決するため `ErrUnsupportedCapability` で拒否する。
 
@@ -726,6 +764,8 @@ container-go/
 ├── options_resources.go // CPU・memory・特権・init・DNS・signal・capability・ulimit・user・working directory
 ├── options_network.go   // port・network・alias・hostname・extra host
 ├── options_mounts.go    // bind・volume・tmpfs mount
+├── network.go         // Network handle、Client.NewNetwork、Network.Remove、network reaper 登録
+├── network_prune.go   // Prune が実行する managed network sweep
 ├── wait_adapter.go   // Container から wait.Target への適合
 ├── pull.go           // pull policy とプロセス内 pull 集約
 ├── reuse.go          // ensure/attach フローと reuse のエラー値
@@ -751,6 +791,7 @@ container-go/
 ├── engine_capabilities.go // バックエンド capability と target-scope の共有ヘルパ
 ├── engine_apple.go   // Apple Container の engine 型・config 検証・platform ヘルパ
 ├── engine_docker.go  // Docker の engine 型・config 検証・default host・network ヘルパ
+├── engine_docker_network.go // Docker の network argv・inspect パース・absent/in-use 判定
 ├── engine_*_args.go     // backend の argv ビルダー
 ├── engine_*_parse.go    // inspect・image・list・reuse group の JSON パース
 ├── engine_*_errors.go   // backend の stderr 分類
@@ -862,7 +903,7 @@ self-exec できない build (`c-shared`、`c-archive`、setuid/setgid、build i
 ## スコープ外
 
 - `container build` / `docker build` による Dockerfile ビルド。
-- ネットワークの作成と管理。`WithNetwork` は既存の名前付きネットワークへ接続できるが、ライブラリはネットワークを作らない。
+- Apple Container でのネットワーク作成と管理。Docker では `Client.NewNetwork` と `Network.Remove` で user-defined network を作成・削除できる。Apple backend は CLI 呼び出し前に `ErrUnsupportedCapability` を返し、`WithNetwork` はどちらの backend でも既存の名前付きネットワークへ接続できる。
 - ボリュームの作成とライフサイクル管理。`WithMounts` は bind、名前付きボリューム、tmpfs を使えるが、ライフサイクルは呼び出し元が管理する。remote Docker daemon への bind mount は `ErrUnsupportedCapability` で拒否し、ローカル Docker daemon では Windows の host path も受け付ける。
 - testcontainers のモジュール群（postgres など）に相当する高水準パッケージ（コア安定後に検討）。
 - Docker Engine API の直接クライアント。現在の transport は CLI ラッパーであり、直接クライアントは隠れた fallback ではなく将来的な決定事項である。

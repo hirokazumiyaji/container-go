@@ -6,9 +6,10 @@ import (
 	"github.com/hirokazumiyaji/container-go/internal/cli"
 )
 
-// ErrCleanupFailed identifies a *CleanupError: the container left behind by a
-// failed operation could not be removed. Callers can use errors.Is on a
-// returned error to detect the whole class without knowing the container.
+// ErrCleanupFailed identifies a *CleanupError or *NetworkCleanupError: the
+// container or network left behind by a failed operation could not be
+// removed. Callers can use errors.Is on a returned error to detect the whole
+// class without knowing the object.
 var ErrCleanupFailed = errors.New("container cleanup failed")
 
 // CleanupError reports that an operation failed and the container it created
@@ -60,6 +61,53 @@ func (e *CleanupError) asRedacted(target any, r *cli.Redactor) bool {
 		r = cli.NewRedactor()
 	}
 	*ptr = &CleanupError{Container: r.Text(e.Container), Err: cli.WithRedactor(e.Err, r)}
+	return true
+}
+
+// NetworkCleanupError reports that a network created or attempted by
+// Client.NewNetwork could not be cleaned up after a failure and may remain on
+// the backend. It classifies as ErrCleanupFailed while preserving the network
+// name and cleanup cause through errors.As/errors.Is.
+type NetworkCleanupError struct {
+	// Network is the logical network name that was left behind.
+	Network string
+	// Err is the cleanup failure that left it behind.
+	Err error
+}
+
+func (e *NetworkCleanupError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	message := "network " + e.Network + " left behind"
+	if e.Err != nil {
+		message += ": " + e.Err.Error()
+	}
+	return message
+}
+
+// Is classifies every NetworkCleanupError as ErrCleanupFailed so callers can
+// handle container and network cleanup failures uniformly.
+func (e *NetworkCleanupError) Is(target error) bool {
+	return e != nil && target == ErrCleanupFailed
+}
+
+func (e *NetworkCleanupError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+func (e *NetworkCleanupError) asRedacted(target any, r *cli.Redactor) bool {
+	ptr, ok := target.(**NetworkCleanupError)
+	if !ok || e == nil {
+		return false
+	}
+	if r == nil {
+		r = cli.NewRedactor()
+	}
+	*ptr = &NetworkCleanupError{Network: r.Text(e.Network), Err: cli.WithRedactor(e.Err, r)}
 	return true
 }
 

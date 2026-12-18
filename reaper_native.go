@@ -2,6 +2,7 @@ package container
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +36,8 @@ const (
 	nativeReaperInspectTimeout   = 10 * time.Second
 	nativeReaperLockTimeout      = 30 * time.Second
 	nativeReaperPendingRetryWait = time.Second
+	nativeReaperNetworkRetryWait = 100 * time.Millisecond
+	nativeReaperNetworkMaxWait   = 2 * time.Second
 	// WaitDelay keeps a killed backend command from stalling Wait when a
 	// descendant inherited its output descriptors.
 	nativeReaperWaitDelay = time.Second
@@ -159,7 +163,7 @@ type nativeReaper struct {
 // EOF, and reports progress to report. Its return value is a process exit
 // status: the reaper is best effort, so a reap failure is never one.
 func runNativeReaper(cfg nativeReaperConfig, stdin io.Reader, report io.Writer) int {
-	if cfg.binary == "" || (cfg.subcommand != "delete" && cfg.subcommand != "rm") {
+	if cfg.binary == "" || (cfg.subcommand != "delete" && cfg.subcommand != "rm" && cfg.subcommand != dockerNetworkReaperSubcommand) {
 		_, _ = fmt.Fprintln(report, "container-go: native reaper: invalid configuration")
 		return 2
 	}
@@ -226,16 +230,47 @@ func (n *nativeReaper) reap(entries []nativeReaperEntry) {
 	budgetCtx, cancel := context.WithTimeout(context.Background(), n.budget)
 	defer cancel()
 	sem := make(chan struct{}, n.parallel)
+	retries, remaining := n.runReaperPass(budgetCtx, entries, sem)
+	if remaining > 0 {
+		n.diagnostic("container-go: reaper budget expired with %d entries remaining", remaining)
+	}
+	wait := nativeReaperNetworkRetryWait
+	for len(retries) > 0 && budgetCtx.Err() == nil {
+		// Release every worker slot between network delete attempts so an
+		// in-use network cannot starve unrelated entries, and back off so a
+		// long container teardown does not flood the backend with retries.
+		if sleepWithContext(budgetCtx, wait) != nil {
+			break
+		}
+		retries, remaining = n.runReaperPass(budgetCtx, retries, sem)
+		if remaining > 0 {
+			n.diagnostic("container-go: reaper budget expired with %d entries remaining", remaining)
+			break
+		}
+		if wait < nativeReaperNetworkMaxWait {
+			wait *= 2
+			if wait > nativeReaperNetworkMaxWait {
+				wait = nativeReaperNetworkMaxWait
+			}
+		}
+	}
+}
+
+// runReaperPass processes one pass of entries through the bounded worker
+// pool. Network deletes that fail because endpoints are still attached are
+// returned as deduplicated immutable-ID retry entries for a later pass.
+func (n *nativeReaper) runReaperPass(ctx context.Context, entries []nativeReaperEntry, sem chan struct{}) (retries []nativeReaperEntry, remaining int) {
 	var wg sync.WaitGroup
-	remaining := 0
+	var mu sync.Mutex
+	seen := make(map[string]struct{})
 	for i, entry := range entries {
-		if budgetCtx.Err() != nil {
+		if ctx.Err() != nil {
 			remaining = len(entries) - i
 			break
 		}
 		select {
 		case sem <- struct{}{}:
-		case <-budgetCtx.Done():
+		case <-ctx.Done():
 			remaining = len(entries) - i
 		}
 		if remaining > 0 {
@@ -243,7 +278,7 @@ func (n *nativeReaper) reap(entries []nativeReaperEntry) {
 		}
 		// A worker may have finished while this start waited for a slot, so
 		// recheck the budget before spawning.
-		if budgetCtx.Err() != nil {
+		if ctx.Err() != nil {
 			<-sem
 			remaining = len(entries) - i
 			break
@@ -252,20 +287,28 @@ func (n *nativeReaper) reap(entries []nativeReaperEntry) {
 		go func(entry nativeReaperEntry) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			n.processEntry(budgetCtx, entry)
+			retryEntry, retry := n.processEntry(ctx, entry)
+			if !retry {
+				return
+			}
+			mu.Lock()
+			if _, ok := seen[retryEntry.id]; !ok {
+				seen[retryEntry.id] = struct{}{}
+				retries = append(retries, retryEntry)
+			}
+			mu.Unlock()
 		}(entry)
 	}
-	if remaining > 0 {
-		n.diagnostic("container-go: reaper budget expired with %d entries remaining", remaining)
-	}
 	wg.Wait()
+	sort.Slice(retries, func(i, j int) bool { return retries[i].id < retries[j].id })
+	return retries, remaining
 }
 
 // processEntry applies the delete gate: the entry must be a validated name or
 // immutable ID, an entry with a name lock path must hold that shared lock, and
 // a generation entry must observe its exact creation generation before
 // anything is deleted.
-func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry) {
+func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry) (retryEntry nativeReaperEntry, retry bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -282,13 +325,15 @@ func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry
 		return
 	}
 	immutable := domain.IsImmutableContainerID(entry.id)
+	dockerObject := n.subcommand == "rm" || n.subcommand == dockerNetworkReaperSubcommand
 	if entry.lockPath == "" {
 		// A Docker delete is bound to the immutable ID the inspect gate
 		// returned, so an unlocked Docker name is as safe as the ID it is
-		// rechecked into; an immutable Docker ID is self-guarding. Apple
-		// deletes by name and therefore always needs its shared lock, and
-		// a Docker entry without a creation cannot be checked at all.
-		if n.subcommand != "rm" || (entry.creation == "" && !immutable) {
+		// rechecked into; an immutable Docker network or container ID is
+		// self-guarding. Apple deletes by name and therefore always needs
+		// its shared lock, and a Docker entry without a creation cannot be
+		// checked at all.
+		if !dockerObject || (entry.creation == "" && !immutable) {
 			return
 		}
 	}
@@ -298,10 +343,15 @@ func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry
 			return
 		}
 		defer release()
+		if n.subcommand == dockerNetworkReaperSubcommand && !immutable {
+			return
+		}
 		if n.subcommand == "rm" && !immutable {
 			return
 		}
-		n.delete(ctx, entry.id)
+		if n.delete(ctx, entry.id) {
+			return nativeReaperEntry{id: entry.id}, true
+		}
 		return
 	}
 	target, release, ok := n.inspectTarget(ctx, entry)
@@ -309,7 +359,10 @@ func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry
 		return
 	}
 	defer release()
-	n.delete(ctx, target)
+	if n.delete(ctx, target) {
+		return nativeReaperEntry{id: target}, true
+	}
+	return
 }
 
 // acquireEntryLock takes the entry's shared name lock when it has one. A
@@ -356,7 +409,7 @@ func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntr
 			uid, creation = parseNativeReaperInspect(out, n.subcommand, n.key)
 		}
 		if ok && creation == entry.creation {
-			if n.subcommand == "rm" {
+			if n.subcommand == "rm" || n.subcommand == dockerNetworkReaperSubcommand {
 				if !domain.IsImmutableContainerID(uid) {
 					release()
 					return "", nil, false
@@ -391,7 +444,11 @@ func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntr
 func (n *nativeReaper) inspect(ctx context.Context, id string) ([]byte, bool) {
 	ctx, cancel := context.WithTimeout(ctx, nativeReaperInspectTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, n.binary, "inspect", id)
+	args := []string{"inspect", id}
+	if n.subcommand == dockerNetworkReaperSubcommand {
+		args = []string{"network", "inspect", id}
+	}
+	cmd := exec.CommandContext(ctx, n.binary, args...)
 	cmd.Env = nativeReaperBackendEnv()
 	cmd.WaitDelay = nativeReaperWaitDelay
 	out := newBoundedBuffer(nativeReaperMaxInspectBytes)
@@ -403,7 +460,10 @@ func (n *nativeReaper) inspect(ctx context.Context, id string) ([]byte, bool) {
 	return data, true
 }
 
-func (n *nativeReaper) delete(ctx context.Context, target string) {
+func (n *nativeReaper) delete(ctx context.Context, target string) bool {
+	if n.subcommand == dockerNetworkReaperSubcommand {
+		return n.deleteNetworkOnce(ctx, target)
+	}
 	ctx, cancel := context.WithTimeout(ctx, n.timeout)
 	defer cancel()
 	args := make([]string, 0, 2+len(n.deleteFlags)+1)
@@ -414,6 +474,30 @@ func (n *nativeReaper) delete(ctx context.Context, target string) {
 	cmd.Env = nativeReaperBackendEnv()
 	cmd.WaitDelay = nativeReaperWaitDelay
 	_ = cmd.Run()
+	return false
+}
+
+// deleteNetworkOnce attempts one network removal. It returns true only when
+// Docker refuses because endpoints are still attached; the caller retries
+// that immutable ID on a later pass after its worker slot has been released.
+func (n *nativeReaper) deleteNetworkOnce(ctx context.Context, target string) bool {
+	attemptCtx, cancel := context.WithTimeout(ctx, n.timeout)
+	defer cancel()
+	cmd := exec.CommandContext(attemptCtx, n.binary, "network", "rm", target)
+	cmd.Env = nativeReaperBackendEnv()
+	cmd.WaitDelay = nativeReaperWaitDelay
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	err := cmd.Run()
+	if err == nil || ctx.Err() != nil || attemptCtx.Err() != nil {
+		return false
+	}
+	lower := strings.ToLower(output.String())
+	if strings.Contains(lower, "no such network") || strings.Contains(lower, "not found") {
+		return false
+	}
+	return strings.Contains(lower, "has active endpoints")
 }
 
 // nativeReaperBackendEnv removes the self-execution marker before a backend
@@ -453,8 +537,27 @@ func parseNativeReaperInspect(data []byte, subcommand, key string) (uid, creatio
 			uid = ""
 		}
 		return uid, containers[0].Config.Labels[key]
+	case dockerNetworkReaperSubcommand:
+		networks, err := strictjson.Array[reaperDockerNetworkInspect](data, nil)
+		if err != nil || len(networks) == 0 {
+			return "", ""
+		}
+		uid = networks[0].ID
+		if !domain.IsImmutableContainerID(uid) {
+			uid = ""
+		}
+		return uid, networks[0].Labels[key]
 	}
 	return "", ""
+}
+
+// reaperDockerNetworkInspect is the subset of Docker network inspect the
+// reaper needs to verify a generation and bind deletion to the immutable
+// network ID. Top-level fields only, so a nested Id cannot be mistaken for
+// the object identity.
+type reaperDockerNetworkInspect struct {
+	ID     string            `json:"Id"`
+	Labels map[string]string `json:"Labels"`
 }
 
 type nativeReaperKey struct {

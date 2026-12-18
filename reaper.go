@@ -157,7 +157,7 @@ func (r *reaper) prepareEntry(entry reaperEntry) (reaperEntry, error) {
 	}
 	// A full Docker ID is already immutable; a supplied generation is
 	// redundant and must not turn the entry into a name lookup.
-	if r.subcommand == "rm" && domain.IsImmutableContainerID(entry.id) {
+	if (r.subcommand == "rm" || r.subcommand == dockerNetworkReaperSubcommand) && domain.IsImmutableContainerID(entry.id) {
 		entry.creation = ""
 		entry.pending = false
 	}
@@ -241,7 +241,7 @@ func (r *reaper) validateEntry(entry reaperEntry) error {
 	if err := validateReaperEntry(entry); err != nil {
 		return err
 	}
-	if r.subcommand != "delete" && r.subcommand != "rm" {
+	if r.subcommand != "delete" && r.subcommand != "rm" && r.subcommand != dockerNetworkReaperSubcommand {
 		return fmt.Errorf("reaper: invalid delete subcommand %q", r.subcommand)
 	}
 	if r.subcommand == "delete" && !nameRE.MatchString(entry.id) {

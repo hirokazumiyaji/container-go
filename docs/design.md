@@ -965,8 +965,29 @@ and delete failures are ignored. Each backend call is bounded with an
 `exec.CommandContext` timeout, and the whole reap has an overall budget
 past which no new backend calls are issued. A bounded worker pool starts
 the next entry as soon as any worker finishes. If the budget expires with
-entries still queued, the reaper reports the unstarted count on stderr
-without naming container IDs.
+entries still queued, the reaper reports the unstarted count without
+naming container IDs.
+
+**Reaper reports** are appended to
+`<UserCacheDir>/containergo/reaper.log` (a private user-owned `0600`
+regular file on Unix, or a current-logon-only DACL on Windows), bounded to
+64 KiB. Each line starts with a UTC timestamp and the writing PID. A report
+that would pass the bound truncates the file first, discarding all earlier
+reports, so only the newest report remains and the file never grows past
+the cap. `CONTAINERGO_REAPER_LOG` selects another destination path. Each
+report validates the destination as a regular file owned by the current
+user with private permissions; an unusable destination drops the file
+report instead of falling back to stderr. The self-executed child does not
+write to stderr (its stderr is the null device), so it cannot hold an
+inherited stderr pipe open. A file lock serializes the size check,
+truncation, and append across reaper processes. The log is created on the
+first report and covers the budget-expired count and lock timeout/failure
+notices; the spawn give-up notice is written once to the standard logger
+and also mirrored to the reaper log. The reap budget and worker-pool size
+are read from `CONTAINERGO_REAPER_BUDGET_SECONDS` (default 120) and
+`CONTAINERGO_REAPER_PARALLEL` (default 4); malformed or non-positive values
+fall back to the defaults, and the unprefixed `REAPER_BUDGET_SECONDS` and
+`REAPER_PARALLEL` names are ignored.
 
 **Recovering leftovers**: the watchdog cannot help after the local
 process tree or runner VM is destroyed (for example on CI cancellation or
@@ -1239,8 +1260,10 @@ the backend CLI: use `container registry login` for Apple Container or
 **No logger injection API**. The public API does not expose a logger
 hook. `CLIError` exposes the failed command arguments and bounded stderr
 for diagnostics, while environment values remain in the temporary env
-file rather than appearing in argv. The watchdog can emit one
-standard-log message if it cannot be started after repeated attempts.
+file rather than appearing in argv. The watchdog writes its reports,
+including the spawn give-up notice, to the private reaper log file
+described in the Cleanup section and emits the spawn give-up notice once
+through the standard logger as well.
 
 **Legacy reaper staging files**. The current reaper decodes inspect output
 in memory and does not create a raw inspect file.

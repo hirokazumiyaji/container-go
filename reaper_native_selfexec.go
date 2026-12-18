@@ -16,7 +16,7 @@ func init() {
 	if !isInternalReaperInvocation(os.Getenv(reaperInternalEnv), os.Args) {
 		return
 	}
-	os.Exit(runNativeReaperMain(os.Args[2:], os.Stderr))
+	os.Exit(runNativeReaperMain(os.Args[2:], reaperLogWriter{}))
 }
 
 // isInternalReaperInvocation requires both the internal environment marker
@@ -28,9 +28,10 @@ func isInternalReaperInvocation(marker string, args []string) bool {
 
 // runNativeReaperMain parses the internal argv:
 // <backend binary> <delete subcommand> <creation label> <timeout> <pending attempts> [delete flags...]
-func runNativeReaperMain(args []string, stderr io.Writer) int {
+// and writes diagnostics to report.
+func runNativeReaperMain(args []string, report io.Writer) int {
 	if len(args) < 5 {
-		_, _ = fmt.Fprintln(stderr, "container-go: native reaper: invalid arguments")
+		_, _ = fmt.Fprintln(report, "container-go: native reaper: invalid arguments")
 		return 2
 	}
 	timeoutSeconds, err := strconv.Atoi(args[3])
@@ -49,5 +50,5 @@ func runNativeReaperMain(args []string, stderr io.Writer) int {
 		pendingAttempts: pendingAttempts,
 		deleteFlags:     append([]string(nil), args[5:]...),
 	}
-	return runNativeReaper(cfg, os.Stdin, stderr)
+	return runNativeReaper(cfg, os.Stdin, report)
 }

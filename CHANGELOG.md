@@ -45,9 +45,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirm the reaper process has stopped before signaling its process group, so a
   wedged lock holder cannot stall later cleanup and an in-flight backend child
   cannot race the group teardown (#332). An entry skipped by a lock timeout is
-  reported on stderr. Where stop observation is unavailable (BSD, Solaris, or
+  reported to the reaper log. Where stop observation is unavailable (BSD, Solaris, or
   Linux without pidfd), only the direct reaper process is terminated, so helper
   processes in its group may survive.
+- Write watchdog reaper reports (budget expiry with the unstarted count and
+  lock timeout/failure) to a bounded private log file under the per-user cache
+  directory (`containergo/reaper.log`, mode 0600, 64 KiB cap) or to the path
+  in `CONTAINERGO_REAPER_LOG`, instead of the child's stderr, which was
+  attached to the null device and never observed. Each line carries a UTC
+  timestamp and PID, file-locked appends serialize size checks and writes
+  across processes, and a report that would pass the cap truncates the file so
+  only the newest report remains. An unusable destination drops the file
+  report. The spawn give-up notice stays on the standard logger and is also
+  mirrored to the reaper log. Rename the undocumented `REAPER_BUDGET_SECONDS`
+  and `REAPER_PARALLEL` tuning variables to `CONTAINERGO_REAPER_BUDGET_SECONDS`
+  and `CONTAINERGO_REAPER_PARALLEL` and document them (#471).
 - `CopyFileFromContainer` verifies that the opened file is the one it
   inspected and reports a replacement as `ErrCopyFileNotRegular`. On Windows
   the file ID is read from the inspecting no-follow handle rather than resolved

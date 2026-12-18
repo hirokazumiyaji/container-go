@@ -260,7 +260,7 @@ func TestNativeReaperBudgetBoundsNameLockWait(t *testing.T) {
 	}
 	cfg, logPath := nativeReaperBackend(t, "delete")
 	cfg.lockTimeout = 6 * time.Second
-	t.Setenv("REAPER_BUDGET_SECONDS", "1")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
 
 	name := nativeReaperName("budget-locked")
 	creation := strings.Repeat("b", 16)

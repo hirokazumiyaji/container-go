@@ -469,8 +469,8 @@ func TestNativeReaperStopsAtTheOverallBudget(t *testing.T) {
 	// start before the loop stops.
 	t.Setenv(testNativeReaperInspectSleepMS, "2500")
 	t.Setenv(testNativeReaperInspectJSON, "[]")
-	t.Setenv("REAPER_BUDGET_SECONDS", "2")
-	t.Setenv("REAPER_PARALLEL", "1")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "2")
+	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 	creation := strings.Repeat("b", 16)
 	var entries []string
@@ -518,8 +518,8 @@ func TestNativeReaperProcessesEntriesConcurrently(t *testing.T) {
 	cfg, logPath := nativeReaperBackend(t, "rm")
 	cfg.timeout = 10 * time.Second
 	t.Setenv(testNativeReaperDeleteSleepMS, "1000")
-	t.Setenv("REAPER_BUDGET_SECONDS", "60")
-	t.Setenv("REAPER_PARALLEL", "4")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "60")
+	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
 	var entries []string
 	for i := 1; i <= 8; i++ {
@@ -552,8 +552,8 @@ func TestNativeReaperStartsNextEntryWhenAnyWorkerFinishes(t *testing.T) {
 	}
 	t.Setenv(testNativeReaperRankDir, rankDir)
 	t.Setenv(testNativeReaperRankSleepMS, "2000")
-	t.Setenv("REAPER_BUDGET_SECONDS", "60")
-	t.Setenv("REAPER_PARALLEL", "4")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "60")
+	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
 	const count = 16
 	var entries []string
@@ -619,6 +619,38 @@ func TestNativeReaperSelfExecDeletesRegisteredContainers(t *testing.T) {
 	r.closeStdin()
 	waitForNativeReaperLog(t, logPath, "--force "+uid)
 	waitForNativeReaperExit(t, r)
+}
+
+// TestNativeReaperSelfExecWritesReportsToLog pins that a report produced by the
+// self-executed child reaches the configured reaper log when the reap budget
+// expires.
+func TestNativeReaperSelfExecWritesReportsToLog(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("subprocess timing; no shared state under test")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backendLog := filepath.Join(t.TempDir(), "backend.log")
+	reaperLog := filepath.Join(t.TempDir(), "reaper.log")
+	t.Setenv(testNativeReaperBackend, "1")
+	t.Setenv(testNativeReaperLog, backendLog)
+	t.Setenv(testNativeReaperDeleteSleepMS, "60000")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
+	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
+	t.Setenv(reaperLogEnv, reaperLog)
+	r := newReaper(exe, "rm")
+	t.Cleanup(r.closeStdin)
+	if err := r.register(nativeReaperID('a'), ""); err != nil {
+		t.Fatalf("register first: %v", err)
+	}
+	if err := r.register(nativeReaperID('b'), ""); err != nil {
+		t.Fatalf("register second: %v", err)
+	}
+	r.closeStdin()
+	waitForNativeReaperExit(t, r)
+	waitForNativeReaperLog(t, reaperLog, "container-go: reaper budget expired with 1 entries remaining")
 }
 
 func TestNativeReaperSelfExecRespawnsAndReplays(t *testing.T) {
@@ -846,7 +878,7 @@ func TestNativeReaperSerializesSharedLock(t *testing.T) {
 	busyDir := t.TempDir()
 	t.Setenv(testNativeReaperBusyDir, busyDir)
 	t.Setenv(testNativeReaperDeleteSleepMS, "1000")
-	t.Setenv("REAPER_PARALLEL", "4")
+	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
 	// A real name-lock bucket, so the test covers the shared namespace the
 	// Go generation-checked deletes also lock.
@@ -905,7 +937,7 @@ func TestReaperBudgetDurationClampsOverflow(t *testing.T) {
 	if strconv.IntSize < 64 {
 		t.Skip("a duration overflow needs a 64-bit int")
 	}
-	t.Setenv("REAPER_BUDGET_SECONDS", "9223372036854775807")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "9223372036854775807")
 	budget := reaperBudgetDuration()
 	if budget <= 0 {
 		t.Fatalf("budget = %v, want a positive clamped duration", budget)
@@ -914,7 +946,7 @@ func TestReaperBudgetDurationClampsOverflow(t *testing.T) {
 	if want := time.Duration(maxSeconds) * time.Second; budget != want {
 		t.Fatalf("budget = %v, want the clamped maximum %v", budget, want)
 	}
-	t.Setenv("REAPER_BUDGET_SECONDS", "0")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "0")
 	if got := reaperBudgetDuration(); got != 120*time.Second {
 		t.Fatalf("budget = %v, want the 120s default", got)
 	}
@@ -963,6 +995,11 @@ func TestNativeReaperIsTheDefault(t *testing.T) {
 	if !slices.Contains(cmd.Env, reaperInternalEnv+"=1") {
 		t.Fatalf("reaper environment lacks %s=1", reaperInternalEnv)
 	}
+	// The child must not inherit a stdout or stderr pipe the parent might
+	// close later; reports go to the private reaper log instead.
+	if cmd.Stdout != nil || cmd.Stderr != nil {
+		t.Fatalf("reaper command inherited stdout/stderr: stdout=%v stderr=%v", cmd.Stdout, cmd.Stderr)
+	}
 	r.closeStdin()
 	waitForNativeReaperExit(t, r)
 }
@@ -975,7 +1012,7 @@ func TestNativeReaperBudgetStartsAfterEOF(t *testing.T) {
 		t.Skip("holds stdin open past the reap budget")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	t.Setenv("REAPER_BUDGET_SECONDS", "2")
+	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "2")
 	id := nativeReaperID('9')
 	reader, writer := io.Pipe()
 	codes := make(chan int, 1)
@@ -1064,8 +1101,8 @@ func TestNativeReaperBudgetBoundsStartedWorkers(t *testing.T) {
 		cfg, logPath := nativeReaperBackend(t, "rm")
 		cfg.timeout = 30 * time.Second
 		t.Setenv(testNativeReaperDeleteSleepMS, "6000")
-		t.Setenv("REAPER_BUDGET_SECONDS", "1")
-		t.Setenv("REAPER_PARALLEL", "1")
+		t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
+		t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 		entries := "+\t" + nativeReaperID('a') + "\n+\t" + nativeReaperID('b') + "\n"
 		start := time.Now()
@@ -1087,8 +1124,8 @@ func TestNativeReaperBudgetBoundsStartedWorkers(t *testing.T) {
 		cfg.pendingAttempts = 8
 		t.Setenv(testNativeReaperInspectCounter, filepath.Join(t.TempDir(), "inspect-count"))
 		t.Setenv(testNativeReaperInspectFailCount, "10000")
-		t.Setenv("REAPER_BUDGET_SECONDS", "1")
-		t.Setenv("REAPER_PARALLEL", "1")
+		t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
+		t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 		entry := "P\t" + nativeReaperID('c') + "\t" + strings.Repeat("b", 16) + "\n"
 		start := time.Now()

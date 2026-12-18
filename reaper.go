@@ -161,10 +161,11 @@ func (r *reaper) prepareEntry(entry reaperEntry) (reaperEntry, error) {
 		entry.creation = ""
 		entry.pending = false
 	}
-	// Apple is name-addressed, and Docker may temporarily address a
-	// generation by name before run returns its immutable ID. Both use
-	// the same lock file as Go's generation-checked name operations.
-	if r.subcommand == "delete" || !domain.IsImmutableContainerID(entry.id) {
+	// Apple deletes by name and uses the same lock file as Go's
+	// generation-checked name operations. Docker deletes are bound to the
+	// immutable ID inspect returns, so Docker name entries do not use the
+	// name lock or depend on the per-user cache directory that hosts it.
+	if r.subcommand == "delete" {
 		lockPath, err := reaperNameLockPath(entry.id)
 		if err != nil {
 			return reaperEntry{}, fmt.Errorf("reaper: prepare name lock: %w", err)

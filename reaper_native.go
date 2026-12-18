@@ -258,10 +258,10 @@ func (n *nativeReaper) reap(entries []nativeReaperEntry) {
 	wg.Wait()
 }
 
-// processEntry applies the delete gate: the entry must be
-// a validated name or immutable ID, a name-addressed entry must hold the
-// shared name lock, and a generation entry must observe its exact creation
-// generation before anything is deleted.
+// processEntry applies the delete gate: the entry must be a validated name or
+// immutable ID, an entry with a name lock path must hold that shared lock, and
+// a generation entry must observe its exact creation generation before
+// anything is deleted.
 func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry) {
 	if ctx.Err() != nil {
 		return
@@ -288,45 +288,65 @@ func (n *nativeReaper) processEntry(ctx context.Context, entry nativeReaperEntry
 		if n.subcommand != "rm" || (entry.creation == "" && !immutable) {
 			return
 		}
-	} else {
-		release, err := lockReaperName(ctx, entry.lockPath, n.lockTimeout)
-		switch {
-		case errors.Is(err, errReaperLockSkipped):
-			return
-		case errors.Is(err, errReaperLockTimeout):
-			n.diagnostic("container-go: reaper lock timed out; skipping one entry")
-			return
-		case err != nil:
-			if ctx.Err() != nil {
-				// The budget expired while waiting for the lock. The reap
-				// loop already reports every entry it did not start.
-				return
-			}
-			n.diagnostic("container-go: reaper lock failed; skipping one entry")
+	}
+	if entry.creation == "" {
+		release, acquired := n.acquireEntryLock(ctx, entry)
+		if !acquired {
 			return
 		}
 		defer release()
-	}
-	if entry.creation == "" {
 		if n.subcommand == "rm" && !immutable {
 			return
 		}
 		n.delete(ctx, entry.id)
 		return
 	}
-	target, ok := n.inspectTarget(ctx, entry)
+	target, release, ok := n.inspectTarget(ctx, entry)
 	if !ok {
 		return
 	}
+	defer release()
 	n.delete(ctx, target)
+}
+
+// acquireEntryLock takes the entry's shared name lock when it has one. A
+// missing lock path means the delete is bound to an immutable ID (the entry
+// itself or the one inspect returned), so there is nothing to acquire.
+func (n *nativeReaper) acquireEntryLock(ctx context.Context, entry nativeReaperEntry) (func(), bool) {
+	if entry.lockPath == "" {
+		return func() {}, true
+	}
+	release, err := lockReaperName(ctx, entry.lockPath, n.lockTimeout)
+	switch {
+	case errors.Is(err, errReaperLockSkipped):
+		return nil, false
+	case errors.Is(err, errReaperLockTimeout):
+		n.diagnostic("container-go: reaper lock timed out; skipping one entry")
+		return nil, false
+	case err != nil:
+		if ctx.Err() != nil {
+			// The budget expired while waiting for the lock. The reap
+			// loop already reports every entry it did not start.
+			return nil, false
+		}
+		n.diagnostic("container-go: reaper lock failed; skipping one entry")
+		return nil, false
+	}
+	return release, true
 }
 
 // inspectTarget rechecks the creation generation. A pending create may not
 // be observable yet and retries; a completed generation that is absent or
 // different is never deleted, because the name may already belong to a
-// replacement.
-func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntry) (string, bool) {
+// replacement. The name lock is held across each inspect and the delete that
+// follows, but released during the pending retry wait so unrelated names in
+// the same lock bucket are not stalled for the whole retry loop.
+func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntry) (string, func(), bool) {
 	for tries := 0; ; {
+		release, acquired := n.acquireEntryLock(ctx, entry)
+		if !acquired {
+			return "", nil, false
+		}
 		out, ok := n.inspect(ctx, entry.id)
 		var uid, creation string
 		if ok {
@@ -335,24 +355,32 @@ func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntr
 		if ok && creation == entry.creation {
 			if n.subcommand == "rm" {
 				if !domain.IsImmutableContainerID(uid) {
-					return "", false
+					release()
+					return "", nil, false
 				}
-				return uid, true
+				return uid, release, true
 			}
-			return entry.id, true
+			return entry.id, release, true
 		}
 		if ok && (!entry.pending || creation != "") {
-			return "", false
+			release()
+			return "", nil, false
 		}
 		if !entry.pending {
-			return "", false
+			release()
+			return "", nil, false
 		}
 		tries++
 		if tries >= n.pendingAttempts {
-			return "", false
+			release()
+			return "", nil, false
 		}
+		// Release the shared bucket lock while the pending create settles.
+		// The next attempt reacquires it before inspecting, and the delete
+		// still runs only after a fresh generation match.
+		release()
 		if err := sleepWithContext(ctx, nativeReaperPendingRetryWait); err != nil {
-			return "", false
+			return "", nil, false
 		}
 	}
 }

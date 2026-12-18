@@ -400,6 +400,37 @@ func TestReaperDeletesByImmutableID(t *testing.T) {
 	}
 }
 
+// A Docker name+creation entry is deleted by the immutable ID inspect
+// returns, so registration must not depend on the name-lock cache, which may
+// be unusable on some hosts. Apple name deletes still require that lock.
+func TestReaperDockerNameEntrySkipsNameLock(t *testing.T) {
+	lockDir := filepath.Join(t.TempDir(), "unusable-lock")
+	if err := os.Mkdir(lockDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lockDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONTAINERGO_LOCK_DIR", lockDir)
+
+	creation := strings.Repeat("a", 16)
+	docker := newReaper("backend", "rm")
+	for _, pending := range []bool{false, true} {
+		entry, err := docker.prepareEntry(reaperEntry{id: "docker-name", creation: creation, pending: pending})
+		if err != nil {
+			t.Fatalf("prepareEntry(pending=%v): %v", pending, err)
+		}
+		if entry.lockPath != "" {
+			t.Fatalf("lockPath(pending=%v) = %q, want empty for a Docker name entry", pending, entry.lockPath)
+		}
+	}
+
+	apple := newReaper("backend", "delete")
+	if _, err := apple.prepareEntry(reaperEntry{id: "apple-name", creation: creation}); err == nil {
+		t.Fatal("Apple entry prepared without a usable name lock")
+	}
+}
+
 func TestReaperPendingRegistrationRetriesSettlingCreate(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "calls.log")

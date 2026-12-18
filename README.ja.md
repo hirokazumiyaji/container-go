@@ -1133,9 +1133,25 @@ lock のない name-addressed Docker entry（name lock を持たないホスト�
 name lookup なしで ID により削除されます。backend が解析可能な ID を返さない
 場合は、name と generation の経路が削除対象として残ります。
 
-reaper の spawn failure は retry 上限後に一度だけ log へ残ります。
-delete failure は reaper が無視します。reaper の動作を cleanup の成功確認に
-使わないでください。
+reaper の spawn failure は retry 上限後に一度だけ標準 logger へ出て、reaper
+log にも複製されます。delete failure は reaper が無視します。reaper の報告
+（budget 切れの未開始件数、lock timeout、lock failure）は
+`<UserCacheDir>/containergo/reaper.log` に追記されます。この file は現在の
+user が所有する通常 file で、64 KiB に制限されます。各行の先頭には UTC の
+timestamp と書き込み process の PID が付きます。上限を超える報告では先に
+file を切り詰めるため、それまでの報告はすべて消え、新しい報告だけが残ります。
+Unix では mode `0600`、Windows では現在の logon だけを許可する DACL で作成
+されます。`CONTAINERGO_REAPER_LOG` で別の出力先 path を指定できます。出力先は
+報告ごとに検証され（通常 file、現在の user の所有、private な permission）、
+使用できない場合は file への報告を捨てますが、spawn give-up の通知は標準
+logger にも出ます。reaper の子 process は stderr へ書き込まず（stderr は null
+device）、親の stderr pipe を保持しません。log file は最初の報告まで作成され
+ません。reaper の動作を cleanup の成功確認に使わないでください。
+
+reaper は overall reap budget 用に `CONTAINERGO_REAPER_BUDGET_SECONDS`
+（既定 120 秒）、worker pool の並列度用に `CONTAINERGO_REAPER_PARALLEL`
+（既定 4）を読みます。不正な値や 0 以下の値は既定へ戻ります。接頭辞のない
+`REAPER_BUDGET_SECONDS` と `REAPER_PARALLEL` は読みません。
 
 現在の reaper は inspect output をメモリ上で解析し、raw JSON を disk へ
 書きません。変更前のバージョンは namespace のない `mktemp` file を使って

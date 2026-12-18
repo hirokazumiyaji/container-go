@@ -42,6 +42,9 @@ const (
 	// delete gate then fails closed.
 	nativeReaperMaxInspectBytes = 8 << 20
 
+	reaperBudgetEnv   = "CONTAINERGO_REAPER_BUDGET_SECONDS"
+	reaperParallelEnv = "CONTAINERGO_REAPER_PARALLEL"
+
 	defaultReaperBudgetSeconds = 120
 	defaultReaperParallel      = 4
 )
@@ -147,17 +150,17 @@ type nativeReaper struct {
 
 	budget   time.Duration
 	parallel int
-	stderr   io.Writer
+	report   io.Writer
 
-	stderrMu sync.Mutex
+	reportMu sync.Mutex
 }
 
 // runNativeReaper reads the event stream, reaps every retained entry after
-// EOF, and reports progress on stderr. Its return value is a process exit
+// EOF, and reports progress to report. Its return value is a process exit
 // status: the reaper is best effort, so a reap failure is never one.
-func runNativeReaper(cfg nativeReaperConfig, stdin io.Reader, stderr io.Writer) int {
+func runNativeReaper(cfg nativeReaperConfig, stdin io.Reader, report io.Writer) int {
 	if cfg.binary == "" || (cfg.subcommand != "delete" && cfg.subcommand != "rm") {
-		_, _ = fmt.Fprintln(stderr, "container-go: native reaper: invalid configuration")
+		_, _ = fmt.Fprintln(report, "container-go: native reaper: invalid configuration")
 		return 2
 	}
 	if cfg.key == "" {
@@ -177,14 +180,14 @@ func runNativeReaper(cfg nativeReaperConfig, stdin io.Reader, stderr io.Writer) 
 		nativeReaperConfig: cfg,
 		budget:             reaperBudgetDuration(),
 		parallel:           reaperParallelLimit(),
-		stderr:             stderr,
+		report:             report,
 	}
 	n.reap(readNativeReaperEntries(stdin))
 	return 0
 }
 
 func reaperBudgetDuration() time.Duration {
-	seconds := int64(positiveEnvInt("REAPER_BUDGET_SECONDS", defaultReaperBudgetSeconds))
+	seconds := int64(positiveEnvInt(reaperBudgetEnv, defaultReaperBudgetSeconds))
 	// A huge value must not overflow time.Duration into a negative budget:
 	// that would make every entry look expired and reap nothing.
 	const maxSeconds = int64(math.MaxInt64) / int64(time.Second)
@@ -195,7 +198,7 @@ func reaperBudgetDuration() time.Duration {
 }
 
 func reaperParallelLimit() int {
-	return positiveEnvInt("REAPER_PARALLEL", defaultReaperParallel)
+	return positiveEnvInt(reaperParallelEnv, defaultReaperParallel)
 }
 
 func positiveEnvInt(name string, fallback int) int {
@@ -207,9 +210,9 @@ func positiveEnvInt(name string, fallback int) int {
 }
 
 func (n *nativeReaper) diagnostic(format string, args ...any) {
-	n.stderrMu.Lock()
-	defer n.stderrMu.Unlock()
-	_, _ = fmt.Fprintf(n.stderr, format+"\n", args...)
+	n.reportMu.Lock()
+	defer n.reportMu.Unlock()
+	_, _ = fmt.Fprintf(n.report, format+"\n", args...)
 }
 
 // reap starts entries through a bounded worker pool. The overall budget is

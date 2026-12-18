@@ -38,6 +38,8 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("CONTAINERGO_BACKEND")
 	os.Unsetenv(defaultPlatformEnv)
 	os.Unsetenv("CONTAINERGO_KEEP")
+	os.Unsetenv("CONTAINERGO_REAPER_BUDGET_SECONDS")
+	os.Unsetenv("CONTAINERGO_REAPER_PARALLEL")
 	// Keep the name lock out of the developer's cache directory so unit
 	// tests cannot depend on (or disturb) the host's cache permissions. A
 	// test that isolates its own lock directory passes the override on to
@@ -51,6 +53,17 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		os.Setenv("CONTAINERGO_LOCK_DIR", lockDir)
+	}
+	// Keep reaper diagnostics out of the developer's cache directory too. A
+	// test that checks the default destination clears the override and
+	// isolates os.UserCacheDir itself.
+	if os.Getenv("CONTAINERGO_REAPER_LOG") == "" {
+		reaperLogDir, err := os.MkdirTemp("", "container-go-test-reaper-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Setenv("CONTAINERGO_REAPER_LOG", filepath.Join(reaperLogDir, "reaper.log"))
 	}
 	os.Exit(m.Run())
 }

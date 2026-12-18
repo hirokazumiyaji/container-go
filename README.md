@@ -1292,9 +1292,28 @@ an Apple name delete always requires the lock. Docker ID entries are deleted
 by ID without a name lookup. If a backend returns no parseable ID, the
 name-and-generation path remains the deletion target.
 
-Repeated reaper spawn failures are logged once after the retry limit;
-delete failures are ignored by the reaper. Do not use reaper behavior as a
-cleanup acknowledgement.
+Repeated reaper spawn failures are logged once after the retry limit through
+the standard logger and mirrored to the reaper log; delete failures are
+ignored by the reaper. Reports from the watchdog (budget expiry with the
+unstarted count, lock timeout, and lock failure) are appended to
+`<UserCacheDir>/containergo/reaper.log`: a private user-owned regular file
+bounded to 64 KiB. Each line starts with a UTC timestamp and the writing
+PID. When a new report would pass the bound, the file is truncated first and
+all earlier reports are discarded, leaving only the newest report. The file
+is created with mode `0600` on Unix and a current-logon-only DACL on Windows.
+`CONTAINERGO_REAPER_LOG` selects a different destination path instead. The
+destination is validated on every report (regular file, current-user owner,
+private permissions) and an unusable destination drops the file report,
+while the spawn give-up notice still reaches the standard logger. The reaper
+child does not write to stderr (its stderr is the null device), so a report
+cannot hold an inherited stderr pipe open. The log is not created until the
+first report. Do not use reaper behavior as a cleanup acknowledgement.
+
+The reaper reads `CONTAINERGO_REAPER_BUDGET_SECONDS` (default 120) for the
+overall reap budget after EOF and `CONTAINERGO_REAPER_PARALLEL` (default 4)
+for the bounded worker-pool size. Malformed or non-positive values fall
+back to the defaults. The unprefixed `REAPER_BUDGET_SECONDS` and
+`REAPER_PARALLEL` names are not read.
 
 `CONTAINERGO_KEEP=1` is a process-wide diagnostic switch. It disables
 automatic deletion by `Cleanup` and `TerminateContainer`, skips reaper

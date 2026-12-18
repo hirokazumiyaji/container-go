@@ -458,7 +458,24 @@ retry 上限に達した場合は一度だけ log に残り、delete failure は
 reap 全体にも overall budget があり、それを超えると新規の backend 呼び出しは
 発行しない。worker pool は並列度を制限し、いずれかの worker が終了すると次の
 entry を開始する。budget が切れて未開始の entry が残る場合、container ID を
-出さず残件数を stderr に報告する。
+出さず残件数を報告する。
+
+**reaper の報告** は `<UserCacheDir>/containergo/reaper.log` に追記される。
+この file は Unix では現在の user が所有する `0600` の通常 file、Windows では
+現在の logon だけを許可する DACL を持ち、64 KiB に制限される。各行の先頭には
+UTC の timestamp と書き込み process の PID が付く。上限を超える報告では先に
+file を切り詰めるため、それまでの報告はすべて消え、新しい報告だけが残り、
+file は上限を超えない。`CONTAINERGO_REAPER_LOG` で別の出力先 path を指定
+できる。報告ごとに出力先を通常 file、現在の user の所有、private な permission
+として検証し、使用できない場合は stderr へ fallback せず file への報告を
+捨てる。self-exec した子 process は stderr へ書き込まず（stderr は null
+device）、親の stderr pipe を保持しない。size check、切り詰め、追記は file lock
+で process 間で直列化される。log file は最初の報告で作成され、budget 切れの
+件数と lock timeout / failure の通知を記録する。spawn give-up の通知は標準
+logger へ一度出したうえで reaper log にも複製される。reap budget と worker
+pool の並列度は `CONTAINERGO_REAPER_BUDGET_SECONDS`（既定 120）と
+`CONTAINERGO_REAPER_PARALLEL`（既定 4）から読み、不正な値や 0 以下の値は既定へ
+戻る。接頭辞のない `REAPER_BUDGET_SECONDS` と `REAPER_PARALLEL` は無視する。
 
 **残骸の回収**：watchdog は、CI のキャンセルや `go test -timeout` などで
 ローカルの process tree や runner VM が破棄された後、self-exec できない host、
@@ -572,7 +589,7 @@ cleanup は一時的な sharing violation / access denied を有界の指数バ�
 
 **認証情報を扱わない**。レジストリ認証はバックエンド CLI に委ねる。Apple Container では `container registry login`、Docker では `docker login` を使う。ライブラリに認証情報を入力する経路はない。
 
-**汎用ログ注入 API はない**。公開 API に汎用ロガーフックはない。テスト専用の `WithTestLogger` は `t.Logf` へ転送するだけで、backend のコマンドデータを任意の sink へ公開しない。`CLIError` は診断用に失敗したコマンドの引数と上限付き stderr を提供するが、環境変数の値は一時 env ファイルにあり argv には現れない。watchdog は起動を繰り返し失敗した場合に標準ログへ一度だけメッセージを出す。
+**汎用ログ注入 API はない**。公開 API に汎用ロガーフックはない。テスト専用の `WithTestLogger` は `t.Logf` へ転送するだけで、backend のコマンドデータを任意の sink へ公開しない。`CLIError` は診断用に失敗したコマンドの引数と上限付き stderr を提供するが、環境変数の値は一時 env ファイルにあり argv には現れない。watchdog は起動を繰り返し失敗した場合のメッセージを含め報告を Cleanup 節で説明した private な reaper log file へも書き、spawn give-up の通知は標準 logger へも一度出す。
 
 **旧バージョンの reaper staging ファイル**。
 現在の reaper は inspect 出力をメモリ上で解析して処理し、raw inspect ファイルを

@@ -43,7 +43,7 @@ import (
 // the reaper is insurance and must finish even when the backend answers
 // nothing, rather than paying the container count times the per-entry
 // timeout. If the overall budget expires with entries still queued, the
-// number left unstarted is reported on stderr without naming IDs.
+// number left unstarted is reported to the reaper log without naming IDs.
 
 const (
 	maxReaperSpawnFailures       = 3
@@ -674,7 +674,9 @@ func (r *reaper) logSpawnGiveUp() {
 	r.gaveUpLogged = true
 	r.mu.Unlock()
 	if logGiveUp {
-		log.Printf("container-go: reaper giving up temporarily after %d consecutive spawn failures (binary=%q); a later registration will retry", maxReaperSpawnFailures, r.binary)
+		message := fmt.Sprintf("container-go: reaper giving up temporarily after %d consecutive spawn failures (binary=%q); a later registration will retry", maxReaperSpawnFailures, r.binary)
+		log.Print(message)
+		reaperLogf("%s", message)
 	}
 }
 

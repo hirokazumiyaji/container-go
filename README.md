@@ -1482,9 +1482,13 @@ Contract:
   existing container without the label must be recreated. Without the
   option, environment differences are ignored on attach, as before.
   The option requires `WithReuse`.
-- `Container.Created()` reports whether the `Run` call created the container;
-  `Container.Reused()` is its inverse. A `WithReuse` caller that attaches to
-  an existing generation reports `Reused`, while the creating caller reports
+- `Container.Created()` reports whether the `Run` call owns creation of the
+  container; `Container.Reused()` is its inverse. A `WithReuse` caller that
+  attaches to an existing generation reports `Reused`, while the creating
+  caller reports `Created`. When the creating caller is canceled before the
+  flight finishes, the first remaining caller that receives that generation
+  reports `Created`. When the generation is abandoned without a receiver, the
+  library discards it so the next `Run` creates a fresh one and reports
   `Created`.
 - `WithPostReadyHook(fn)` runs after readiness and before `Run` returns.
   A hook failure rolls back an ordinary create, and a creating `WithReuse`

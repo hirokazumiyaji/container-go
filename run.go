@@ -747,10 +747,22 @@ func (c *Container) Image() string {
 	return c.image.reference
 }
 
-// Created reports whether the Run call that returned this handle created the
-// container. It is always true for a plain Run. WithReuse reports true only
-// for the caller whose shared flight created the generation; callers that
-// attached to a generation created earlier or concurrently report false.
+// Created reports whether the Run call that returned this handle owns the
+// creation of the container. It is always true for a plain Run. For WithReuse,
+// creation ownership is handed to one caller: the shared flight leader when it
+// receives the result, or, if the leader is canceled before the flight
+// finishes, the first remaining caller that receives that generation. Other
+// callers that attach to a generation created earlier or concurrently report
+// false.
+//
+// If the creating caller is canceled before Run returns a handle and no other
+// caller owns the generation, the library removes the created container. A
+// leader canceled after the shared flight finished but before receiving its
+// result discards the generation the same way. The next Run then creates a new
+// generation and reports Created. A creating owner whose context is canceled
+// during its own verification or readiness work also discards its generation
+// on a best-effort basis. CONTAINERGO_KEEP=1 suppresses these discards for
+// debugging.
 //
 // Created is not a cross-caller synchronization barrier. Another WithReuse
 // caller can attach and return before the creating caller's post-ready hook

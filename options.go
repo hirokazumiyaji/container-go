@@ -99,9 +99,11 @@ type config struct {
 	// imagePrepared is set when a reuse caller has completed its own
 	// PullAlways fetch before entering the shared ensure flight.
 	imagePrepared bool
-	// reusedCreated is set only on the caller whose flight callback
-	// created the container. Other callers still apply their own files
-	// after attaching to the shared generation.
+	// reusedCreated is set on the caller that owns the generation's creation:
+	// the flight leader when it receives the created handle, or the first
+	// remaining caller when the leader was canceled before the flight finished.
+	// Other callers still apply their own files after attaching to the shared
+	// generation.
 	reusedCreated bool
 	// postReadyHooks run in option order after the container is ready and
 	// before Run returns. A failure rolls back an ordinary create and

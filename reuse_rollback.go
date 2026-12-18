@@ -2,7 +2,6 @@ package container
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/hirokazumiyaji/container-go/internal/domain"
@@ -115,29 +114,4 @@ func sameStoppedReuseGeneration(before, after *engineInfo) bool {
 		return false
 	}
 	return after.state == StateStopped && domain.SameOwnershipLabels(before.labels, after.labels)
-}
-
-func rollbackReuse(ctx context.Context, ctr *Container, cfg *config) (bool, error) {
-	if ctr == nil {
-		return false, errors.New("reuse: missing container for rollback")
-	}
-	info := ctr.infoSnapshot()
-	if info == nil {
-		protectReuseReaper(cfg)
-		return false, fmt.Errorf("reuse %s: missing inspected generation for rollback", cfg.name)
-	}
-	if info.state != StateStopped {
-		protectReuseReaper(cfg)
-		return false, fmt.Errorf("reuse %s: %s generation may be shared; refusing automatic deletion", cfg.name, info.state)
-	}
-	deleted, err := deleteStoppedReuseResult(ctx, cfg, info)
-	if err != nil {
-		protectReuseReaper(cfg)
-		return false, err
-	}
-	if !deleted {
-		protectReuseReaper(cfg)
-		return false, fmt.Errorf("reuse %s: stopped generation changed; refusing automatic deletion", cfg.name)
-	}
-	return true, nil
 }

@@ -161,15 +161,15 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 				break
 			}
 			if err := inspectRetryError(inspectCtx, err); err != nil {
-				return nil, joinEnvFileCleanupError(ctr.rollback(ctx, err), envCleanupErr)
+				return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 			}
 			if err := waitForReusePoll(inspectCtx, cfg.effectiveReusePollInterval()); err != nil {
-				return nil, joinEnvFileCleanupError(ctr.rollback(ctx, err), envCleanupErr)
+				return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 			}
 		}
 	}
 	if err := attachDefaultNetworkForConfig(ctx, cfg, createdInfo); err != nil {
-		return nil, joinEnvFileCleanupError(ctr.rollback(ctx, err), envCleanupErr)
+		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	ctr.storeDefaultNetwork(createdInfo.defaultNetwork)
 	if err := checkReuseCompatIdentity(createdInfo, resolvedImage, image, cfg); err != nil {
@@ -179,7 +179,7 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if err := copyReuseFiles(ctx, ctr, cfg.files); err != nil {
-		return nil, joinEnvFileCleanupError(ctr.rollback(ctx, err), envCleanupErr)
+		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if envCleanupErr != nil {
 		return ctr, &reuseCleanupWarning{err: envCleanupErr}

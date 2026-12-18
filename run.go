@@ -648,25 +648,6 @@ func (c *Container) rollback(ctx context.Context, cause error) error {
 		return cause
 	}
 	cleanupCtx := context.WithoutCancel(ctx)
-	if c.reused {
-		cfg := &config{
-			runner:       c.runner,
-			eng:          c.eng,
-			name:         c.id,
-			reuse:        true,
-			creation:     c.creation,
-			queryTimeout: c.queryTimeout,
-			probeTimeout: c.probeTimeout,
-		}
-		deleted, err := rollbackReuse(cleanupCtx, c, cfg)
-		if err != nil {
-			return withCleanupError(cause, &CleanupError{Container: c.id, Err: err})
-		}
-		if !deleted {
-			return withCleanupError(cause, &CleanupError{Container: c.id, Err: fmt.Errorf("stopped generation was not deleted")})
-		}
-		return cause
-	}
 	if err := c.Terminate(cleanupCtx); err != nil {
 		// %v would flatten the cleanup failure into text, leaving only the
 		// original recoverable through errors.Is. Join it instead.

@@ -50,6 +50,19 @@ func TestStrategySetters(t *testing.T) {
 			t.Errorf("pollInterval=%v", s.pollInterval)
 		}
 	})
+	t.Run("Healthcheck WithFailOnUnhealthy", func(t *testing.T) {
+		base := ForHealthcheck()
+		derived := base.WithFailOnUnhealthy(false)
+		if base.tolerateUnhealthy {
+			t.Error("WithFailOnUnhealthy mutated the receiver")
+		}
+		if !derived.tolerateUnhealthy {
+			t.Error("WithFailOnUnhealthy(false) did not tolerate unhealthy")
+		}
+		if restored := derived.WithFailOnUnhealthy(true); restored.tolerateUnhealthy {
+			t.Error("WithFailOnUnhealthy(true) did not restore fail-on-unhealthy")
+		}
+	})
 	t.Run("ForExposedPort", func(t *testing.T) {
 		s := ForExposedPort().WithStartupTimeout(time.Second)
 		if s.port != "" || s.startupTimeout != time.Second {

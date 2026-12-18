@@ -87,12 +87,12 @@ func TestStrategyBuildersDoNotMutateReceiver(t *testing.T) {
 
 	t.Run("Healthcheck", func(t *testing.T) {
 		base := ForHealthcheck()
-		derived := base.WithStartupTimeout(time.Second).WithPollInterval(time.Millisecond)
+		derived := base.WithStartupTimeout(time.Second).WithPollInterval(time.Millisecond).WithFailOnUnhealthy(false)
 
-		if base.startupTimeout != 0 || base.pollInterval != 0 {
+		if base.startupTimeout != 0 || base.pollInterval != 0 || base.tolerateUnhealthy {
 			t.Errorf("base strategy was mutated: %+v", base)
 		}
-		if derived.startupTimeout != time.Second || derived.pollInterval != time.Millisecond {
+		if derived.startupTimeout != time.Second || derived.pollInterval != time.Millisecond || !derived.tolerateUnhealthy {
 			t.Errorf("derived strategy = %+v", derived)
 		}
 	})

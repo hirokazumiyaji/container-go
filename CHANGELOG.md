@@ -181,7 +181,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `database/sql` probes that need no driver dependency. Add
   `ExecStrategy.WithResponseMatcher` / `WithOutputContains` (backed by the
   optional `wait.ExecOutputTarget`) and `HTTPStrategy.WithStatusCode` /
-  `WithBody`.
+  `WithBody`. Add `HealthcheckStrategy.WithFailOnUnhealthy(false)` so an
+  unhealthy Docker `HEALTHCHECK` can be retried until it recovers to healthy
+  instead of ending the wait immediately; the default remains fail-on-unhealthy
+  (#486).
 - Add a Go-native watchdog reaper that re-executes the library executable with
   an internal marker instead of starting `/bin/sh`, reads the same stdin event
   stream, and reaps pending entries after EOF. It decodes inspect output with
@@ -218,6 +221,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waiting for the attach timeout on every call. `Prune` and `PruneReuseGroup`
   now also remove created managed containers, and Docker's list filter includes
   `status=created`, so abandoned starts can be cleaned up (#452).
+- `wait.ForLog` no longer aborts the whole wait when a log line exceeds
+  1 MiB. A longer line is matched against its retained first and last 512 KiB
+  windows, its middle is skipped, and the wait keeps reading later lines, so a
+  large JSON or base64 log line cannot hide a readiness marker that follows
+  (#486).
 - Fix Docker `WithReuse` + `WithPlatform` reuse checks on Docker 29's containerd
   image store: compare platform-pinned image identities by their index root
   digest instead of unrelated local image IDs, and report the full

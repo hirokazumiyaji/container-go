@@ -91,6 +91,64 @@ func TestForHealthcheckFailsWhenUnhealthy(t *testing.T) {
 	}
 }
 
+func TestForHealthcheckWithFailOnUnhealthyFalseWaitsForRecovery(t *testing.T) {
+	target := newHealthSequenceTarget(HealthStarting, HealthUnhealthy, HealthUnhealthy, HealthHealthy)
+
+	err := ForHealthcheck().
+		WithFailOnUnhealthy(false).
+		WithPollInterval(time.Millisecond).
+		WithStartupTimeout(2*time.Second).
+		WaitUntilReady(context.Background(), target)
+	if err != nil {
+		t.Fatalf("WaitUntilReady: %v", err)
+	}
+	if got := target.callCount(); got < 4 {
+		t.Fatalf("health checks = %d, want unhealthy to be retried until healthy", got)
+	}
+}
+
+func TestForHealthcheckWithFailOnUnhealthyFalseTimesOut(t *testing.T) {
+	target := newHealthSequenceTarget(HealthUnhealthy)
+
+	start := time.Now()
+	err := ForHealthcheck().
+		WithFailOnUnhealthy(false).
+		WithPollInterval(time.Millisecond).
+		WithStartupTimeout(30*time.Millisecond).
+		WaitUntilReady(context.Background(), target)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want a timeout while unhealthy persists", err)
+	}
+	if !strings.Contains(err.Error(), "unhealthy") {
+		t.Errorf("error = %v, want the unhealthy cause retained", err)
+	}
+	if got := target.callCount(); got < 2 {
+		t.Errorf("health checks = %d, want unhealthy to be retried", got)
+	}
+	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
+		t.Errorf("WaitUntilReady took %v, want unhealthy to remain retryable", elapsed)
+	}
+}
+
+func TestForHealthcheckWithFailOnUnhealthyTrueFailsImmediately(t *testing.T) {
+	target := newHealthSequenceTarget(HealthUnhealthy)
+
+	err := ForHealthcheck().
+		WithFailOnUnhealthy(true).
+		WithPollInterval(time.Millisecond).
+		WithStartupTimeout(10*time.Second).
+		WaitUntilReady(context.Background(), target)
+	if err == nil || !strings.Contains(err.Error(), "unhealthy") {
+		t.Fatalf("error = %v, want the unhealthy verdict", err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, explicit fail-on-unhealthy must end the wait", err)
+	}
+	if got := target.callCount(); got != 1 {
+		t.Errorf("health checks = %d, want one terminal unhealthy check", got)
+	}
+}
+
 func TestForHealthcheckRejectsMissingHealthcheck(t *testing.T) {
 	target := newHealthSequenceTarget(HealthNone)
 

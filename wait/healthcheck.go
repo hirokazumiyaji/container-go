@@ -10,13 +10,19 @@ import (
 // reports healthy.
 type HealthcheckStrategy struct {
 	options
+	// tolerateUnhealthy keeps polling after an unhealthy verdict so a
+	// start_period-less probe that recovers to healthy can still succeed.
+	tolerateUnhealthy bool
 }
 
 // ForHealthcheck waits for the image's Docker HEALTHCHECK to report
 // healthy. Docker reports starting while the check is still running, which
-// keeps polling; unhealthy is terminal. An image without a HEALTHCHECK fails
-// immediately with a ConfigError, and a target that cannot report healthcheck
-// status (including Apple Container) is rejected rather than retried.
+// keeps polling. unhealthy is terminal by default; use
+// WithFailOnUnhealthy(false) to keep polling through an unhealthy verdict
+// until the check recovers to healthy or the startup timeout expires. An
+// image without a HEALTHCHECK fails immediately with a ConfigError, and a
+// target that cannot report healthcheck status (including Apple Container)
+// is rejected rather than retried.
 func ForHealthcheck() *HealthcheckStrategy {
 	// Health reads the Docker adapter's lifecycle snapshot, which the poll's
 	// 1 Hz state probe refreshes. Polling faster than that cadence does not
@@ -47,6 +53,18 @@ func (s *HealthcheckStrategy) WithStartupTimeout(d time.Duration) *HealthcheckSt
 func (s *HealthcheckStrategy) WithPollInterval(d time.Duration) *HealthcheckStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d
+	return cloned
+}
+
+// WithFailOnUnhealthy changes whether Docker's unhealthy verdict ends the
+// wait. The default is true. WithFailOnUnhealthy(false) treats unhealthy as a
+// transient status and keeps polling until the container reports healthy or
+// the wait times out, which fits images whose HEALTHCHECK can recover without
+// a configured start period. A missing or unknown health status remains
+// fatal.
+func (s *HealthcheckStrategy) WithFailOnUnhealthy(fail bool) *HealthcheckStrategy {
+	cloned := s.clone()
+	cloned.tolerateUnhealthy = !fail
 	return cloned
 }
 
@@ -88,7 +106,11 @@ func (s *HealthcheckStrategy) WaitUntilReady(ctx context.Context, target Target)
 				Reason:   "image does not define a HEALTHCHECK",
 			}}
 		case HealthUnhealthy:
-			return fatalCheckError{err: fmt.Errorf("container healthcheck reported unhealthy")}
+			err := fmt.Errorf("container healthcheck reported unhealthy")
+			if s.tolerateUnhealthy {
+				return err
+			}
+			return fatalCheckError{err: err}
 		default:
 			return fatalCheckError{err: &ConfigError{
 				Strategy: "ForHealthcheck",

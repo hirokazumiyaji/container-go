@@ -592,8 +592,14 @@ running. A marker observed on a
 still-running follow stream is accepted without an extra settle delay; a
 stream whose CLI has already exited is drained first so its terminal error is
 not hidden. `ForLog` counts occurrences across reconnects after de-duplicating
-the replayed log prefix. A failed wait rolls the container back with a tail of
-its logs attached to the error.
+the replayed log prefix. A log line longer than 1 MiB does not fail the wait:
+`ForLog` matches the line's first and last 512 KiB, skips the middle, and keeps
+reading, so a large JSON or base64 line cannot hide a later readiness marker.
+A match spanning the skipped middle is not observed. `ForHealthcheck` fails
+immediately on `unhealthy` by default; `WithFailOnUnhealthy(false)` treats it
+as transient and keeps polling until the check recovers or the wait times out.
+A failed wait rolls the container back with a tail of its logs attached to the
+error.
 
 For custom strategies, `wait.Target` retains its original `Running` method.
 Implement the optional `wait.StateTarget` interface when the target can

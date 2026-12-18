@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -17,16 +18,18 @@ import (
 )
 
 const (
-	maxLogLineSize    = 1024 * 1024
-	maxLogReplayLines = 4096
+	maxLogLineSize = 1024 * 1024
+	// oversizedLogLineWindow is retained from each end of a log line longer
+	// than maxLogLineSize. The two windows are disjoint for an oversized line
+	// and together stay within the 1 MiB line budget.
+	oversizedLogLineWindow = maxLogLineSize / 2
+	maxLogReplayLines      = 4096
 	// terminalSettleWindow is the idle grace period after the scanner has
 	// consumed pending output. maxLogSettleWindow bounds a continuously
 	// active live --follow stream so readiness cannot wait forever.
 	terminalSettleWindow = 100 * time.Millisecond
 	maxLogSettleWindow   = 250 * time.Millisecond
 )
-
-var errLogLineTooLong = errors.New("log line exceeds 1 MiB")
 
 // LogStrategy waits until a pattern appears in the container's log
 // stream. Patterns are matched per line after the line terminator is
@@ -45,8 +48,10 @@ type LogStrategy struct {
 
 // ForLog waits for a substring to appear in the logs. Each log line is
 // matched separately after its line terminator is removed; a pattern that
-// contains a newline is invalid configuration. Patterns and individual log
-// lines are bounded; oversized inputs are reported as matcher errors.
+// contains a newline is invalid configuration. Patterns are bounded to 1 MiB.
+// A log line longer than 1 MiB never ends the wait: the scanner retains its
+// first and last 512 KiB, matches each retained window, skips the middle, and
+// continues reading. A match that spans the skipped middle is not observed.
 func ForLog(pattern string) *LogStrategy {
 	return &LogStrategy{pattern: pattern, occurrences: 1}
 }
@@ -63,7 +68,12 @@ func (s *LogStrategy) clone() *LogStrategy {
 // each log line separately. An expression whose every match requires a
 // newline (for example \n, an actual line break, or a character class that
 // matches only a newline) is invalid configuration; an expression where the
-// newline is optional is valid.
+// newline is optional is valid. On a line longer than 1 MiB the expression is
+// matched against the retained prefix and suffix windows. A match touching the
+// inner edge of a window is ignored only when the expression contains an
+// assertion that could depend on the skipped middle: $, \b, or \B at the
+// prefix end, and ^, \b, or \B at the suffix start. Leading ^.* and trailing
+// .*$ are redundant for a single log line and do not trigger the edge filter.
 func (s *LogStrategy) AsRegexp() *LogStrategy {
 	cloned := s.clone()
 	cloned.isRegexp = true
@@ -184,6 +194,152 @@ func charClassOnlyNewline(ranges []rune) bool {
 	return true
 }
 
+// logLineContent is one logical log line, or an unterminated fragment of one.
+// Lines up to maxLogLineSize keep their full text. A longer line keeps the
+// first and last oversizedLogLineWindow bytes and discards the middle.
+type logLineContent struct {
+	full      []byte
+	prefix    []byte
+	suffix    []byte
+	size      int
+	oversized bool
+}
+
+func newLogLineContent(line []byte) logLineContent {
+	return logLineContent{full: line, size: len(line)}
+}
+
+func (l logLineContent) fingerprint() [sha256.Size]byte {
+	if !l.oversized {
+		return sha256.Sum256(l.full)
+	}
+	h := sha256.New()
+	var size [8]byte
+	binary.LittleEndian.PutUint64(size[:], uint64(l.size))
+	h.Write(size[:])
+	h.Write(l.prefix)
+	h.Write(l.suffix)
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum
+}
+
+// logLineMatcher counts the occurrences of a pattern in a line. Oversized
+// lines only expose their retained prefix and suffix windows.
+type logLineMatcher struct {
+	full      func(string) int
+	oversized func(prefix, suffix []byte) int
+}
+
+func newLogLineMatcher(match func(string) int) logLineMatcher {
+	return logLineMatcher{
+		full: match,
+		oversized: func(prefix, suffix []byte) int {
+			return match(string(prefix)) + match(string(suffix))
+		},
+	}
+}
+
+func (m logLineMatcher) match(line logLineContent) int {
+	if line.oversized {
+		return m.oversized(line.prefix, line.suffix)
+	}
+	return m.full(string(line.full))
+}
+
+// regexpEdgeAsserts records zero-width assertions that can depend on the
+// bytes just outside a retained window.
+type regexpEdgeAsserts struct {
+	startAnchor bool
+	endAnchor   bool
+	word        bool
+}
+
+func isAnyCharStar(re *syntax.Regexp) bool {
+	for re.Op == syntax.OpCapture && len(re.Sub) == 1 {
+		re = re.Sub[0]
+	}
+	return re.Op == syntax.OpStar && len(re.Sub) == 1 &&
+		(re.Sub[0].Op == syntax.OpAnyCharNotNL || re.Sub[0].Op == syntax.OpAnyChar)
+}
+
+func regexpEdgeAssertsOf(re *syntax.Regexp) regexpEdgeAsserts {
+	var asserts regexpEdgeAsserts
+	var walk func(*syntax.Regexp)
+	walk = func(r *syntax.Regexp) {
+		if r.Op == syntax.OpConcat {
+			for i, sub := range r.Sub {
+				switch sub.Op {
+				case syntax.OpBeginText, syntax.OpBeginLine:
+					// Leading ^.* is always true for a single line.
+					if i == 0 && i+1 < len(r.Sub) && isAnyCharStar(r.Sub[i+1]) {
+						continue
+					}
+					asserts.startAnchor = true
+				case syntax.OpEndText, syntax.OpEndLine:
+					// Trailing .*$ is always true for a single line.
+					if i == len(r.Sub)-1 && i > 0 && isAnyCharStar(r.Sub[i-1]) {
+						continue
+					}
+					asserts.endAnchor = true
+				case syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+					asserts.word = true
+				default:
+					walk(sub)
+				}
+			}
+			return
+		}
+		switch r.Op {
+		case syntax.OpBeginText, syntax.OpBeginLine:
+			asserts.startAnchor = true
+		case syntax.OpEndText, syntax.OpEndLine:
+			asserts.endAnchor = true
+		case syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+			asserts.word = true
+		default:
+		}
+		for _, sub := range r.Sub {
+			walk(sub)
+		}
+	}
+	walk(re)
+	return asserts
+}
+
+// oversizedRegexpMatcher counts matches in the two windows of an oversized
+// line. Matches touching an inner window edge are ignored only when an
+// assertion in the expression could make that artificial edge matter. When a
+// prefix match reaches the inner edge, or when a leading wildcard lets the
+// first suffix match start at the inner edge after a prefix match was already
+// counted, that suffix match is skipped because it can describe the same match
+// continuing across the skipped middle.
+func oversizedRegexpMatcher(re *regexp.Regexp, asserts regexpEdgeAsserts) func(prefix, suffix []byte) int {
+	return func(prefix, suffix []byte) int {
+		count := 0
+		prefixReachedEdge := false
+		for _, loc := range re.FindAllIndex(prefix, -1) {
+			if loc[1] == len(prefix) && (asserts.endAnchor || asserts.word) {
+				continue
+			}
+			if loc[1] == len(prefix) {
+				prefixReachedEdge = true
+			}
+			count++
+		}
+		for i, loc := range re.FindAllIndex(suffix, -1) {
+			if i == 0 && (prefixReachedEdge || (loc[0] == 0 && count > 0)) {
+				continue
+			}
+			if loc[0] == 0 && (asserts.startAnchor || asserts.word) {
+				continue
+			}
+			count++
+		}
+		return count
+	}
+}
+
 type logScanResult struct {
 	found        bool
 	committed    bool
@@ -196,6 +352,7 @@ type logScanResult struct {
 	lineStart    int
 	lineCount    int
 	partial      []byte
+	partialLine  *logLineContent
 	partialCount int
 	// finalMatch reports that count reached occurrences while the last
 	// committed line was still unterminated. Success waits for the lifecycle
@@ -211,9 +368,35 @@ type logReplay struct {
 	// partial holds the unterminated tail of the last committed line and
 	// partialCount the occurrences of it already included in count. A
 	// reconnect may replay that line completed, so it must be reconciled
-	// instead of counted twice or recorded as a second line.
+	// instead of counted twice or recorded as a second line. partialLine
+	// carries an oversized tail, whose text cannot fit in partial.
 	partial      []byte
+	partialLine  *logLineContent
 	partialCount int
+}
+
+func (r logReplay) partialContent() (logLineContent, bool) {
+	if r.partialLine != nil {
+		return *r.partialLine, true
+	}
+	if r.partial != nil {
+		return newLogLineContent(r.partial), true
+	}
+	return logLineContent{}, false
+}
+
+func partialResultFields(content logLineContent, present bool) ([]byte, *logLineContent) {
+	if !present {
+		return nil, nil
+	}
+	if content.oversized {
+		stored := content
+		return nil, &stored
+	}
+	if content.full == nil {
+		return []byte{}, nil
+	}
+	return content.full, nil
 }
 
 // matchesPrevious reports whether index is in the replayed prefix. Only a
@@ -244,16 +427,17 @@ func appendReplayLine(lines [][sha256.Size]byte, start *int, line [sha256.Size]b
 // of occurrences is found. Only a clean EOF commits replay, count, and
 // partial state; a non-EOF transport error rolls the scan back.
 func scanLogStream(ctx context.Context, stream io.ReadCloser, match func(string) int, occurrences int, replay logReplay) logScanResult {
-	return scanLogStreamTarget(ctx, nil, stream, match, occurrences, replay)
+	return scanLogStreamTarget(ctx, nil, stream, newLogLineMatcher(match), occurrences, replay)
 }
 
-func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadCloser, match func(string) int, occurrences int, replay logReplay) logScanResult {
+func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadCloser, matcher logLineMatcher, occurrences int, replay logReplay) logScanResult {
 	results := make(chan logScanResult, 1)
 	var matched atomic.Bool
 	go func() {
 		reader := bufio.NewReader(stream)
 		var lines [][sha256.Size]byte
-		partial := replay.partial
+		partial, partialPresent := replay.partialContent()
+		replayPartial, replayHasPartial := replay.partialContent()
 		partialCount := replay.partialCount
 		lineStart := 0
 		observedLines := 0
@@ -261,6 +445,7 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 		count := replay.count
 		replaying := true
 		result := func(found, committed bool, scanErr, terminalErr error) logScanResult {
+			partialBytes, partialLine := partialResultFields(partial, partialPresent)
 			res := logScanResult{
 				found:        found,
 				committed:    committed,
@@ -270,7 +455,8 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 				lines:        lines,
 				lineStart:    lineStart,
 				lineCount:    lineCount,
-				partial:      partial,
+				partial:      partialBytes,
+				partialLine:  partialLine,
 				partialCount: partialCount,
 			}
 			if !committed && !found {
@@ -279,39 +465,41 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 				res.lineStart = replay.previousStart
 				res.lineCount = replay.previousLines
 				res.partial = replay.partial
+				res.partialLine = replay.partialLine
 				res.partialCount = replay.partialCount
 			}
 			return res
 		}
+		clearPartial := func() {
+			partial = logLineContent{}
+			partialPresent = false
+			partialCount = 0
+		}
 		for {
-			line, complete, err := readLogLine(reader)
+			read := readLogLine(reader)
+			line, complete, err := read.line, read.complete, read.err
 			if complete {
-				hash := sha256.Sum256(line)
+				hash := line.fingerprint()
 				replayed := false
 				if replaying {
 					switch {
 					case replay.matchesPrevious(observedLines, hash):
 						replayed = true
-						if replay.partial != nil && observedLines == replay.previousLines-1 {
+						if replayHasPartial && observedLines == replay.previousLines-1 {
 							// The committed unterminated tail arrived
 							// terminated; its occurrences are already counted.
-							partial, partialCount = nil, 0
+							clearPartial()
 						}
-					case replay.partial != nil &&
+					case replayHasPartial &&
 						observedLines == replay.previousLines-1 &&
-						bytes.HasPrefix(line, replay.partial):
+						hasLogLinePrefix(line, replayPartial):
 						// The committed unterminated tail grew into a complete
 						// line. It occupies the history slot of the fragment
 						// rather than adding a line.
-						logical, reconcileErr := reconcileLogLine(replay.partial, line)
-						if reconcileErr != nil {
-							results <- result(false, false, reconcileErr, nil)
-							return
-						}
-						delta, _ := logMatchProgress(match, string(logical), replay.partialCount)
+						delta, _ := logMatchProgress(matcher, line, replay.partialCount)
 						count += delta
-						hash = sha256.Sum256(logical)
-						partial, partialCount = nil, 0
+						hash = line.fingerprint()
+						clearPartial()
 						lineCount = replay.previousLines
 						replayed = true
 					default:
@@ -321,14 +509,14 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 						// replayed now, so drop the occurrences already
 						// counted for it instead of inheriting a stale match.
 						// A tail already resolved by a replayed line has
-						// partial == nil and keeps its occurrences.
-						if partial != nil {
+						// no present partial and keeps its occurrences.
+						if partialPresent {
 							count -= partialCount
 							if count < 0 {
 								count = 0
 							}
 						}
-						partial, partialCount = nil, 0
+						clearPartial()
 					}
 				}
 				if replayed {
@@ -337,14 +525,8 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 				} else {
 					canCount := replay.count == 0 || observedLines >= replay.previousLines
 					if canCount {
-						logical, reconcileErr := reconcileLogLine(partial, line)
-						if reconcileErr != nil {
-							results <- result(false, false, reconcileErr, nil)
-							return
-						}
-						partial, partialCount = nil, 0
-						count += match(string(logical))
-						hash = sha256.Sum256(logical)
+						count += matcher.match(line)
+						hash = line.fingerprint()
 					}
 					// Advance the append-only history even when a match is
 					// conservatively skipped. Keeping lineCount and the
@@ -354,13 +536,6 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 					lines = appendReplayLine(lines, &lineStart, hash)
 					observedLines++
 				}
-			} else if line != nil && !errors.Is(err, io.EOF) {
-				var reconcileErr error
-				partial, reconcileErr = reconcileLogLine(partial, line)
-				if reconcileErr != nil {
-					results <- result(false, false, reconcileErr, nil)
-					return
-				}
 			}
 			if err != nil {
 				if isPermanentCheckError(err) || isTerminalStreamError(err) {
@@ -369,29 +544,28 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 				}
 				if errors.Is(err, io.EOF) {
 					committed := observedLines >= replay.previousLines
-					if !complete && line != nil {
+					if read.present && !complete {
+						// readLogLine already stripped a trailing CR from
+						// this unterminated final fragment (#421).
 						switch {
 						case replaying &&
-							replay.partial != nil &&
+							replayHasPartial &&
 							observedLines == replay.previousLines-1 &&
-							bytes.HasPrefix(normalizeLogPartial(line), replay.partial):
-							merged, reconcileErr := reconcileLogLine(replay.partial, normalizeLogPartial(line))
-							if reconcileErr != nil {
-								results <- result(false, false, reconcileErr, nil)
-								return
-							}
-							merged = normalizeLogPartial(merged)
-							delta, total := logMatchProgress(match, string(merged), replay.partialCount)
+							hasLogLinePrefix(line, replayPartial):
+							delta, total := logMatchProgress(matcher, line, replay.partialCount)
 							count += delta
-							partial, partialCount = merged, total
-							lines = appendReplayLine(lines, &lineStart, sha256.Sum256(merged))
+							partial = line
+							partialPresent = true
+							partialCount = total
+							lines = appendReplayLine(lines, &lineStart, line.fingerprint())
 							lineCount = replay.previousLines
 							committed = true
 						case observedLines >= replay.previousLines:
-							partial = normalizeLogPartial(line)
-							partialCount = match(string(partial))
+							partial = line
+							partialPresent = true
+							partialCount = matcher.match(partial)
 							count += partialCount
-							lines = appendReplayLine(lines, &lineStart, sha256.Sum256(partial))
+							lines = appendReplayLine(lines, &lineStart, partial.fingerprint())
 							lineCount++
 							committed = true
 						default:
@@ -406,7 +580,7 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 					// rejects, so only the lifecycle probe may turn
 					// finalMatch into readiness.
 					res := result(false, committed, nil, nil)
-					res.finalMatch = res.partial != nil && res.count >= occurrences
+					res.finalMatch = (res.partial != nil || res.partialLine != nil) && res.count >= occurrences
 					results <- res
 					return
 				}
@@ -587,66 +761,163 @@ func cancelLogScanResult(result logScanResult) logScanResult {
 // with the line's full occurrence count for the next reconnect. The delta can
 // be negative: a pattern such as "foo$" matches the fragment but not the
 // eventual "foobar" line.
-func logMatchProgress(match func(string) int, line string, counted int) (delta, total int) {
-	total = match(line)
+func logMatchProgress(matcher logLineMatcher, line logLineContent, counted int) (delta, total int) {
+	total = matcher.match(line)
 	return total - counted, total
 }
 
-// readLogLine returns bufio.ScanLines-compatible text: a line terminator is
-// removed and CRLF drops its carriage return. Data before a clean EOF is
-// returned as an unterminated fragment so a reconnect can finish it; a nil
-// line with a non-EOF error is an incomplete transport fragment.
-func readLogLine(reader *bufio.Reader) ([]byte, bool, error) {
-	var line []byte
+// logLineBuilder frames one logical line while retaining at most
+// maxLogLineSize bytes. Once a line exceeds that budget it keeps the first and
+// last oversizedLogLineWindow bytes, which are disjoint because the line is
+// then longer than 2*window.
+type logLineBuilder struct {
+	full      []byte
+	prefix    []byte
+	suffix    []byte
+	size      int
+	oversized bool
+}
+
+func (b *logLineBuilder) append(chunk []byte) {
+	if len(chunk) == 0 {
+		return
+	}
+	if !b.oversized {
+		if b.size+len(chunk) <= maxLogLineSize {
+			b.full = append(b.full, chunk...)
+			b.size += len(chunk)
+			return
+		}
+		total := b.size + len(chunk)
+		b.prefix = make([]byte, oversizedLogLineWindow)
+		copied := copy(b.prefix, b.full)
+		copy(b.prefix[copied:], chunk)
+		b.suffix = make([]byte, oversizedLogLineWindow)
+		fromChunk := len(chunk)
+		if fromChunk > oversizedLogLineWindow {
+			fromChunk = oversizedLogLineWindow
+		}
+		copy(b.suffix[oversizedLogLineWindow-fromChunk:], chunk[len(chunk)-fromChunk:])
+		remaining := oversizedLogLineWindow - fromChunk
+		fromFull := len(b.full)
+		if fromFull > remaining {
+			fromFull = remaining
+		}
+		copy(b.suffix[remaining-fromFull:remaining], b.full[len(b.full)-fromFull:])
+		b.size = total
+		b.oversized = true
+		b.full = nil
+		return
+	}
+	b.size += len(chunk)
+	if len(chunk) >= oversizedLogLineWindow {
+		copy(b.suffix, chunk[len(chunk)-oversizedLogLineWindow:])
+		return
+	}
+	shift := len(chunk)
+	copy(b.suffix, b.suffix[shift:])
+	copy(b.suffix[oversizedLogLineWindow-shift:], chunk)
+}
+
+func (b *logLineBuilder) build() logLineContent {
+	if b.oversized {
+		return logLineContent{
+			prefix:    b.prefix,
+			suffix:    b.suffix,
+			size:      b.size,
+			oversized: true,
+		}
+	}
+	return logLineContent{full: b.full, size: b.size}
+}
+
+type readLogLineResult struct {
+	line     logLineContent
+	complete bool
+	present  bool
+	err      error
+}
+
+// readLogLine returns Scanner-compatible line content: a line terminator is
+// removed and CRLF drops its carriage return. A trailing CR on an unterminated
+// EOF fragment is dropped so a reconnect that replays the finished CRLF line
+// can match it (#421). Lines longer than maxLogLineSize are not errors; their
+// middle is skipped by logLineBuilder.
+func readLogLine(reader *bufio.Reader) readLogLineResult {
+	var builder logLineBuilder
+	// pending keeps the last few raw bytes so a terminator split across reads
+	// (for example a CRLF boundary) is stripped before the content is framed.
+	var pending []byte
+	sawData := false
 	for {
 		fragment, err := reader.ReadSlice('\n')
-		if len(line)+len(fragment) > maxLogLineSize {
-			return nil, false, errLogLineTooLong
+		if len(fragment) > 0 {
+			sawData = true
+			pending = append(pending, fragment...)
+			if over := len(pending) - 3; over > 0 {
+				builder.append(pending[:over])
+				copy(pending, pending[over:])
+				pending = pending[:3]
+			}
 		}
-		line = append(line, fragment...)
 		if err == nil {
-			return dropLogLineTerminator(line), true, nil
+			if n := len(pending); n > 0 && pending[n-1] == '\n' {
+				pending = pending[:n-1]
+				if n := len(pending); n > 0 && pending[n-1] == '\r' {
+					pending = pending[:n-1]
+				}
+			}
+			builder.append(pending)
+			return readLogLineResult{line: builder.build(), complete: true, present: sawData}
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
 		if errors.Is(err, io.EOF) {
-			if line == nil {
-				return nil, false, err
+			if !sawData {
+				return readLogLineResult{err: err}
 			}
-			return line, false, err
+			if n := len(pending); n > 0 && pending[n-1] == '\r' {
+				pending = pending[:n-1]
+			}
+			builder.append(pending)
+			return readLogLineResult{line: builder.build(), present: true, err: err}
 		}
-		return line, false, err
+		if !sawData {
+			return readLogLineResult{err: err}
+		}
+		builder.append(pending)
+		return readLogLineResult{line: builder.build(), present: true, err: err}
 	}
 }
 
-func dropLogLineTerminator(line []byte) []byte {
-	line = bytes.TrimSuffix(line, []byte{'\n'})
-	line = bytes.TrimSuffix(line, []byte{'\r'})
-	return line
-}
-
-// normalizeLogPartial strips a trailing CR that is an incomplete CRLF
-// terminator. Completed lines already drop that CR via dropLogLineTerminator;
-// without this, a reconnect that replays the finished CRLF line cannot match
-// the committed fragment by fingerprint or prefix (#421).
-func normalizeLogPartial(line []byte) []byte {
-	return bytes.TrimSuffix(line, []byte{'\r'})
-}
-
-// reconcileLogLine carries an incomplete transport prefix into a completed
-// logical line. A replayed line already starts with that prefix, so it
-// replaces the carried bytes rather than duplicating them.
-func reconcileLogLine(partial, observed []byte) ([]byte, error) {
-	if len(partial) > 0 && bytes.HasPrefix(observed, partial) {
-		return observed, nil
+// hasLogLinePrefix reports whether partial is a prefix of observed. Only the
+// retained windows are available for oversized content.
+func hasLogLinePrefix(observed, partial logLineContent) bool {
+	if partial.size == 0 {
+		return true
 	}
-	if len(partial)+len(observed) > maxLogLineSize {
-		return nil, errLogLineTooLong
+	if !partial.oversized {
+		if !observed.oversized {
+			return len(observed.full) >= len(partial.full) &&
+				bytes.Equal(observed.full[:len(partial.full)], partial.full)
+		}
+		if observed.size < partial.size {
+			return false
+		}
+		if len(partial.full) <= len(observed.prefix) {
+			return bytes.Equal(observed.prefix[:len(partial.full)], partial.full)
+		}
+		return bytes.Equal(observed.prefix, partial.full[:len(observed.prefix)])
 	}
-	line := make([]byte, 0, len(partial)+len(observed))
-	line = append(line, partial...)
-	return append(line, observed...), nil
+	if !observed.oversized || observed.size < partial.size {
+		return false
+	}
+	if observed.size == partial.size {
+		return bytes.Equal(observed.prefix, partial.prefix) &&
+			bytes.Equal(observed.suffix, partial.suffix)
+	}
+	return bytes.Equal(observed.prefix, partial.prefix)
 }
 
 type logSettleRead struct {
@@ -884,7 +1155,7 @@ func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 	defer cancel()
 	what := fmt.Sprintf("wait for log %q", s.pattern)
 
-	var match func(line string) int
+	var matcher logLineMatcher
 	if s.isRegexp {
 		re, err := regexp.Compile(s.pattern)
 		if err != nil {
@@ -895,9 +1166,27 @@ func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 				Reason:   err.Error(),
 			}
 		}
-		match = func(line string) int { return len(re.FindAllString(line, -1)) }
+		parsed, err := syntax.Parse(s.pattern, syntax.Perl)
+		if err != nil {
+			return &ConfigError{
+				Strategy: "ForLog",
+				Field:    "pattern",
+				Value:    s.pattern,
+				Reason:   err.Error(),
+			}
+		}
+		matcher = logLineMatcher{
+			full:      func(line string) int { return len(re.FindAllString(line, -1)) },
+			oversized: oversizedRegexpMatcher(re, regexpEdgeAssertsOf(parsed)),
+		}
 	} else {
-		match = func(line string) int { return strings.Count(line, s.pattern) }
+		matcher = logLineMatcher{
+			full: func(line string) int { return strings.Count(line, s.pattern) },
+			oversized: func(prefix, suffix []byte) int {
+				return strings.Count(string(prefix), s.pattern) +
+					strings.Count(string(suffix), s.pattern)
+			},
+		}
 	}
 
 	var replay logReplay
@@ -937,7 +1226,7 @@ func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 				// still active: reconnect like a transient stream failure.
 			}
 		} else {
-			result := scanLogStreamTarget(waitCtx, target, stream, match, s.occurrences, replay)
+			result := scanLogStreamTarget(waitCtx, target, stream, matcher, s.occurrences, replay)
 			finalMatch = result.finalMatch
 			if terminalWaitState(result.state) {
 				_ = stream.Close()
@@ -971,6 +1260,7 @@ func (s *LogStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 					previousLines: result.lineCount,
 					count:         result.count,
 					partial:       result.partial,
+					partialLine:   result.partialLine,
 					partialCount:  result.partialCount,
 				}
 			}

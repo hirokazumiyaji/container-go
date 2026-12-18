@@ -195,6 +195,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest instead of unrelated local image IDs, and report the full
   os/architecture/variant platform (including the default arm64 `v8` variant)
   from `ImageManifestDescriptor.platform` in `InspectInfo.Platform` (#447).
+- Build for Solaris, illumos, and AIX (`aix/ppc64`). Environment-file and reaper
+  locks use the shared name-lock `flock` helpers, with a non-blocking `fcntl`
+  record-lock fallback on AIX; reaper process handling matches the Unix targets
+  `internal/cli` supports and falls back to killing only the direct child on
+  other targets, including AIX; and tests use `unix.Mkfifo` where
+  `syscall.Mkfifo` is unavailable. AIX is build-only: its `fcntl` locks are
+  process-scoped, so in-process exclusion is not guaranteed, and CI
+  cross-builds and vets `solaris/amd64`, `illumos/amd64`, and `aix/ppc64`
+  without running their tests (#472).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave
@@ -253,8 +262,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when one omits a redundant tag.
 - Align the `copy_open_unix.go` build constraints with `copy_open_posix.go` so
   every host that builds the POSIX copy helpers also defines `openCopyFile`.
-  DragonFly BSD and illumos now build; AIX and Solaris still fail elsewhere
-  because `env_lock_unix.go` uses `syscall.Flock`.
+  DragonFly BSD and illumos now build.
 - Reuse a running dynamic inspect snapshot for Docker `--network=host` and
   port-less containers. Host networking reports no container IP or host
   binding, so the 1-second cache previously never hit and every `Host`,

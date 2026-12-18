@@ -20,7 +20,7 @@ func ensureEnvFileSecurity() error {
 }
 
 func acquireEnvFileLock(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	return flockFile(int(f.Fd()), lockExclusiveNonBlocking)
 }
 
 func acquireEnvFileRootLock(f *os.File) error {
@@ -64,29 +64,29 @@ func acquireEnvFileRootLockContext(ctx context.Context, f *os.File) error {
 }
 
 func tryAcquireEnvFileRootLock(f *os.File) (bool, error) {
-	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	err := flockFile(int(f.Fd()), lockExclusiveNonBlocking)
 	if err == nil {
 		return true, nil
 	}
-	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EINTR) {
+	if lockWouldBlock(err) || errors.Is(err, syscall.EINTR) {
 		return false, nil
 	}
 	return false, err
 }
 
 func tryAcquireEnvFileLock(f *os.File) (bool, error) {
-	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	err := flockFile(int(f.Fd()), lockExclusiveNonBlocking)
 	if err == nil {
 		return true, nil
 	}
-	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+	if lockWouldBlock(err) {
 		return false, nil
 	}
 	return false, err
 }
 
 func releaseEnvFileLock(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return flockFile(int(f.Fd()), lockUnlock)
 }
 
 func chmodEnvDirectory(path string) error {

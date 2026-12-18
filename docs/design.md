@@ -1597,7 +1597,15 @@ module requires Go 1.26+).
 `govulncheck`, and the Docker integration matrix. Apple Container
 integration remains local because its service and host requirements are
 not available in those runners. The cross-platform job also runs unit tests
-and tagged vet on `windows-latest` and `macos-latest`.
+and tagged vet on `windows-latest` and `macos-latest`. The cross-build job
+builds and vets `solaris/amd64`, `illumos/amd64`, and `aix/ppc64` on
+`ubuntu-latest` without running their tests. AIX (`aix/ppc64`) is build-only:
+the package compiles and vets there, but its tests are not executed and runtime
+support is not claimed. AIX has no `flock(2)`, so the build uses process-scoped
+non-blocking `fcntl` record locks: two descriptors in one process can both
+acquire the lock, and closing or unlocking either releases the lock for the
+whole process. Reaper teardown on AIX falls back to terminating the direct
+child.
 `CONTAINERGO_BACKEND=apple` or `CONTAINERGO_BACKEND=docker` can select one
 backend locally.
 

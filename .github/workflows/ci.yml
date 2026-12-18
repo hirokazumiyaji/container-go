@@ -85,6 +85,40 @@ jobs:
       # handling.
       - run: go test -race -run 'NameLock|EnvLock|EnvFile|Reaper|Process|Job|Stream|Copy' . ./internal/cli
 
+  # Solaris, illumos, and AIX cannot run their tests on the Linux runner, but
+  # they must still compile: direct syscall or build-tag mistakes in shared
+  # Unix helpers previously broke these targets without any CI signal. Vet
+  # type-checks the test files as well, so the test build constraints stay
+  # honest. The matrix pins GOOS/GOARCH because AIX is only supported on
+  # ppc64.
+  cross-build:
+    name: ${{ matrix.goos }}/${{ matrix.goarch }} build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: solaris
+            goarch: amd64
+          - goos: illumos
+            goarch: amd64
+          - goos: aix
+            goarch: ppc64
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: stable
+      - run: go build ./...
+      - run: go vet ./...
+
   # Unit tests run against a fake CLI runner, so the cheaper Linux
   # runner is enough; integration tests need real Apple Container and
   # run locally via `make integration`.

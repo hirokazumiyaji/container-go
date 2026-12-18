@@ -772,6 +772,12 @@ type WriterRunner interface {
 
 **CI**：`.github/workflows/ci.yml` は `ubuntu-latest` で Go 1.26.0 と安定版 Go を使い、ユニットテスト、race テスト、lint、`govulncheck`、Docker 統合テストを実行する。
 cross-platform job は `windows-latest` と `macos-latest` でもユニットテストと integration tag 付き vet を実行する。
+cross-build job は `ubuntu-latest` で `solaris/amd64`、`illumos/amd64`、`aix/ppc64` を build と vet し、テストは実行しない。
+AIX (`aix/ppc64`) は build-only で、テストは実行せず実行時サポートも主張しない。
+AIX には `flock(2)` がないため、process 単位の非ブロッキング `fcntl` record lock を
+使う（同じ process の 2 つの descriptor が両方 lock でき、どちらかの close/unlock で
+process 全体の lock が解放される）。reaper の teardown は直接の子だけを終了する
+fallback になる。
 Apple Container 統合テストは必要なサービスとホスト環境がないためローカルで実行する。
 Windows の Docker copy-out は Go 1.26 以上と Docker client/server 29.7.0 以上を使って手動で統合テストする。
 ローカルでは `CONTAINERGO_BACKEND=apple` または `CONTAINERGO_BACKEND=docker` でバックエンドを 1 つだけ実行できる。

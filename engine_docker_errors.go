@@ -21,6 +21,7 @@ const (
 	dockerStderrNotFound     = "not found"
 	dockerStderrNoSuchObj    = "no such object"
 	dockerStderrNoSuchCtr    = "no such container"
+	dockerStderrCannotKill   = "cannot kill container: "
 )
 
 type dockerContextUnavailableError struct {
@@ -219,6 +220,11 @@ func (dockerEngine) containerMissing(err error) bool {
 		}) {
 			return true
 		}
+		if command == "kill" && hasCLIErrorLine(err, func(line string) bool {
+			return dockerKillContainerMissingLine(line, target)
+		}) {
+			return true
+		}
 		// Older Docker clients used a target-qualified generic phrase for
 		// rm. Keep that narrow fallback; it is not used for exec/logs,
 		// whose stderr may be application output.
@@ -231,4 +237,21 @@ func (dockerEngine) containerMissing(err error) bool {
 		return false
 	}
 	return false
+}
+
+// dockerKillContainerMissingLine matches Docker 29's kill response for an
+// absent container: "cannot kill container: <target>: No such container:
+// <target>". Both references must name the operation target so the wording
+// cannot classify a kill for another container or another operation.
+func dockerKillContainerMissingLine(line, target string) bool {
+	rest, ok := strings.CutPrefix(line, dockerStderrCannotKill)
+	if !ok {
+		return false
+	}
+	container, rest, ok := strings.Cut(rest, ": ")
+	if !ok || !cliTargetListMatches(container, target) {
+		return false
+	}
+	noSuch, ok := strings.CutPrefix(rest, dockerStderrNoSuchCtr+":")
+	return ok && cliTargetListMatches(noSuch, target)
 }

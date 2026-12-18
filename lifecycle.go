@@ -61,7 +61,7 @@ func (c *Container) Stop(ctx context.Context, timeout *time.Duration) error {
 	_, _, err = c.runner.Run(stopCtx, args...)
 	if err != nil {
 		c.clearAttachTeardown(teardown)
-		return c.classifyOperation(ctx, err, "stop")
+		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "stop"), "stop", target, c.id)
 	}
 	c.stopAttachedTarget(teardown)
 	c.clearDynamic()

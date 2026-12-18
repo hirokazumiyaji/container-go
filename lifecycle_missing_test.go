@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ func TestLifecycleMissingContainerClassification(t *testing.T) {
 	dockerCases := []struct {
 		name       string
 		failPrefix string
+		failStderr string
 		run        func(*Container) error
 	}{
 		{name: "start", failPrefix: "start", run: func(c *Container) error { return c.Start(ctx) }},
@@ -42,8 +44,12 @@ func TestLifecycleMissingContainerClassification(t *testing.T) {
 			timeout := 5 * time.Second
 			return c.Restart(ctx, &timeout)
 		}},
-		{name: "kill", failPrefix: "kill", run: func(c *Container) error { return c.Kill(ctx, "") }},
-		{name: "kill signal", failPrefix: "kill", run: func(c *Container) error { return c.Kill(ctx, "SIGTERM") }},
+		{name: "stop", failPrefix: "stop", failStderr: dockerMissingFixtureStderr(t, "stop", dockerFixtureID),
+			run: func(c *Container) error { return c.Stop(ctx, nil) }},
+		{name: "kill", failPrefix: "kill", failStderr: dockerMissingFixtureStderr(t, "kill", dockerFixtureID),
+			run: func(c *Container) error { return c.Kill(ctx, "") }},
+		{name: "kill signal", failPrefix: "kill", failStderr: dockerMissingFixtureStderr(t, "kill", dockerFixtureID),
+			run: func(c *Container) error { return c.Kill(ctx, "SIGTERM") }},
 		{name: "pause", failPrefix: "pause", run: func(c *Container) error { return c.Pause(ctx) }},
 		{name: "unpause", failPrefix: "unpause", run: func(c *Container) error { return c.Unpause(ctx) }},
 	}
@@ -51,7 +57,10 @@ func TestLifecycleMissingContainerClassification(t *testing.T) {
 		t.Run("docker "+tc.name, func(t *testing.T) {
 			f := newDockerTestRunner()
 			f.failPrefix = tc.failPrefix
-			f.failStderr = dockerMissing
+			f.failStderr = tc.failStderr
+			if f.failStderr == "" {
+				f.failStderr = dockerMissing
+			}
 			ctr := newDockerLifecycleContainer(f)
 
 			err := tc.run(ctr)
@@ -75,6 +84,8 @@ func TestLifecycleMissingContainerClassification(t *testing.T) {
 			run: func(c *Container) error { return c.Kill(ctx, "") }},
 		{name: "kill signal", failPrefix: "kill", failStderr: appleKillMissing,
 			run: func(c *Container) error { return c.Kill(ctx, "SIGTERM") }},
+		{name: "stop", failPrefix: "stop", failStderr: readApple13Fixture(t, "apple_1.3_stop_notfound.txt"),
+			run: func(c *Container) error { return c.Stop(ctx, nil) }},
 	}
 	for _, tc := range appleCases {
 		t.Run("apple "+tc.name, func(t *testing.T) {
@@ -89,6 +100,20 @@ func TestLifecycleMissingContainerClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dockerMissingFixtureStderr loads the verified Docker 29 stderr for an
+// operation from the shared fixture and rewrites the fixture's target to the
+// container under test.
+func dockerMissingFixtureStderr(t *testing.T, operation, target string) string {
+	t.Helper()
+	for _, fixture := range loadBackendStderrFixtures(t, "cli_stderr_docker_29.json") {
+		if fixture.Operation == operation && fixture.ContainerMissing {
+			return strings.ReplaceAll(fixture.Stderr, "myctr", target)
+		}
+	}
+	t.Fatalf("cli_stderr_docker_29.json has no missing-container %s fixture", operation)
+	return ""
 }
 
 func TestLifecycleCommandTargetExtraction(t *testing.T) {

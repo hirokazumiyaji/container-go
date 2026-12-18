@@ -50,7 +50,7 @@ type ExitStrategy struct {
 //
 // ForExit needs a target implementing the optional ExitCodeTarget interface;
 // the container adapter does. A custom target without it fails immediately
-// with a *ConfigError. Use ForExit directly, not inside ForAll or ForAny:
+// with a *ConfigError. Validate rejects ForExit inside ForAll or ForAny:
 // those composites require the container to be running after every child
 // succeeds.
 func ForExit() *ExitStrategy {

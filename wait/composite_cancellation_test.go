@@ -43,16 +43,8 @@ func TestForAllCancellationPrecedesLifecycleProbe(t *testing.T) {
 func TestCompositeCancellationPrecedesEmptyFastPath(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cases := map[string]Strategy{
-		"all": ForAll(),
-		"any": ForAny(),
-	}
-	for name, strategy := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := strategy.WaitUntilReady(ctx, newLifecycleTarget(StateRunning)); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want context.Canceled", err)
-			}
-		})
+	if err := ForAll().WaitUntilReady(ctx, newLifecycleTarget(StateRunning)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 }
 

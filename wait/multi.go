@@ -183,9 +183,9 @@ type AnyStrategy struct {
 	startupTimeout time.Duration
 }
 
-// ForAny waits until one of the strategies succeeds. The composite owns a copy
-// of the supplied slice, so the caller cannot replace a child after
-// construction.
+// ForAny waits until one of the strategies succeeds. It requires at least one
+// strategy; Validate rejects an empty ForAny. The composite owns a copy of the
+// supplied slice, so the caller cannot replace a child after construction.
 func ForAny(strategies ...Strategy) *AnyStrategy {
 	return &AnyStrategy{strategies: slices.Clone(strategies)}
 }
@@ -218,6 +218,9 @@ func (s *AnyStrategy) DiagnosticValues() []string {
 }
 
 func (s *AnyStrategy) validate() error {
+	if len(s.strategies) == 0 {
+		return invalidConfigf("ForAny", "strategies", "", "must contain at least one strategy")
+	}
 	// Negative composite timeouts historically meant unbounded. Keep
 	// that compatibility while still validating every child.
 	return validateStrategies(s.strategies)
@@ -231,9 +234,6 @@ func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 	callerCtx := ctx
 	if err := callerCtx.Err(); err != nil {
 		return newWaitError("wait for any: caller context ended before waiting", err)
-	}
-	if len(s.strategies) == 0 {
-		return nil
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)

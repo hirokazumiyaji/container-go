@@ -933,10 +933,18 @@ func TestForExecRejectsEmptyCommand(t *testing.T) {
 	}
 }
 
-func TestForAnyEmptyStrategiesReturnsImmediately(t *testing.T) {
+func TestForAnyEmptyStrategiesIsConfigurationError(t *testing.T) {
 	ctx := context.Background()
 	target := newFakeTarget()
-	if err := ForAny().WaitUntilReady(ctx, target); err != nil {
-		t.Fatalf("ForAny() with no strategies returned error: %v, want nil", err)
+	err := ForAny().WaitUntilReady(ctx, target)
+	if err == nil || !errors.Is(err, ErrInvalidConfiguration) {
+		t.Fatalf("ForAny() with no strategies error = %v, want ErrInvalidConfiguration", err)
+	}
+	var configErr *ConfigError
+	if !errors.As(err, &configErr) || configErr.Strategy != "ForAny" {
+		t.Fatalf("error = %v, want a ForAny *ConfigError", err)
+	}
+	if got := target.stateCalls.Load(); got != 0 {
+		t.Fatalf("State calls = %d, want no lifecycle probe", got)
 	}
 }

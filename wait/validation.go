@@ -170,10 +170,29 @@ func isNilStrategy(strategy Strategy) bool {
 	}
 }
 
+// validateStrategies validates composite children recursively and rejects a
+// child that waits for the container to stop. ForAll and ForAny require the
+// container to be running after every child succeeds, so such a child can
+// never satisfy the composite's lifecycle check.
 func validateStrategies(strategies []Strategy) error {
 	for i, strategy := range strategies {
 		if err := validateStrategy(strategy); err != nil {
 			return fmt.Errorf("strategy %d: %w", i, err)
+		}
+		if err := rejectExitWaitStrategy(strategy); err != nil {
+			return fmt.Errorf("strategy %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func rejectExitWaitStrategy(strategy Strategy) error {
+	switch s := strategy.(type) {
+	case *ExitStrategy:
+		return invalidConfigf("ForExit", "composite", "", "must not be used inside ForAll or ForAny")
+	case *FuncStrategy:
+		if !s.exitCheck {
+			return invalidConfigf("ForFunc", "exit check", "false", "must be enabled inside ForAll or ForAny")
 		}
 	}
 	return nil

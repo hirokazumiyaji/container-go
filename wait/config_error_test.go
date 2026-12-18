@@ -343,3 +343,123 @@ func TestValidateRedactsRealConfigErrorValues(t *testing.T) {
 		t.Fatalf("ConfigError.Value = %q, must not echo the rejected pattern", configErr.Value)
 	}
 }
+
+// ForAll and ForAny require the container to be running after every child
+// succeeds, so a child that waits for the container to stop can never satisfy
+// the composite. Validate must reject it statically, at any depth.
+func TestValidateRejectsExitWaitStrategiesInComposites(t *testing.T) {
+	noop := func(context.Context, Target) error { return nil }
+	noExitCheck := ForFunc(noop).WithExitCheck(false)
+	tests := []struct {
+		name     string
+		strategy Strategy
+		want     string
+	}{
+		{
+			name:     "ForAll ForExit",
+			strategy: ForAll(ForExit()),
+			want:     "ForExit",
+		},
+		{
+			name:     "ForAny ForExit",
+			strategy: ForAny(ForExit()),
+			want:     "ForExit",
+		},
+		{
+			name:     "ForAll nested ForAny ForExit",
+			strategy: ForAll(ForAny(ForExit())),
+			want:     "ForExit",
+		},
+		{
+			name:     "ForAny nested ForAll ForExit",
+			strategy: ForAny(ForAll(ForExit())),
+			want:     "ForExit",
+		},
+		{
+			name:     "ForAll ForExit after another child",
+			strategy: ForAll(ForHTTP("/"), ForExit()),
+			want:     "ForExit",
+		},
+		{
+			name:     "ForAll ForFunc without exit check",
+			strategy: ForAll(noExitCheck),
+			want:     "ForFunc",
+		},
+		{
+			name:     "ForAny ForFunc without exit check",
+			strategy: ForAny(noExitCheck),
+			want:     "ForFunc",
+		},
+		{
+			name:     "ForAll nested ForAny ForFunc without exit check",
+			strategy: ForAll(ForAny(noExitCheck)),
+			want:     "ForFunc",
+		},
+		{
+			name:     "ForAny nested ForAll ForFunc without exit check",
+			strategy: ForAny(ForAll(noExitCheck)),
+			want:     "ForFunc",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := func(t *testing.T, err error) {
+				t.Helper()
+				if err == nil || !errors.Is(err, ErrInvalidConfiguration) {
+					t.Fatalf("error = %v, want ErrInvalidConfiguration", err)
+				}
+				var configErr *ConfigError
+				if !errors.As(err, &configErr) {
+					t.Fatalf("error = %T, want *ConfigError", err)
+				}
+				if configErr.Strategy != tt.want {
+					t.Errorf("Strategy = %q, want %q", configErr.Strategy, tt.want)
+				}
+			}
+
+			check(t, Validate(tt.strategy))
+
+			target := newFakeTarget()
+			check(t, tt.strategy.WaitUntilReady(context.Background(), target))
+			if got := target.stateCalls.Load(); got != 0 {
+				t.Errorf("State calls = %d, want no lifecycle probe", got)
+			}
+		})
+	}
+}
+
+func TestValidateAllowsForFuncWithExitCheckInComposite(t *testing.T) {
+	noop := func(context.Context, Target) error { return nil }
+	for name, strategy := range map[string]Strategy{
+		"direct":       ForFunc(noop),
+		"explicit":     ForAll(ForFunc(noop).WithExitCheck(true)),
+		"nested":       ForAny(ForAll(ForFunc(noop).WithExitCheck(true))),
+		"empty ForAll": ForAll(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := Validate(strategy); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+		})
+	}
+}
+
+// ForAny with no children used to succeed immediately, which hid a slice
+// that became empty while a composition was assembled. It is invalid
+// configuration, like the other statically broken Wait calls.
+func TestValidateRejectsEmptyForAny(t *testing.T) {
+	err := Validate(ForAny())
+	if err == nil || !errors.Is(err, ErrInvalidConfiguration) {
+		t.Fatalf("Validate error = %v, want ErrInvalidConfiguration", err)
+	}
+	var configErr *ConfigError
+	if !errors.As(err, &configErr) {
+		t.Fatalf("error = %T, want *ConfigError", err)
+	}
+	if configErr.Strategy != "ForAny" {
+		t.Errorf("Strategy = %q, want ForAny", configErr.Strategy)
+	}
+	if !strings.Contains(err.Error(), "at least one strategy") {
+		t.Errorf("error = %q, want a missing-child reason", err)
+	}
+}

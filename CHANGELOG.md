@@ -356,6 +356,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strategy. Migrate `s.WithHeader("X-Tenant", tenant)` to
   `s = s.WithHeader("X-Tenant", tenant)` (the same applies to every builder,
   including `WithStartupTimeout` and `WithPollInterval`).
+- **Breaking:** `wait.Validate` rejects a zero-child `ForAny`, and rejects
+  `ForExit` and `ForFunc` with `WithExitCheck(false)` inside `ForAll` or
+  `ForAny` at any nesting depth. These configurations now return a
+  `*wait.ConfigError` instead of having an empty `ForAny` succeed immediately
+  or an exit-waiting composite child fail at runtime after the composite
+  lifecycle check requires the container to stay running.
 - Extract the reuse state machine and compatibility decision into the pure
   `internal/domain.DecideReuse` and `DecideReuseCompat` functions. `reuse.go`
   gathers inspect, ownership, image-identity, network, and port facts first,

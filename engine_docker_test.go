@@ -1061,7 +1061,7 @@ func TestDockerLifecycleArgs(t *testing.T) {
 		t.Errorf("inspectArgs = %v", got)
 	}
 	d := 10 * time.Second
-	if got, err := e.stopArgs("myctr", &d); err != nil || !slices.Equal(got, []string{"stop", "--time", "10", "myctr"}) {
+	if got, err := e.stopArgs("myctr", &d); err != nil || !slices.Equal(got, []string{"stop", "-t", "10", "myctr"}) {
 		t.Errorf("stopArgs = %v, %v", got, err)
 	}
 	if got := e.deleteArgs("myctr"); !slices.Equal(got, []string{"rm", "--force", "--volumes", "myctr"}) {

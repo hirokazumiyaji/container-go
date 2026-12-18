@@ -545,14 +545,17 @@ func materializeRunPlatform(cfg *config) {
 	cfg.platform = cfg.eng.defaultRunPlatform()
 }
 
-func stopArgsFor(id string, timeout *time.Duration, maxSeconds int64) ([]string, error) {
+// stopArgsFor builds the stop argv using the backend's timeout flag. Docker
+// accepts -t/--timeout and deprecated --time. Apple Container 1.x accepts
+// -t/--time but not --timeout, so Apple keeps --time intentionally.
+func stopArgsFor(id string, timeout *time.Duration, maxSeconds int64, timeoutFlag string) ([]string, error) {
 	args := []string{"stop"}
 	if timeout != nil {
 		seconds, err := stopTimeoutSeconds(*timeout, maxSeconds)
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "--time", strconv.FormatInt(seconds, 10))
+		args = append(args, timeoutFlag, strconv.FormatInt(seconds, 10))
 	}
 	return append(args, id), nil
 }

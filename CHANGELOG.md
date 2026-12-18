@@ -115,6 +115,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daemon-down responses), and cache probe results per target for one second so
   repeated failures in a wait loop no longer spawn a probe for every attempt
   (#467).
+- Derive the Docker default network from the inspected container platform and
+  cache package-level Docker metadata for up to five seconds, keyed by the
+  effective `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`,
+  `HOME`/`USERPROFILE`, runner binary, and runner environment. Repeated and
+  parallel package-level `Run` and `WithReuse` attaches no longer spawn
+  `docker context inspect` or `docker version` for every operation; an external
+  context switch or config edit may be observed up to five seconds late by
+  package-level operations (#465).
 
 ### Added
 

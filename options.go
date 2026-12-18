@@ -119,9 +119,8 @@ type config struct {
 	imageCache *imageCache
 
 	// dockerMeta carries the Client's Docker metadata cache into the
-	// operation. Package-level Run leaves it nil: caching across
-	// process-global calls could serve one target's answer to another
-	// after the environment changes.
+	// operation. Package-level Run leaves it nil and uses the short-TTL
+	// process cache keyed by the effective environment and runner.
 	dockerMeta *dockerMetadataCache
 
 	// imagePrepared is set when a reuse caller has completed its own

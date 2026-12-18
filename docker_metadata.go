@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -23,13 +25,28 @@ const (
 	// the limit keeps a caller that constructs engines directly from
 	// growing the map without bound.
 	dockerMetadataLimit = 64
+	// dockerProcessMetadataTTL bounds how long package-level operations
+	// reuse a Docker context or version answer without a Client cache. It is
+	// short so an external `docker context use` or config edit becomes visible
+	// quickly while repeated Runs and reuse attaches share one lookup.
+	dockerProcessMetadataTTL = 5 * time.Second
 )
+
+// dockerMetadataEntry is one cached metadata answer. keep pins the runner
+// whose identity contributed to the key so an opaque runner's address cannot
+// be reused by another runner while its answer is still cached.
+type dockerMetadataEntry struct {
+	value string
+	keep  any
+}
 
 // dockerMetadataCache collapses concurrent Docker metadata lookups with the
 // same key and briefly reuses their successful results. It caches the daemon
-// default network and the copy-out version capability. It is owned by a
-// Client (and carried by the handles that Client creates) rather than shared
-// process-wide, so unrelated targets cannot observe each other's answers.
+// default network, the Docker context endpoint, and the copy-out version
+// capability. A Client owns one cache and carries it to the handles it
+// creates; package-level operations share the shorter-lived process cache,
+// whose keys include the effective environment and runner identity so
+// unrelated targets never observe each other's answers.
 //
 // The bounded TTL map is the shared ttlCache; this type adds only the flight
 // group that collapses a concurrent miss onto one CLI invocation.
@@ -39,21 +56,40 @@ const (
 // caller's context still bounds its wait; the leader's context bounds the CLI
 // invocation itself.
 type dockerMetadataCache struct {
-	*ttlCache[string, string]
+	*ttlCache[string, dockerMetadataEntry]
 	flights flightGroup[string]
 }
 
 func newDockerMetadataCache(ttl time.Duration) *dockerMetadataCache {
 	return &dockerMetadataCache{
-		ttlCache: newTTLCache[string, string](ttl, dockerMetadataLimit),
+		ttlCache: newTTLCache[string, dockerMetadataEntry](ttl, dockerMetadataLimit),
 	}
 }
 
+// dockerProcessMetadata is the short-TTL process-level cache used by
+// package-level operations that carry no Client cache. Its keys include the
+// effective Docker environment, the runner identity, and the binary, so
+// unrelated targets never observe each other's answers.
+var dockerProcessMetadata = newDockerMetadataCache(dockerProcessMetadataTTL)
+
+// dockerMetadataFor selects the cache an operation should use. A Client's
+// cache stays isolated to that Client; package-level operations share the
+// process cache. An opaque runner without a fingerprintable identity bypasses
+// the process cache because its target cannot be keyed safely.
+func dockerMetadataFor(cache *dockerMetadataCache, runner cli.Runner) *dockerMetadataCache {
+	if cache != nil {
+		return cache
+	}
+	if dockerRunnerKey(runner) == "" {
+		return nil
+	}
+	return dockerProcessMetadata
+}
+
 // lookup returns a cached successful value for key, or runs fn once for all
-// concurrent callers with that key. A nil cache still runs fn, which keeps the
-// process-global Run path working without a package-level cache.
+// concurrent callers with that key. A nil cache still runs fn directly.
 func (c *dockerMetadataCache) lookup(ctx context.Context, key string, timeout time.Duration, fn func(context.Context) (string, error)) (string, error) {
-	return c.lookupWithStore(ctx, key, timeout, func(ctx context.Context) (string, bool, error) {
+	return c.lookupWithStore(ctx, key, timeout, nil, func(ctx context.Context) (string, bool, error) {
 		value, err := fn(ctx)
 		return value, err == nil, err
 	})
@@ -63,13 +99,13 @@ func (c *dockerMetadataCache) lookup(ctx context.Context, key string, timeout ti
 // without being safe to reuse. keep reports whether the value may be cached;
 // a rejected value still reaches the caller so it can report its own error.
 // Only successful, reusable lookups are stored.
-func (c *dockerMetadataCache) lookupWithStore(ctx context.Context, key string, timeout time.Duration, fn func(context.Context) (value string, keep bool, err error)) (string, error) {
+func (c *dockerMetadataCache) lookupWithStore(ctx context.Context, key string, timeout time.Duration, pin any, fn func(context.Context) (value string, keep bool, err error)) (string, error) {
 	if c == nil {
 		value, _, err := fn(ctx)
 		return value, err
 	}
-	if value, ok := c.get(key); ok {
-		return value, nil
+	if entry, ok := c.get(key); ok {
+		return entry.value, nil
 	}
 	if timeout <= 0 {
 		timeout = queryTimeout
@@ -78,8 +114,8 @@ func (c *dockerMetadataCache) lookupWithStore(ctx context.Context, key string, t
 	return c.flights.do(ctx, flightKey, func() (string, error) {
 		// A leader may have populated the entry after this caller missed
 		// the unlocked read but before it became the leader.
-		if value, ok := c.get(key); ok {
-			return value, nil
+		if entry, ok := c.get(key); ok {
+			return entry.value, nil
 		}
 		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
@@ -90,9 +126,87 @@ func (c *dockerMetadataCache) lookupWithStore(ctx context.Context, key string, t
 		if !keep {
 			return value, nil
 		}
-		c.store(key, value)
+		c.store(key, dockerMetadataEntry{value: value, keep: pin})
 		return value, nil
 	})
+}
+
+// dockerLeaderContextError marks a shared lookup that failed because the
+// leading caller's context ended or its query budget expired. A still-live
+// joiner retries for cancellation, or when its own budget is longer than the
+// leader's, instead of inheriting another caller's outcome.
+type dockerLeaderContextError struct {
+	err      error
+	budget   time.Duration
+	retryAll bool
+}
+
+func (e *dockerLeaderContextError) Error() string { return e.err.Error() }
+func (e *dockerLeaderContextError) Unwrap() error { return e.err }
+
+// dockerContextBudget returns how long the context endpoint query may run for
+// this caller: its own deadline when set, otherwise the library query timeout.
+func dockerContextBudget(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		return time.Until(deadline)
+	}
+	return queryTimeout
+}
+
+// lookupContext resolves a Docker context endpoint through the metadata
+// cache. Unlike lookupWithStore, the leading query keeps the caller's own
+// deadline so a Run or query budget still bounds the context inspect. A
+// caller whose context is still alive retries when a shared flight ended
+// because the leader's context was canceled or its shorter budget expired.
+func (c *dockerMetadataCache) lookupContext(ctx context.Context, key string, pin any, fn func(context.Context) (string, error)) (string, error) {
+	if c == nil || key == "" {
+		return fn(ctx)
+	}
+	if ctx.Err() != nil {
+		// A caller that is already canceled still issues its query attempt so
+		// the backend sees the caller's context, matching the uncached path.
+		return fn(ctx)
+	}
+	for {
+		if entry, ok := c.get(key); ok {
+			return entry.value, nil
+		}
+		budget := dockerContextBudget(ctx)
+		value, leader, err := c.flights.doWithLeader(ctx, key, func() (string, error) {
+			if entry, ok := c.get(key); ok {
+				return entry.value, nil
+			}
+			value, err := fn(ctx)
+			if err != nil {
+				switch {
+				case ctx.Err() == context.Canceled || errors.Is(err, context.Canceled):
+					return "", &dockerLeaderContextError{err: err, retryAll: true}
+				case ctx.Err() == context.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded):
+					return "", &dockerLeaderContextError{err: err, budget: budget}
+				case ctx.Err() != nil:
+					return "", &dockerLeaderContextError{err: err, retryAll: true}
+				default:
+					return "", err
+				}
+			}
+			c.store(key, dockerMetadataEntry{value: value, keep: pin})
+			return value, nil
+		})
+		if err == nil {
+			return value, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		var leaderErr *dockerLeaderContextError
+		if errors.As(err, &leaderErr) {
+			if !leader && (leaderErr.retryAll || budget > leaderErr.budget) {
+				continue
+			}
+			return "", leaderErr.err
+		}
+		return "", err
+	}
 }
 
 // delete removes a cached answer that a consumer found unusable, so the next
@@ -108,6 +222,35 @@ func (c *dockerMetadataCache) delete(key string) {
 // image-store identity, and the client settings the answer belongs to.
 func dockerTargetKey(eng engine, runner cli.Runner) string {
 	return eng.name() + "\x00" + eng.imageStoreID() + "\x00" + dockerRunnerKey(runner)
+}
+
+// dockerEnvValue returns the effective value of key for the child process
+// described by runner: an entry in the runner's own environment overrides the
+// process environment, and a bare removal marker unsets it.
+func dockerEnvValue(runner cli.Runner, key string) string {
+	if entry, ok := runnerEnvEntry(runner, key); ok {
+		_, value, _ := strings.Cut(entry, "=")
+		return value
+	}
+	return os.Getenv(key)
+}
+
+// dockerContextCacheKey identifies one context-inspect answer. The answer
+// depends on the child environment (DOCKER_HOST, DOCKER_CONTEXT,
+// DOCKER_CONFIG), the CLI executable, and the requested context name.
+func dockerContextCacheKey(runner cli.Runner, contextName string) string {
+	runnerKey := dockerRunnerKey(runner)
+	if runnerKey == "" {
+		return ""
+	}
+	return "docker-context\x00" +
+		dockerEnvValue(runner, "DOCKER_HOST") + "\x00" +
+		dockerEnvValue(runner, "DOCKER_CONTEXT") + "\x00" +
+		dockerEnvValue(runner, "DOCKER_CONFIG") + "\x00" +
+		dockerEnvValue(runner, "HOME") + "\x00" +
+		dockerEnvValue(runner, "USERPROFILE") + "\x00" +
+		runnerKey + "\x00" +
+		contextName
 }
 
 // dockerDefaultNetworkKey identifies one daemon default-network answer. The
@@ -162,11 +305,12 @@ func dockerVersionJSONCached(ctx context.Context, cache *dockerMetadataCache, ru
 		}
 		return raw, dockerVersionResponseUsable(raw), nil
 	}
+	cache = dockerMetadataFor(cache, runner)
 	if cache == nil {
 		raw, _, err := fetch(ctx)
 		return raw, err
 	}
-	return cache.lookupWithStore(ctx, dockerVersionJSONKey(eng, runner), timeouts.query, fetch)
+	return cache.lookupWithStore(ctx, dockerVersionJSONKey(eng, runner), timeouts.query, runner, fetch)
 }
 
 // dockerVersionResponseUsable reports whether raw carries the metadata the
@@ -186,20 +330,27 @@ func dockerVersionResponseUsable(raw string) bool {
 	}
 }
 
-// dockerRunnerKey distinguishes CLI executables without treating an opaque
-// test runner as a new target. Custom runners own their environment and
-// cannot be fingerprinted here; callers that need isolation use separate
-// Clients.
+// dockerRunnerKey distinguishes CLI executables, their child environment and
+// effective PATH, and opaque pointer runners. A custom runner owns its
+// environment and has no binary to fingerprint, so its identity is its
+// pointer; a non-pointer custom runner returns "" and bypasses process-level
+// caching.
 func dockerRunnerKey(runner cli.Runner) string {
 	er, ok := runner.(*cli.ExecRunner)
-	if !ok {
+	if ok {
+		return "exec\x00" + er.Binary + "\x00" + er.Identity + "\x00" +
+			dockerEnvValue(runner, "PATH") + "\x00" + strings.Join(er.Env, "\x00")
+	}
+	value := reflect.ValueOf(runner)
+	if value.Kind() != reflect.Pointer {
 		return ""
 	}
-	return er.Binary + "\x00" + er.Identity
+	return fmt.Sprintf("%T\x00%x", runner, value.Pointer())
 }
 
 // dockerDefaultNetworkCached resolves the daemon default network from the
-// shared version response. A nil cache performs the lookup directly.
+// shared version response. A nil cache uses the process metadata cache when
+// the runner is fingerprintable.
 func dockerDefaultNetworkCached(ctx context.Context, cache *dockerMetadataCache, runner cli.Runner, eng engine, timeouts opTimeouts) (string, error) {
 	raw, err := dockerVersionJSONCached(ctx, cache, runner, eng, timeouts)
 	if err != nil {
@@ -238,6 +389,28 @@ func dockerDefaultNetworkFromJSON(raw string) (string, error) {
 	}
 }
 
+// dockerDefaultNetworkForInfo derives the default network from the container
+// inspect platform. Docker's default network is selected by the daemon OS,
+// which matches a runnable container's platform OS (linux -> bridge, windows
+// -> nat). It reports false when the inspected platform does not name a
+// supported OS so the caller can fall back to the version probe.
+func dockerDefaultNetworkForInfo(info *engineInfo) (string, bool) {
+	osName := ""
+	if info.platformMeta.valid && info.platformMeta.osSet {
+		osName = info.platformMeta.os
+	} else if first, _, _ := strings.Cut(info.platform, "/"); first != "" {
+		osName = first
+	}
+	switch strings.ToLower(strings.TrimSpace(osName)) {
+	case "linux":
+		return dockerNetworkBridge, true
+	case "windows":
+		return dockerNetworkNAT, true
+	default:
+		return "", false
+	}
+}
+
 // dockerCopyVersionError classifies a failed version query the way the
 // copy-out capability check reports it.
 func dockerCopyVersionError(ctx context.Context, err error) error {
@@ -253,8 +426,9 @@ func dockerCopyVersionError(ctx context.Context, err error) error {
 // dockerCopyFileFromContainerVersionCached verifies Docker's copy-out
 // client/server versions from the shared version response. Only a successful
 // query is stored, so a failed probe never poisons the next caller. A nil
-// cache performs the check directly.
+// cache uses the process metadata cache when the runner is fingerprintable.
 func dockerCopyFileFromContainerVersionCached(ctx context.Context, cache *dockerMetadataCache, runner cli.Runner, eng engine, timeouts opTimeouts) error {
+	cache = dockerMetadataFor(cache, runner)
 	raw, err := dockerVersionJSONCached(ctx, cache, runner, eng, timeouts)
 	if err != nil {
 		return dockerCopyVersionError(ctx, err)

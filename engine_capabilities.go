@@ -101,7 +101,9 @@ func frozenTarget(eng engine) engine {
 	return target.freezeTargetEnvironment()
 }
 
-// resolvedTarget resolves the daemon target one operation addresses.
+// resolvedTarget resolves the daemon target a Client construction addresses.
+// Client construction resolves fresh so it does not freeze a stale context
+// endpoint cached for an earlier operation.
 func resolvedTarget(ctx context.Context, eng engine, runner cli.Runner) (engine, error) {
 	target := eng.target()
 	if target == nil {

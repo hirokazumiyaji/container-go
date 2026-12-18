@@ -154,13 +154,25 @@ func validDockerContextName(name string) bool {
 	return dockerContextNameRE.MatchString(name)
 }
 
-// resolveDockerContextEndpoint is deliberately not cached process-wide. A
-// Client freezes its resolved target at construction and every handle it
-// creates carries that engine, so Client operations reuse one lookup. A
-// package-level operation resolves once per call; a process-global cache
-// could answer a changed DOCKER_CONTEXT or DOCKER_CONFIG with an earlier
-// target's endpoint.
+// resolveDockerContextEndpoint resolves a Docker context endpoint through the
+// short-TTL process metadata cache. The key includes the effective
+// DOCKER_HOST/DOCKER_CONTEXT/DOCKER_CONFIG, HOME/USERPROFILE, runner binary,
+// and the requested context name, so a changed environment never reuses
+// another target's answer and concurrent misses coalesce.
 func resolveDockerContextEndpoint(ctx context.Context, runner cli.Runner, contextName string) (string, string, error) {
+	return resolveDockerContextEndpointWithCache(ctx, runner, contextName, true)
+}
+
+// resolveDockerContextEndpointFresh resolves one context inspect without
+// consulting the process metadata cache.
+func resolveDockerContextEndpointFresh(ctx context.Context, runner cli.Runner, contextName string) (string, string, error) {
+	return resolveDockerContextEndpointWithCache(ctx, runner, contextName, false)
+}
+
+// resolveDockerContextEndpointWithCache resolves one context inspect, optionally
+// bypassing the process cache. Client construction uses the uncached path so
+// a Client never freezes a stale endpoint from another operation's answer.
+func resolveDockerContextEndpointWithCache(ctx context.Context, runner cli.Runner, contextName string, useCache bool) (string, string, error) {
 	if contextName != "" && !validDockerContextName(contextName) {
 		return "", "", &ConfigError{
 			Backend: "docker",
@@ -168,7 +180,24 @@ func resolveDockerContextEndpoint(ctx context.Context, runner cli.Runner, contex
 			Detail:  "invalid Docker context name",
 		}
 	}
+	if !useCache {
+		return queryDockerContextEndpoint(ctx, runner, contextName)
+	}
+	value, err := dockerProcessMetadata.lookupContext(ctx, dockerContextCacheKey(runner, contextName), runner, func(ctx context.Context) (string, error) {
+		name, host, err := queryDockerContextEndpoint(ctx, runner, contextName)
+		if err != nil {
+			return "", err
+		}
+		return name + "\x00" + host, nil
+	})
+	if err != nil {
+		return "", "", err
+	}
+	name, host, _ := strings.Cut(value, "\x00")
+	return name, host, nil
+}
 
+func queryDockerContextEndpoint(ctx context.Context, runner cli.Runner, contextName string) (string, string, error) {
 	qCtx, cancel := withDefaultTimeout(ctx, queryTimeout)
 	defer cancel()
 
@@ -280,8 +309,23 @@ func (e dockerEngine) targetSelection(runner cli.Runner) (effectiveHost, effecti
 }
 
 func (e dockerEngine) resolveTarget(ctx context.Context, runner cli.Runner) (dockerEngine, error) {
+	return e.resolveTargetWithCache(ctx, runner, true)
+}
+
+// resolveTargetFresh resolves the target without reusing the process metadata
+// cache, for Client construction where the endpoint is frozen for the Client's
+// lifetime.
+func (e dockerEngine) resolveTargetFresh(ctx context.Context, runner cli.Runner) (dockerEngine, error) {
+	return e.resolveTargetWithCache(ctx, runner, false)
+}
+
+func (e dockerEngine) resolveTargetWithCache(ctx context.Context, runner cli.Runner, useContextCache bool) (dockerEngine, error) {
 	if e.resolvedTarget != nil && e.explicitTarget {
 		return e, nil
+	}
+	resolveContext := resolveDockerContextEndpoint
+	if !useContextCache {
+		resolveContext = resolveDockerContextEndpointFresh
 	}
 
 	effectiveHost, effectiveCtx, runnerHasHost, runnerSelectedContext := e.targetSelection(runner)
@@ -308,7 +352,7 @@ func (e dockerEngine) resolveTarget(ctx context.Context, runner cli.Runner) (doc
 				Detail:  fmt.Sprintf("cannot inspect Docker context %q without runner", effectiveCtx),
 			}
 		}
-		ctxName, ctxEndpoint, err := resolveDockerContextEndpoint(ctx, runner, effectiveCtx)
+		ctxName, ctxEndpoint, err := resolveContext(ctx, runner, effectiveCtx)
 		if err != nil {
 			return e, err
 		}
@@ -323,7 +367,7 @@ func (e dockerEngine) resolveTarget(ctx context.Context, runner cli.Runner) (doc
 	case runner != nil:
 		// Neither context nor host is set (or the host was explicitly
 		// cleared): inspect the active context.
-		ctxName, ctxEndpoint, err := resolveDockerContextEndpoint(ctx, runner, "")
+		ctxName, ctxEndpoint, err := resolveContext(ctx, runner, "")
 		if err != nil {
 			var unavail *dockerContextUnavailableError
 			if errors.As(err, &unavail) {

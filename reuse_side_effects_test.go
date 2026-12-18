@@ -320,7 +320,11 @@ func TestReuseCanceledLeaderContentBufferIsSafeToReuse(t *testing.T) {
 }
 
 func TestReuseConcurrentPullAlwaysWaiterPullsBeforeAttach(t *testing.T) {
-	f := newBlockingReuseRunner()
+	f := &inspectGatedReuseRunner{
+		reuseCreateRunner: newReuseCreateRunner(),
+		inspectStarted:    make(chan struct{}),
+		releaseInspect:    make(chan struct{}),
+	}
 	joined := waitForReuseFlightJoin(t)
 	leaderErr := make(chan error, 1)
 	go func() {
@@ -328,7 +332,7 @@ func TestReuseConcurrentPullAlwaysWaiterPullsBeforeAttach(t *testing.T) {
 			WithName("shared"), WithReuse(), withRunner(f), withEngine(appleEngine{}))
 		leaderErr <- err
 	}()
-	<-f.runStarted
+	<-f.inspectStarted
 
 	waiterErr := make(chan error, 1)
 	go func() {
@@ -337,18 +341,55 @@ func TestReuseConcurrentPullAlwaysWaiterPullsBeforeAttach(t *testing.T) {
 			withRunner(f), withEngine(appleEngine{}))
 		waiterErr <- err
 	}()
-	<-joined
-	close(f.releaseRun)
 
+	var err error
+	select {
+	case err = <-waiterErr:
+	case <-joined:
+		close(f.releaseInspect)
+		leader := <-leaderErr
+		waiter := <-waiterErr
+		t.Fatalf("PullAlways waiter joined PullMissing leader flight: waiter=%v leader=%v", waiter, leader)
+	}
+	close(f.releaseInspect)
+
+	if err != nil {
+		t.Fatalf("waiter: %v", err)
+	}
 	if err := <-leaderErr; err != nil {
 		t.Fatalf("leader: %v", err)
 	}
-	if err := <-waiterErr; err != nil {
-		t.Fatalf("waiter: %v", err)
-	}
 	if f.pullCalls != 1 {
-		t.Fatalf("pulls = %d, want one aggregated PullAlways fetch", f.pullCalls)
+		t.Fatalf("pulls = %d, want one pull from the PullAlways waiter", f.pullCalls)
 	}
+}
+
+// inspectGatedReuseRunner holds the first container inspect so a concurrent
+// caller can complete its own ensure flight before the leader resumes.
+type inspectGatedReuseRunner struct {
+	*reuseCreateRunner
+	mu             sync.Mutex
+	inspects       int
+	inspectStarted chan struct{}
+	releaseInspect chan struct{}
+}
+
+func (r *inspectGatedReuseRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	if len(args) > 0 && args[0] == "inspect" {
+		r.mu.Lock()
+		r.inspects++
+		first := r.inspects == 1
+		r.mu.Unlock()
+		if first {
+			close(r.inspectStarted)
+			select {
+			case <-r.releaseInspect:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+	}
+	return r.reuseCreateRunner.Run(ctx, args...)
 }
 
 func TestReuseSequentialPullAlwaysPullsEveryAttach(t *testing.T) {

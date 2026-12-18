@@ -24,7 +24,7 @@ var (
 	basicRE         = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])(Basic|Bearer)([ \t]+)([A-Za-z0-9+/=._-]+)`)
 	secretShapedRE  = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|secret|token|api[-_.]?key|access[-_.]?key|private[-_.]?key|client[-_.]?secret|credential|authorization|signature|jwt)[A-Za-z0-9_-]*($|[^A-Za-z0-9_-])`)
 	pemRE           = regexp.MustCompile(`(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----`)
-	urlCredentialRE = regexp.MustCompile(`(?i)((?:[a-z][a-z0-9+.-]*://|//))([^/\s@]*)(@)`)
+	urlCredentialRE = regexp.MustCompile(`(?i)((?:[a-z][a-z0-9+.-]*://|//))([^/\s]*)`)
 )
 
 func commandPayloadStart(args []string) int {
@@ -571,17 +571,27 @@ func decodeCompactJSON(segment string) (map[string]any, bool) {
 func redactURLCredentials(s string) string {
 	return urlCredentialRE.ReplaceAllStringFunc(s, func(match string) string {
 		parts := urlCredentialRE.FindStringSubmatch(match)
-		if len(parts) != 4 {
+		if len(parts) != 3 {
 			return match
 		}
-		userinfo := parts[2]
-		colon := strings.LastIndexByte(userinfo, ':')
+		authority := parts[2]
+		if firstAt := strings.IndexByte(authority, '@'); firstAt >= 0 {
+			if boundary := strings.IndexAny(authority[firstAt+1:], "\"'<>`"); boundary >= 0 {
+				authority = authority[:firstAt+1+boundary]
+			}
+		}
+		at := strings.LastIndexByte(authority, '@')
+		if at < 0 {
+			return match
+		}
+		userinfo := authority[:at]
+		colon := strings.IndexByte(userinfo, ':')
 		if colon < 0 || colon == len(userinfo)-1 {
 			return match
 		}
 		// An empty username is valid URL syntax and still carries a
 		// password, so do not require a non-empty user component.
-		return parts[1] + userinfo[:colon] + ":" + Redacted + parts[3]
+		return parts[1] + userinfo[:colon] + ":" + Redacted + parts[2][at:]
 	})
 }
 

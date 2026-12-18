@@ -192,14 +192,16 @@ func TestCopyFileFromContainerFilesystemErrorIsNotValidationError(t *testing.T) 
 	skipIfCopyFileOpenUnsupported(t)
 	f := &cpRunner{
 		fakeRunner:  newTestRunner(),
-		materialize: func(string) error { return nil },
+		fileContent: "data",
 	}
 	ctr := runCopyDockerTestContainer(t, f)
 	f.calls = nil
 
-	_, err := ctr.CopyFileFromContainer(context.Background(), "/missing")
+	_, err := ctr.copyFileFromContainer(context.Background(), "/missing", copyOutHooks{
+		openFile: func(string) (*os.File, error) { return nil, os.ErrNotExist },
+	})
 	if err == nil {
-		t.Fatal("missing materialized file was accepted")
+		t.Fatal("filesystem error was accepted")
 	}
 	if errors.Is(err, ErrInvalidOption) {
 		t.Fatalf("error = %v, want filesystem error without validation wrapping", err)

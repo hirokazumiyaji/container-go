@@ -103,8 +103,8 @@ func (dockerEngine) copyToArgs(id, hostPath, containerPath string) []string {
 	return copyToArgsFor(id, hostPath, containerPath)
 }
 
-func (dockerEngine) copyFromArgs(id, containerPath, hostPath string) []string {
-	return copyFromArgsFor(id, containerPath, hostPath)
+func (dockerEngine) copyFromArgs(id, containerPath string) []string {
+	return copyFromArgsFor(id, containerPath)
 }
 
 func (dockerEngine) reaperSubcommand() string { return "rm" }

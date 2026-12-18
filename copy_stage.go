@@ -18,7 +18,8 @@ const (
 	MaxCopyToContainerSize int64 = 64 << 20
 	// MaxCopyFileFromContainerSize is the maximum number of regular-file bytes
 	// CopyFileFromContainer accepts from the container. The limit applies to
-	// the single copied file and is checked before a reader is returned.
+	// the single copied file and is checked on the tar header before the body
+	// is written to the host or a reader is returned.
 	MaxCopyFileFromContainerSize int64 = 64 << 20
 	// MaxCopyToContainerEntries is the maximum number of filesystem entries,
 	// including the source root, visited while building a snapshot.

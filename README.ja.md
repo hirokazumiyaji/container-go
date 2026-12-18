@@ -160,9 +160,17 @@ Apple Container の CLI はより厳密な 2～63 文字の規則
 ## ファイル取り出しのバックエンド制限
 
 `CopyFileFromContainer` は、安全な file-open semantics を持つ host でのみ
-Docker バックエンド経由で利用できます。本ライブラリは materialize された
-結果を regular file として検証しますが、すべての Docker host がすべての
-container file type を表現できるとは主張しません。Apple Container の
+Docker バックエンド経由で利用できます。Docker は `docker cp <id>:<path> -`
+の tar archive を stream し、regular file entry の header を本体の private
+な上限付きファイルへの書き込み前に検査します。header の size が
+`MaxCopyFileFromContainerSize` を超えた時点で CLI を終了するため、上限超過の
+ファイルが host に全体書き込みされることはありません。regular file でない
+archive entry は host に展開せず `ErrCopyFileNotRegular` で拒否します。
+設定した runner は streaming `RunTo` extension を実装している必要があり
+(`ExecRunner` は実装済み)、`Run` だけを実装した custom runner は copy-out
+stream をメモリに buffer せず `ErrCopyFileFromContainerUnsupported` で fail
+closed します。
+Apple Container の
 `container cp` には型を保持し symlink を追跡しない copy-out モードが
 なく、host 側の検証前に link や special file を dereference/consume する
 ことがあります。そのため Apple Container では CLI を起動せず

@@ -65,6 +65,11 @@ func (r *staleHandleRunner) Run(_ context.Context, args ...string) ([]byte, []by
 	}
 }
 
+func (r *staleHandleRunner) RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (cli.OutputStats, error) {
+	out, errOut, err := r.Run(ctx, args...)
+	return writeTestRunnerOutput(stdout, stderr, out, errOut, err)
+}
+
 func notFoundError(args []string) error {
 	return &cli.CLIError{
 		Binary:   "docker",

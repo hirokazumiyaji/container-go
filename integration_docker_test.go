@@ -398,6 +398,7 @@ func TestIntegrationDockerRedisLifecycle(t *testing.T) {
 			t.Errorf("round-tripped content = %q", round)
 		}
 		assertIntegrationCopyOutRejectsSpecialFiles(t, ctx, ctr)
+		assertIntegrationCopyOutRejectsOversizedFile(t, ctx, ctr)
 	}
 
 	logs, err := ctr.Logs(ctx)

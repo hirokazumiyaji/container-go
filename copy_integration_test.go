@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
@@ -88,5 +89,45 @@ func assertIntegrationCopyOutRejectsSpecialFiles(t *testing.T, ctx context.Conte
 				t.Fatalf("CopyFileFromContainer blocked on %s", tc.name)
 			}
 		})
+	}
+}
+
+// assertIntegrationCopyOutRejectsOversizedFile verifies that a real Docker
+// CLI copy-out streams a tar header for a file above
+// MaxCopyFileFromContainerSize and is rejected with the typed error.
+func assertIntegrationCopyOutRejectsOversizedFile(t *testing.T, ctx context.Context, ctr *container.Container) {
+	t.Helper()
+
+	const bigPath = "/tmp/containergo-copy-big"
+	setupCtx, setupCancel := context.WithTimeout(ctx, 30*time.Second)
+	code, out, err := ctr.Exec(setupCtx, []string{
+		"truncate", "-s", strconv.FormatInt(container.MaxCopyFileFromContainerSize+1, 10), bigPath,
+	})
+	if err != nil || code != 0 {
+		var data []byte
+		if out != nil {
+			data, _ = io.ReadAll(out)
+		}
+		setupCancel()
+		t.Fatalf("create oversized file: code=%d err=%v output=%q", code, err, data)
+	}
+	setupCancel()
+
+	copyCtx, copyCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer copyCancel()
+	rc, err := ctr.CopyFileFromContainer(copyCtx, bigPath)
+	if rc != nil {
+		_ = rc.Close()
+		t.Fatalf("oversized copy returned a reader with error %v", err)
+	}
+	if !errors.Is(err, container.ErrCopyFileFromContainerTooLarge) {
+		t.Fatalf("oversized copy error = %v, want ErrCopyFileFromContainerTooLarge", err)
+	}
+
+	cleanupCtx, cleanupCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cleanupCancel()
+	code, _, err = ctr.Exec(cleanupCtx, []string{"rm", "-f", bigPath})
+	if err != nil || code != 0 {
+		t.Fatalf("remove oversized file: code=%d err=%v", code, err)
 	}
 }

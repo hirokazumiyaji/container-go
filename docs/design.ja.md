@@ -174,7 +174,7 @@ func Run(ctx context.Context, image string, opts ...Option) (*Container, error)
 - `WithInit()`：signal を転送して孤児 process を回収する軽量 init を有効にする（Docker と Apple Container の `--init`）。
 - `WithDNS(servers ...string)`：カスタム DNS nameserver を繰り返し指定可能な `--dns` flag として追加する。各値は IPv4 または IPv6 の IP address リテラルでなければならず、空文字、不正な値、flag 形式の値は backend 呼び出し前に拒否する。Docker と Apple Container はどちらも繰り返し指定を受け付ける。
 - `WithStopSignal(signal string)`：Docker の `--stop-signal`。1〜64 の Linux signal 番号、`SIGTERM` や `TERM` のような標準の大文字 signal 名、または `SIGRTMIN+3` や `SIGRTMAX-1` のような realtime 表記として検証し、小文字、未知の名前、範囲外の番号、flag 形式の値は拒否する。Apple Container に実行時の stop-signal flag はなく、`ErrUnsupportedCapability` で拒否する。
-- `WithUser(u string)` / `WithWorkingDir(dir string)`：実行ユーザーと作業ディレクトリを指定する。
+- `WithUser(u string)` / `WithWorkDir(dir string)`：実行ユーザーと作業ディレクトリを指定する。
 - `WithNetwork(name string)`：既存の名前付きネットワークへ接続する。省略時は Docker が daemon の既定 network（Linux では `bridge`、native Windows では `nat`）を使う。
 - `WithNetworkAliases(aliases ...string)`：Docker の `--network-alias` として network-scoped DNS alias を追加する。明示的な user-defined `WithNetwork` が必要で、default bridge（`bridge`/`nat`）、`host`、`none` は `*ConfigError`、Apple は `ErrUnsupportedCapability` で拒否する。alias は DNS label として検証し、reuse の互換性比較にも含める。
 - `WithPlatform(p string)`：`linux/amd64` のようなイメージプラットフォームを指定する（Apple Container では Rosetta を含む）。
@@ -679,7 +679,6 @@ root と backend の error は `errors.Is` と `errors.As` で判別できる。
 - `ErrGenerationReplaced`：delete 時の generation check が同じ名前の置き換えを検出した場合。reuse は readiness 後の再 inspect で置き換えを検出し、handle を返さない。
 - `*CLIError`：バックエンド CLI が 0 以外で終了した場合。バイナリ、引数、終了コード、分類用の有界な末尾 stderr ウィンドウを保持する（描画時の診断は秘匿化され 64KiB 上限）。root の `CLIError` alias は `CHANGELOG.md` の `0.3.0` 節に記載され、`v0.2.0` にはない。
 - `ErrContainerNotFound` と `ErrGenerationReplaced` も同節に記載されている。
-- `ErrEnvFileUnsupported`：API 互換のために残している。安全な env ファイルはすべての対応プラットフォームで利用できるため、現在は返さない
 - `ErrCopyFileNotRegular`：Docker の copy-out 結果が regular file でない
 - `ErrCopyFileFromContainerUnsupported`：選択した backend または host が型安全な copy-out を実装していない(Apple Container、Docker client/server が 29.7.0 未満、必要な open flag がない host、または Windows Go 1.23 から 1.25)
 - `ErrInvalidConfig` / `*ConfigError`：作成前に拒否した backend 非互換の option 組み合わせ

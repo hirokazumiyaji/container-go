@@ -473,7 +473,7 @@ func TestCommonRunArgsFlagsKeepImageVisibleToRedaction(t *testing.T) {
 		WithExtraHost("db.internal", "10.0.0.1"),
 		WithHostname("app"),
 		WithUser("1000:1000"),
-		WithWorkingDir("/srv"),
+		WithWorkDir("/srv"),
 		WithNetwork("test-net"),
 		WithNetworkAliases("db", "postgres"),
 		WithPlatform("linux/amd64"),

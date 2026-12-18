@@ -335,11 +335,11 @@ func WithUser(u string) Option {
 	}
 }
 
-// WithWorkingDir sets the working directory of the init process.
-func WithWorkingDir(dir string) Option {
+// WithWorkDir sets the working directory of the init process.
+func WithWorkDir(dir string) Option {
 	return func(c *config) error {
 		if !strings.HasPrefix(dir, "/") || strings.ContainsAny(dir, "\r\n\x00") || !utf8.ValidString(dir) {
-			return validationErrorf("WithWorkingDir", dir,
+			return validationErrorf("WithWorkDir", dir,
 				"working directory %q must be an absolute path without control characters or invalid UTF-8", dir)
 		}
 		c.workdir = dir

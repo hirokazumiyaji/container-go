@@ -453,7 +453,7 @@ func TestRunPassesResourceAndProcessFlags(t *testing.T) {
 	f := newTestRunner()
 	runTestContainer(t, f,
 		WithCPUs(2), WithMemory("512M"), WithUser("nobody"),
-		WithWorkingDir("/work"), WithNetwork("mynet"), WithPlatform("linux/amd64"),
+		WithWorkDir("/work"), WithNetwork("mynet"), WithPlatform("linux/amd64"),
 		WithEntrypoint("/entry.sh"))
 
 	joined := strings.Join(f.callWith("run"), " ")

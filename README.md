@@ -1434,7 +1434,7 @@ Contract:
   each new handle uses its own exposed-port declaration against the shared
   container IP, so use distinct names when those declarations must be
   isolated.
-- `WithMemory`, `WithUser`, `WithWorkingDir`, `WithEntrypoint`,
+- `WithMemory`, `WithUser`, `WithWorkDir`, `WithEntrypoint`,
   `WithCmd`, `WithMounts`, custom labels, `WithReadOnlyRootFS`,
   `WithInit`, `WithDNS`, and `WithStopSignal` must match the creation
   fingerprint stored on the container, or Run returns `ErrReuseMismatch`.
@@ -1701,7 +1701,7 @@ caller owns, `AttachedDone` reports when the stream finished, and
 `ErrImageIdentityMismatch`, `ErrImageIdentityNotLocal`, `ErrImageNotFound`,
 `ErrPullNeverUnsupported`, `ErrContainerNotStopped`, `ErrExitCodeUnavailable`,
 `ErrPortNotExposed`, `ErrEndpointUnreachable`, `ErrNoReachableHost`,
-`ErrNetworkMismatch`, `ErrEnvFileUnsupported`, `ErrOutputDelivery`,
+`ErrNetworkMismatch`, `ErrOutputDelivery`,
 `ErrLogStreamSetup`, `ErrCopySourceUnsupported`, `ErrCopySourceChanged`,
 `ErrCopySourceTooLarge`, `ErrCopySourceTooManyEntries`, `ErrCopySourceTooDeep`,
 `ErrCopySourceMetadataTooLarge`, `ErrCopyFileNotRegular`,

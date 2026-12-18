@@ -268,14 +268,6 @@ var ErrImageIdentityMismatch = errors.New("backend reported a different image id
 // into the mutable-tag compatibility fallback.
 var ErrImageIdentityNotLocal = errors.New("immutable image identity is not available locally under the selected pull policy")
 
-// ErrEnvFileUnsupported is retained for API compatibility. Every supported
-// platform can now store the secret environment file required by WithEnv and
-// WithExecEnv, so the library no longer returns it.
-//
-// Deprecated: secure environment files are supported on every platform this
-// package targets, and this error is never returned.
-var ErrEnvFileUnsupported = errors.New("secure environment files are not supported on this platform")
-
 // ErrContainerNotFound reports that the container does not exist.
 // Inspect, State, Exec, Logs, and FollowLogs wrap it with %w so callers can use
 // errors.Is instead of matching CLI stderr text. For FollowLogs,

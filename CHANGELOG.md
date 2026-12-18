@@ -170,6 +170,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking:** remove `wait.DiagnosticProvider` and
+  `wait.DiagnosticSecretProvider`; custom strategies register diagnostic
+  values through `wait.DiagnosticContext` (`DiagnosticValues() []string`),
+  and `wait.DiagnosticValues` no longer falls back to `DiagnosticSecrets()`.
+  Remove the deprecated `ErrEnvFileUnsupported` sentinel, which was never
+  returned (#475).
 - Remove the `/bin/sh` watchdog reaper implementation and the
   `CONTAINERGO_REAPER_NATIVE` feature flag; the Go-native loop is now the
   default on Unix and remains the only implementation on Windows. A host that
@@ -261,6 +267,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** unify working-directory option names on `WorkDir`.
+  `WithWorkingDir` is now `WithWorkDir`, matching `WithExecWorkDir`,
+  `wait.ExecStrategy.WithWorkDir`, and `wait.ExecOptions.WorkDir` (#475).
 - Share the `<UserCacheDir>/containergo` base validation and creation between
   copy staging and the cross-process name lock. The name lock now rejects a
   symlinked cache base, a substituted `containergo` directory, and a group- or
@@ -292,9 +301,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Wait, prune, and terminate now recognize confirmed container absence, and
   returned diagnostics stay redacted.
 - `Run` and `Exec` no longer return `ErrEnvFileUnsupported` on Windows for a
-  non-empty environment map; `ErrEnvFileUnsupported` remains exported for
-  compatibility. Secret environment files are protected by a
-  current-logon-only DACL.
+  non-empty environment map; the deprecated error has been removed. Secret
+  environment files are protected by a current-logon-only DACL.
 
 - Publish backend behaviour through an engine capability contract instead of
   asserting `dockerEngine` or comparing backend names in the shared lifecycle,

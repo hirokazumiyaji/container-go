@@ -335,11 +335,12 @@ func TestContainerNotFoundFailsFastDuringWait(t *testing.T) {
 func TestLogSettlePrefersReadyEvidenceBeforeTerminal(t *testing.T) {
 	reads := make(chan logSettleRead, 1)
 	done := make(chan struct{})
-	want := logSettleRead{err: errLogLineTooLong}
+	wantErr := errors.New("terminal log diagnostic")
+	want := logSettleRead{err: wantErr}
 	reads <- want
 
 	got, hasRead, doneReady := nextReadyLogSettle(reads, done)
-	if !hasRead || doneReady || !errors.Is(got.err, errLogLineTooLong) {
+	if !hasRead || doneReady || !errors.Is(got.err, wantErr) {
 		t.Fatalf("ready evidence = (%+v, read=%v, done=%v), want queued read", got, hasRead, doneReady)
 	}
 
@@ -350,23 +351,137 @@ func TestLogSettlePrefersReadyEvidenceBeforeTerminal(t *testing.T) {
 	}
 }
 
-func TestForLogTreatsOversizedLineAsPermanent(t *testing.T) {
+func TestForLogSkipsOversizedLineAndContinues(t *testing.T) {
+	oversized := strings.Repeat("x", maxLogLineSize+1)
 	target := &stubWaitTarget{logs: []io.ReadCloser{
-		io.NopCloser(strings.NewReader(strings.Repeat("x", maxLogLineSize+1))),
+		io.NopCloser(strings.NewReader(oversized + "\nserver ready\n")),
 	}}
-	err := ForLog("never").
+	err := ForLog("ready").
 		WithStartupTimeout(time.Second).
 		WithPollInterval(time.Millisecond).
 		WaitUntilReady(context.Background(), target)
-	if !errors.Is(err, errLogLineTooLong) {
-		t.Fatalf("error = %v, want errLogLineTooLong", err)
+	if err != nil {
+		t.Fatalf("WaitUntilReady: %v", err)
 	}
 	if got := target.followCalls.Load(); got != 1 {
 		t.Fatalf("FollowLogs calls = %d, want 1", got)
 	}
-	// Lifecycle probes may run while the oversized line is still being
-	// read. Permanence is FollowLogs staying at 1 (no reconnect), not
-	// that Running is never observed mid-scan.
+}
+
+func TestForLogMatchesOversizedLineEdges(t *testing.T) {
+	prefixLine := "server ready" + strings.Repeat("x", maxLogLineSize+1) + "\n"
+	suffixLine := strings.Repeat("x", maxLogLineSize+1) + "server ready\n"
+	for name, line := range map[string]string{
+		"prefix": prefixLine,
+		"suffix": suffixLine,
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := &stubWaitTarget{logs: []io.ReadCloser{
+				io.NopCloser(strings.NewReader(line)),
+			}}
+			if err := ForLog("server ready").
+				WithStartupTimeout(time.Second).
+				WaitUntilReady(context.Background(), target); err != nil {
+				t.Fatalf("WaitUntilReady: %v", err)
+			}
+			if got := target.followCalls.Load(); got != 1 {
+				t.Fatalf("FollowLogs calls = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestForLogSkipsOversizedLineMiddle(t *testing.T) {
+	window := oversizedLogLineWindow
+	var body strings.Builder
+	body.WriteString(strings.Repeat("x", window))
+	body.WriteString("server ready")
+	body.WriteString(strings.Repeat("y", window+10))
+	body.WriteByte('\n')
+	var matched []string
+	result := scanLogStream(
+		context.Background(),
+		io.NopCloser(strings.NewReader(body.String())),
+		func(line string) int {
+			matched = append(matched, line)
+			return strings.Count(line, "server ready")
+		},
+		1,
+		logReplay{},
+	)
+	if result.err != nil {
+		t.Fatalf("scanLogStream: %v", result.err)
+	}
+	if result.found || result.count != 0 {
+		t.Fatalf("scan = found:%v count:%d, want the skipped middle to be ignored", result.found, result.count)
+	}
+	for _, line := range matched {
+		if len(line) > window {
+			t.Fatalf("matcher received %d bytes, want at most one retained window of %d bytes", len(line), window)
+		}
+	}
+}
+
+func TestForLogOversizedRegexpRespectsWindowBoundaries(t *testing.T) {
+	window := oversizedLogLineWindow
+	// "ready" ends exactly at the inner edge of the retained prefix; it is
+	// not the end of the line, so ready$ must not match it.
+	prefixBoundary := strings.Repeat("x", window-len("ready")) + "ready" +
+		strings.Repeat("y", window+10) + "\n"
+	// "ready" starts exactly at the inner edge of the retained suffix; it is
+	// not the start of the line, so ^ready must not match it.
+	suffixBoundary := strings.Repeat("x", window+10) + "ready" +
+		strings.Repeat("y", window-len("ready")) + "\n"
+	for name, tc := range map[string]struct {
+		pattern string
+		line    string
+	}{
+		"end anchor at prefix edge":   {pattern: "ready$", line: prefixBoundary},
+		"start anchor at suffix edge": {pattern: "^ready", line: suffixBoundary},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := &stubWaitTarget{logs: []io.ReadCloser{
+				io.NopCloser(strings.NewReader(tc.line)),
+			}}
+			err := ForLog(tc.pattern).AsRegexp().
+				WithStartupTimeout(30*time.Millisecond).
+				WithPollInterval(time.Millisecond).
+				WaitUntilReady(context.Background(), target)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("error = %v, want timeout: an inner window edge is not a line boundary", err)
+			}
+		})
+	}
+}
+
+func TestForLogMatchesOversizedLineRegexpEdges(t *testing.T) {
+	prefixLine := "server ready " + strings.Repeat("x", maxLogLineSize+1) + "\n"
+	suffixLine := strings.Repeat("x", maxLogLineSize+1) + "server ready\n"
+	for name, tc := range map[string]struct {
+		pattern string
+		line    string
+	}{
+		"start anchor at line start":               {pattern: "^server ready", line: prefixLine},
+		"prefix greedy without edge assertion":     {pattern: ".*server ready.*", line: prefixLine},
+		"prefix suffix wildcard without assertion": {pattern: "server ready.*", line: prefixLine},
+		"whole-line anchors spanning middle":       {pattern: "^server ready.*$", line: prefixLine},
+		"end anchor at line end":                   {pattern: "server ready$", line: suffixLine},
+		"suffix greedy without edge assertion":     {pattern: ".*server ready.*", line: suffixLine},
+		"suffix wildcard without start assertion":  {pattern: ".*server ready", line: suffixLine},
+		"leading any-star anchor on suffix":        {pattern: "^.*server ready", line: suffixLine},
+		"leading and trailing any-star anchors":    {pattern: "^.*server ready.*$", line: suffixLine},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := &stubWaitTarget{logs: []io.ReadCloser{
+				io.NopCloser(strings.NewReader(tc.line)),
+			}}
+			if err := ForLog(tc.pattern).AsRegexp().
+				WithStartupTimeout(30*time.Second).
+				WaitUntilReady(context.Background(), target); err != nil {
+				t.Fatalf("WaitUntilReady: %v", err)
+			}
+		})
+	}
 }
 
 func TestForLogPollIntervalReconnects(t *testing.T) {

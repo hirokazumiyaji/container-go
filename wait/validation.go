@@ -55,8 +55,7 @@ func isPermanentCheckError(err error) bool {
 		errors.Is(err, ErrContainerNotFound) ||
 		errors.Is(err, ErrTargetNotFound) ||
 		errors.Is(err, ErrLogStreamSetup) ||
-		errors.Is(err, ErrInvalidConfiguration) ||
-		errors.Is(err, errLogLineTooLong) {
+		errors.Is(err, ErrInvalidConfiguration) {
 		return true
 	}
 	if cli.PermanentStartError(err) {

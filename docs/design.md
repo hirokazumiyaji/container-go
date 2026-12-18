@@ -775,7 +775,17 @@ provides:
 - `wait.ForLog(pattern)`: read the `FollowLogs` stream until a
   substring (or a regular expression via `AsRegexp`) appears. Matching
   is per line; `WithOccurrence(n)` changes the required count. This
-  strategy is stream-based rather than poll-based.
+  strategy is stream-based rather than poll-based. A line longer than
+  1 MiB never ends the wait: the scanner retains its first and last
+  512 KiB, matches each window, skips the middle, and keeps reading. A
+  match spanning the skipped middle is not observed. For a regular
+  expression, a match touching the inner edge of a window is ignored only
+  when the expression contains an assertion that could depend on the
+  skipped middle (`$`, `\b`, or `\B` at the prefix end; `^`, `\b`, or `\B`
+  at the suffix start). Leading `^.*` and trailing `.*$` are redundant for a
+  single log line and do not trigger the edge filter. A prefix match that
+  reaches the inner edge consumes the first suffix match so one match is not
+  counted twice.
 - `wait.ForListeningPort(port)`: poll a TCP connection to the resolved
   endpoint and, when supported, verify the container-side LISTEN state.
   `WithHostOnly` skips the container-side check.
@@ -799,9 +809,10 @@ provides:
   startup timeout.
 - `wait.ForHealthcheck()`: wait until Docker reports the image's
   `HEALTHCHECK` as healthy. `starting` keeps polling and `unhealthy` is
-  terminal; an image without a HEALTHCHECK fails immediately with a
-  `*wait.ConfigError`, and the Apple backend rejects the strategy before
-  creating a container.
+  terminal by default; `WithFailOnUnhealthy(false)` treats `unhealthy` as
+  transient and keeps polling until the check recovers or the wait times out.
+  An image without a HEALTHCHECK fails immediately with a `*wait.ConfigError`,
+  and the Apple backend rejects the strategy before creating a container.
 - `wait.ForExec(cmd)`: run a command through the backend CLI until it
   exits with an accepted code (0 by default). Each attempt has a timeout
   derived from the poll interval (1–5s); `WithExecTimeout` overrides it.
@@ -874,7 +885,8 @@ while a terminal log-stream error is returned. A marker match is accepted
 only after a bounded final lifecycle observation reports `Running`; `ForLog`
 therefore targets long-lived services rather than one-shot job completion.
 `ForLog` counts occurrences across reconnects after de-duplicating the
-replayed log prefix. A failed
+replayed log prefix, including oversized lines matched through their retained
+edge windows. A failed
 non-reuse `Run` wait rolls the container back and, when the bounded log
 fetch succeeds, attaches a log tail capped at 1MiB to the error; a reuse
 wait leaves the shared container in place.

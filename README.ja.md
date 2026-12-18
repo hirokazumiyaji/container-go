@@ -17,8 +17,6 @@ root ライブラリのチェックアウトには Go 1.26 以降が必要です
 `make bench-integration` が使う nested `bench/` モジュールには
 Go 1.26 以降が必要です。`v0.3.0` モジュールにも Go 1.26 以降が必要です。
 
-コード例は単独ファイルとしてリポジトリのドキュメントテストがコンパイルします。
-
 現在のチェックアウトには、次の意図的な制約があります。
 
 - すべてのプラットフォームで Go ネイティブの watchdog リーパーを使います。
@@ -55,37 +53,6 @@ Go 1.26 以降が必要です。`v0.3.0` モジュールにも Go 1.26 以降が
   `docker build` を直接使ってください。
 
 以下の節は、これらの制約を文脈とともに説明します。
-
-```go
-package docexample
-
-import (
-    "context"
-    "testing"
-
-    container "github.com/hirokazumiyaji/container-go"
-    "github.com/hirokazumiyaji/container-go/wait"
-)
-
-func TestRedis(t *testing.T) {
-    ctx := context.Background()
-
-    ctr, err := container.Run(ctx, "redis:7-alpine",
-        container.WithExposedPorts("6379/tcp"),
-        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
-    )
-    container.Cleanup(t, ctr) // nil 安全。テスト終了時にコンテナを削除
-    if err != nil {
-        t.Fatal(err)
-    }
-
-    endpoint, err := ctr.Endpoint(ctx, "6379/tcp") // 例: "192.168.64.3:6379"
-    if err != nil {
-        t.Fatal(err)
-    }
-    _ = endpoint // endpoint へクライアントを接続
-}
-```
 
 ## バックエンド
 
@@ -198,6 +165,41 @@ go get github.com/hirokazumiyaji/container-go@v0.3.0
 `v0.3.0` のリリース版 API が導入されます。
 このチェックアウトにはタグ以降の変更が含まれることがあるため、
 再現可能なビルドには上記のようにモジュールバージョンを明示してください。
+
+## クイックスタート
+
+コード例は単独ファイルとしてリポジトリのドキュメントテストがコンパイルします。
+
+```go
+package docexample
+
+import (
+    "context"
+    "testing"
+
+    container "github.com/hirokazumiyaji/container-go"
+    "github.com/hirokazumiyaji/container-go/wait"
+)
+
+func TestRedis(t *testing.T) {
+    ctx := context.Background()
+
+    ctr, err := container.Run(ctx, "redis:7-alpine",
+        container.WithExposedPorts("6379/tcp"),
+        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
+    )
+    container.Cleanup(t, ctr) // nil 安全。テスト終了時にコンテナを削除
+    if err != nil {
+        t.Fatal(err)
+    }
+
+    endpoint, err := ctr.Endpoint(ctx, "6379/tcp") // 例: "192.168.64.3:6379"
+    if err != nil {
+        t.Fatal(err)
+    }
+    _ = endpoint // endpoint へクライアントを接続
+}
+```
 
 ## API の安定性
 

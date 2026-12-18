@@ -307,7 +307,7 @@ func TestClientSharesDefaultNetworkLookupAcrossHandles(t *testing.T) {
 		if ctr.dockerMeta != client.dockerMeta {
 			t.Fatalf("handle %s did not inherit the Client metadata cache", name)
 		}
-		if _, err := ctr.ensureDefaultNetwork(context.Background()); err != nil {
+		if _, err := ctr.ensureDefaultNetworkForInfo(context.Background(), nil, &engineInfo{}); err != nil {
 			t.Fatalf("ensure default network %s: %v", name, err)
 		}
 	}
@@ -519,7 +519,7 @@ func TestCopyFileFromContainerSharesVersionCheckAcrossClientHandles(t *testing.T
 	}
 	// The Client cache also holds the default-network answer. Resolving it
 	// must neither consume the copy-out entry nor trigger another probe.
-	if name, err := second.ensureDefaultNetwork(context.Background()); err != nil {
+	if name, err := second.ensureDefaultNetworkForInfo(context.Background(), nil, &engineInfo{}); err != nil {
 		t.Fatalf("ensure default network: %v", err)
 	} else if name != dockerNetworkBridge {
 		t.Fatalf("default network = %q, want %q", name, dockerNetworkBridge)
@@ -565,7 +565,7 @@ func TestDockerVersionQuerySharedBetweenDefaultNetworkAndCopy(t *testing.T) {
 	ctr := runClientCopyContainer(t, client, "shared")
 
 	assertClientCopySucceeds(t, ctr, "shared")
-	name, err := ctr.ensureDefaultNetwork(context.Background())
+	name, err := ctr.ensureDefaultNetworkForInfo(context.Background(), nil, &engineInfo{})
 	if err != nil {
 		t.Fatalf("ensure default network: %v", err)
 	}

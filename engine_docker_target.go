@@ -109,11 +109,12 @@ func (e dockerEngine) freezeTargetEnvironment() engine {
 	return e
 }
 
-// resolveTargetEngine resolves the Docker daemon target this operation will
-// address. The concrete resolveTarget keeps returning dockerEngine for its
-// internal callers and tests.
+// resolveTargetEngine resolves the Docker daemon target a Client construction
+// will address. It resolves fresh so a Client never freezes a context endpoint
+// cached for an earlier operation; package-level operations use the cached
+// resolveTarget path directly.
 func (e dockerEngine) resolveTargetEngine(ctx context.Context, runner cli.Runner) (engine, error) {
-	return e.resolveTarget(ctx, runner)
+	return e.resolveTargetFresh(ctx, runner)
 }
 
 // preparePruneTarget resolves the target a prune will address. Prune has no

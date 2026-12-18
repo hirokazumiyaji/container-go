@@ -226,11 +226,28 @@ func (c *Container) needsDefaultNetwork() bool {
 		(!c.networkExplicit || c.network == dockerNetworkDefault)
 }
 
-func (c *Container) ensureDefaultNetwork(ctx context.Context) (string, error) {
-	if !c.needsDefaultNetwork() {
-		return "", nil
+// ensureDefaultNetworkForInfo resolves the daemon default for an inspected
+// container. Inspect already reports the container platform, whose OS
+// determines Docker's default network, so the common path avoids a
+// `docker version` query. When the platform does not identify a supported OS,
+// it falls back to the cached version lookup.
+func (c *Container) ensureDefaultNetworkForInfo(ctx context.Context, cfg *config, info *engineInfo) (string, error) {
+	derived, ok := dockerDefaultNetworkForInfo(info)
+	if !ok {
+		return c.ensureDefaultNetworkForConfig(ctx, cfg)
 	}
-	return c.ensureDefaultNetworkForConfig(ctx, nil)
+	if err := c.pack().inspectMu.Lock(ctx); err != nil {
+		return "", err
+	}
+	defer c.pack().inspectMu.Unlock()
+	keyMatches := cfg == nil || dockerDefaultNetworkKey(cfg.eng, cfg.runner) == dockerDefaultNetworkKey(c.eng, c.runner)
+	if name := c.cachedDefaultNetwork(); name != "" && keyMatches {
+		return name, nil
+	}
+	if !keyMatches {
+		return derived, nil
+	}
+	return c.storeDefaultNetwork(derived), nil
 }
 
 // ensureDefaultNetworkForConfig resolves the daemon default for a caller that
@@ -274,7 +291,7 @@ func (c *Container) attachDefaultNetwork(ctx context.Context, info *engineInfo) 
 	if !c.needsDefaultNetwork() {
 		return nil
 	}
-	name, err := c.ensureDefaultNetwork(ctx)
+	name, err := c.ensureDefaultNetworkForInfo(ctx, nil, info)
 	if err != nil {
 		return err
 	}
@@ -288,6 +305,10 @@ func (c *Container) attachDefaultNetwork(ctx context.Context, info *engineInfo) 
 // failed lookup is not retained.
 func attachDefaultNetworkForConfig(ctx context.Context, cfg *config, info *engineInfo) error {
 	if !configNeedsDefaultNetwork(cfg) {
+		return nil
+	}
+	if name, ok := dockerDefaultNetworkForInfo(info); ok {
+		info.defaultNetwork = name
 		return nil
 	}
 	name, err := dockerDefaultNetworkCached(ctx, cfg.dockerMeta, cfg.runner, cfg.eng, opTimeouts{query: cfg.effectiveQueryTimeout(), probe: cfg.effectiveProbeTimeout()})

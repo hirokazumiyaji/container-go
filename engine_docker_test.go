@@ -1633,8 +1633,8 @@ func TestDockerEndpointRefreshesDynamicBinding(t *testing.T) {
 			}
 		}
 	}
-	if versionCalls != 1 {
-		t.Fatalf("server platform calls = %d, want one cached default lookup", versionCalls)
+	if versionCalls != 0 {
+		t.Fatalf("server platform calls = %d, want none: inspect platform determines the default network", versionCalls)
 	}
 	if inspectCalls != 2 {
 		t.Fatalf("inspect calls = %d, want 2", inspectCalls)
@@ -2436,6 +2436,7 @@ func TestDockerOmittedDefaultEndpointRejectsHostFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			inspect := []byte(strings.Replace(string(data), `"NetworkMode": "bridge"`, `"NetworkMode": "`+tc.mode+`"`, 1))
 			inspect = []byte(strings.Replace(string(inspect), `"bridge": {`, `"`+tc.network+`": {`, 1))
+			inspect = []byte(strings.Replace(string(inspect), `"Platform": "linux"`, `"Platform": "`+tc.serverOS+`"`, 1))
 			d := &dockerRunner{
 				fakeRunner:       newTestRunner(),
 				serverOS:         tc.serverOS,
@@ -2461,6 +2462,7 @@ func TestDockerDefaultNATEndpointUsesActualNetworkName(t *testing.T) {
 	}
 	data = bytes.Replace(data, []byte(`"NetworkMode": "bridge"`), []byte(`"NetworkMode": "default"`), 1)
 	data = bytes.Replace(data, []byte(`"bridge": {`), []byte(`"nat": {`), 1)
+	data = bytes.Replace(data, []byte(`"Platform": "linux"`), []byte(`"Platform": "windows"`), 1)
 	d := &dockerRunner{
 		fakeRunner:       newTestRunner(),
 		serverOS:         "windows",

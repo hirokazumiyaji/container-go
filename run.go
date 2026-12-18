@@ -192,8 +192,8 @@ type Container struct {
 
 	sync *lockPack
 	// dockerMeta is the Client-owned Docker metadata cache shared by the
-	// handles it creates. Package-level Run leaves it nil so separate
-	// operations cannot reuse another target's metadata.
+	// handles it creates. Package-level Run leaves it nil and uses the
+	// short-TTL process cache keyed by the effective environment and runner.
 	dockerMeta              *dockerMetadataCache
 	diagnosticRedactorValue *cli.Redactor
 	diagnosticBaseRedactor  *diagnosticRedactorCache

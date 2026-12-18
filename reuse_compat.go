@@ -427,7 +427,7 @@ func reuseInfoForCaller(ctx context.Context, cfg *config, base *Container, reque
 				}
 				if ownershipErr == nil && imageErr == nil {
 					if configNeedsDefaultNetwork(cfg) {
-						name, err := base.ensureDefaultNetworkForConfig(ctx, cfg)
+						name, err := base.ensureDefaultNetworkForInfo(ctx, cfg, info)
 						if err != nil {
 							return nil, err
 						}

@@ -123,8 +123,8 @@ func newReaperWithEnv(binary, subcommand string, deleteFlags []string, env []str
 	}
 }
 
-func newReaper(binary, subcommand string, deleteFlags ...string) *reaper {
-	return newReaperWithEnv(binary, subcommand, deleteFlags, nil)
+func newReaper(binary, subcommand string) *reaper {
+	return newReaperWithEnv(binary, subcommand, nil, nil)
 }
 
 func validateReaperEntry(entry reaperEntry) error {

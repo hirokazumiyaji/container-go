@@ -52,7 +52,7 @@ func TestDockerPruneUnregistersNameBasedReaper(t *testing.T) {
 		t.Fatal("runReaperTarget returned false for an external Docker runner")
 	}
 
-	watchdog := newReaper(bin, "rm", dockerDeleteVolumesFlag)
+	watchdog := newReaperWithEnv(bin, "rm", []string{dockerDeleteVolumesFlag}, nil)
 	if err := watchdog.register("prune-reaper", "0123456789abcdef"); err != nil {
 		t.Fatalf("register name entry: %v", err)
 	}

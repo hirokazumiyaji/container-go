@@ -63,16 +63,14 @@ func (t *windowsProcessTree) terminate(cmd *exec.Cmd) terminationResult {
 	if cmd == nil || cmd.Process == nil {
 		return terminationResult{err: terminateErr}
 	}
-	if killErr := cmd.Process.Kill(); killErr == nil {
+	killErr := cmd.Process.Kill()
+	if killErr == nil {
 		if activeErr != nil {
 			terminateErr = errors.Join(terminateErr, activeErr)
 		}
 		return terminationResult{active: activeEvidence, syntheticExit: activeEvidence, err: terminateErr}
-	} else if errors.Is(killErr, os.ErrProcessDone) {
-		return terminationResult{err: errors.Join(terminateErr, killErr)}
-	} else {
-		return terminationResult{err: errors.Join(terminateErr, killErr)}
 	}
+	return terminationResult{err: errors.Join(terminateErr, killErr)}
 }
 
 // provesActiveTermination reports the retained process handle, whose liveness

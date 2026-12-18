@@ -29,6 +29,10 @@ lint:
 # checked on its own. Its result-schema helpers are documented API
 # (docs/benchmarks.md) that only an external benchmark consumer calls.
 #
+# The root report is also produced with GOOS=windows: a helper called only from
+# Unix-only tests is unreachable in the Windows test binary, and the host target
+# cannot see the files behind //go:build windows at all.
+#
 # The report is reduced to the symbol and matched with `grep -Evx`, so an
 # allowed name has to equal the whole unreachable symbol; a plain substring
 # match would let a new longer name hide behind an allowlisted prefix.
@@ -43,6 +47,7 @@ deadcode:
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	(cd tools && go build -o "$$tmp/deadcode" golang.org/x/tools/cmd/deadcode) || exit $$?; \
 	"$$tmp/deadcode" -test -tags integration ./... > "$$tmp/root.out" || exit $$?; \
+	GOOS=windows "$$tmp/deadcode" -test -tags integration ./... > "$$tmp/root-windows.out" || exit $$?; \
 	(cd bench && "$$tmp/deadcode" -test -tags integration ./... > "$$tmp/bench.out") || exit $$?; \
 	check() { \
 		label="$$1"; out="$$2"; allowed="$$3"; \
@@ -56,6 +61,7 @@ deadcode:
 		echo "deadcode ($$label): only documented exported API functions are unreachable"; \
 	}; \
 	check 'root module' "$$(cat "$$tmp/root.out")" '$(DEADCODE_ALLOWED)' && \
+	check 'root module (windows)' "$$(cat "$$tmp/root-windows.out")" '$(DEADCODE_ALLOWED)' && \
 	check 'bench module' "$$(cat "$$tmp/bench.out")" '$(DEADCODE_ALLOWED_BENCH)'
 
 # Skip pull-heavy bench / singleflight cases here; use bench-integration.

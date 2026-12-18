@@ -1327,9 +1327,13 @@ func TestReuse(t *testing.T) {
   ないか異なる場合は `ErrReuseMismatch` を返します。ラベルのない既存
   コンテナは再作成してください。option を指定しない場合、attach 時の環境
   変数差分は従来どおり無視されます。この option は `WithReuse` が必要です。
-- `Container.Created()` はその `Run` 呼び出しがコンテナを作成したかを返し、
-  `Container.Reused()` はその逆を返します。`WithReuse` で作成した caller は
-  `Created`、既存 generation へ attach した caller は `Reused` です。
+- `Container.Created()` はその `Run` 呼び出しがコンテナの作成を所有するかを
+  返し、`Container.Reused()` はその逆を返します。`WithReuse` で作成した caller
+  は `Created`、既存 generation へ attach した caller は `Reused` です。
+  作成側の caller が flight 完了前にキャンセルされた場合は、その generation を
+  受け取った最初の残りの caller が `Created` を報告します。引き継ぐ caller が
+  いない場合は generation を破棄し、次の `Run` が新しい generation を作成して
+  `Created` を報告します。
 - `WithPostReadyHook(fn)` は readiness 後、`Run` の返却前に実行されます。
   フックが失敗すると通常の Create は rollback され、作成者の `WithReuse` は
   その generation を破棄します。フックは attach caller でも実行されますが、

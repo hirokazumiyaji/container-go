@@ -220,6 +220,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   child that dies before establishing itself counts as a spawn failure and
   keeps the existing retry limit, one-time log, and escalating backoff across
   monitor- and registration-triggered respawns (#469).
+- Preserve `Created` ownership when a `WithReuse` creating caller is canceled:
+  a waiter can claim creation only after the leader leaves before the flight
+  finishes, and a generation abandoned by its leader or left without a receiver
+  is discarded so the next `Run` creates a fresh one and reports `Created` (#451).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

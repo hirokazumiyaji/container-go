@@ -16,12 +16,16 @@ import (
 //
 // The hook runs for every WithReuse caller, including calls that attach to an
 // existing generation; use Created to run initialization such as schema setup
-// only for the call that created the container. That initialization is not
-// synchronized with attach callers: a concurrent or later attach can return
-// from Run before the creator's hook finishes, and a hook failure after another
-// caller attached causes that peer to observe ErrGenerationReplaced. Make
-// cross-caller initialization idempotent or have peers detect completion
-// through a wait strategy or application-level readiness signal.
+// only for the call that owns the generation's creation. When the creating
+// caller is canceled before the flight finishes, the first remaining caller
+// that receives the generation owns the initialization and reports Created;
+// when the generation is discarded instead, the next creating call runs the
+// hook. That initialization is not synchronized with attach callers: a
+// concurrent or later attach can return from Run before the creator's hook
+// finishes, and a hook failure after another caller attached causes that peer
+// to observe ErrGenerationReplaced. Make cross-caller initialization idempotent
+// or have peers detect completion through a wait strategy or application-level
+// readiness signal.
 //
 // Run can return a usable handle together with an environment-file cleanup
 // warning. That early return skips file copies and readiness work, so it also

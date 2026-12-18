@@ -1086,8 +1086,20 @@ Recreate older containers before attaching.
 Environment differences still attach unless `WithReuseEnvFingerprint` is
 set; use distinct names when they matter.
 
-`Container.Created()` reports whether the call created the generation;
-`Container.Reused()` is its inverse, including through `Shared()`.
+`Container.Created()` reports whether the call owns creation of the
+generation; `Container.Reused()` is its inverse, including through `Shared()`.
+For `WithReuse`, creation ownership belongs to the flight leader when it
+receives the shared result; if the leader is canceled before the flight
+finishes, the first remaining caller that receives the generation claims that
+ownership and reports `Created`, and callers that attach report `Reused`. If a
+leader leaves after the flight finished while creation is still unclaimed, or
+the flight finishes with no caller left to receive the generation, the library
+discards a created generation with `cleanupReuseCreate` before removing the
+flight entry, so a later `Run` creates a new generation and reports `Created`.
+A creating owner whose context is canceled before `Run` returns a handle also
+discards its generation on a best-effort basis. `CONTAINERGO_KEEP=1` leaves
+these generations in place for debugging, and a failed discard is reported as
+a `CleanupError` to a caller that observes it.
 `WithPostReadyHook` runs after readiness for every caller. A hook failure
 discards a generation created by that caller; an attach caller leaves the
 shared container alone. The creator's hook is not a barrier for concurrent or

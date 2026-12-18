@@ -16,7 +16,7 @@ import (
 // reuseFlights collapses concurrent WithReuse get-or-create calls that
 // share a name into one ensure operation. Each caller still applies its
 // own compatibility check and wait strategy afterward.
-var reuseFlights flightGroup[*Container]
+var reuseFlights reuseFlightGroup
 
 var errReusePortPending = errors.New("reuse port binding is not ready")
 
@@ -186,7 +186,7 @@ func (c *config) runOptionsKey() string {
 	return strings.Join(parts, "\x00")
 }
 
-func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error) {
+func reuseRun(ctx context.Context, image string, cfg *config) (result *Container, retErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -207,28 +207,43 @@ func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error
 	}
 	key := reuseFlightKey(cfg, image) + cfg.operationBudgetKey() + fmt.Sprintf("\x00attach=%d", cfg.effectiveReuseAttachTimeout())
 	var leaderWarning error
-	base, leader, err := reuseFlights.doWithLeader(ctx, key, func() (*Container, error) {
-		// Do not detach a canceled preflight into a new shared flight.
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	var (
+		base    *Container
+		created bool
+		leader  bool
+		err     error
+	)
+	for {
+		base, created, leader, err = reuseFlights.do(ctx, key, func() (*Container, error) {
+			// Do not detach a canceled preflight into a new shared flight.
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			// Shared ensure must not die with the first caller's cancel;
+			// waiters keep waiting on their own contexts.
+			flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.effectiveReuseAttachTimeout())
+			defer cancel()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			ctr, ensureErr := reuseEnsureContainer(flightCtx, image, cfg)
+			if ctr != nil && isReuseCleanupWarning(ensureErr) {
+				// A cleanup warning belongs to the creator's returned handle,
+				// but it is a successful shared create. Do not make every
+				// waiter observe a failed flight.
+				leaderWarning = ensureErr
+				return ctr, nil
+			}
+			return ctr, ensureErr
+		})
+		if errors.Is(err, errReuseFlightRetry) {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			continue
 		}
-		// Shared ensure must not die with the first caller's cancel;
-		// waiters keep waiting on their own contexts.
-		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.effectiveReuseAttachTimeout())
-		defer cancel()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		ctr, ensureErr := reuseEnsureContainer(flightCtx, image, cfg)
-		if ctr != nil && isReuseCleanupWarning(ensureErr) {
-			// A cleanup warning belongs to the creator's returned handle,
-			// but it is a successful shared create. Do not make every
-			// waiter observe a failed flight.
-			leaderWarning = ensureErr
-			return ctr, nil
-		}
-		return ctr, ensureErr
-	})
+		break
+	}
 	if err != nil {
 		// A post-create result can carry a real error together with a
 		// usable handle. Only the flight leader may receive that handle;
@@ -239,11 +254,21 @@ func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error
 		return nil, err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
+		if created && base != nil {
+			return nil, cleanupReuseCreate(ctx, base, ctxErr)
+		}
 		return nil, ctxErr
 	}
 	if base == nil {
 		return nil, errors.New("reuse returned an empty container handle")
 	}
+	cfg.reusedCreated = created
+	cleanupCtr := base
+	defer func() {
+		if result == nil && retErr != nil && cfg.reusedCreated && cleanupCtr != nil && ctx.Err() != nil {
+			retErr = cleanupReuseCreate(ctx, cleanupCtr, retErr)
+		}
+	}()
 
 	// Mutable image tags may move during the shared ensure.
 	resolvedImage, err := cfg.ensureImageRef(ctx, image)
@@ -318,11 +343,13 @@ func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error
 		dockerMeta:      cfg.dockerMeta,
 	}
 	ctr.applyConfigDiagnostics(cfg)
+	cleanupCtr = ctr
 	// The leader's files are copied in reuseCreate. Every attaching
-	// caller applies its own files after the shared generation is known.
-	// A failed attach copy is reported without deleting the shared
-	// container, which may be serving other callers.
-	if !cfg.reusedCreated {
+	// caller and every waiter that claims a canceled creator's generation
+	// applies its own files after the shared generation is known. A failed
+	// attach copy is reported without deleting the shared container, which
+	// may be serving other callers.
+	if !leader || !base.created {
 		if err := copyReuseFiles(ctx, ctr, cfg.files); err != nil {
 			return nil, err
 		}
@@ -366,6 +393,7 @@ func reuseRun(ctx context.Context, image string, cfg *config) (*Container, error
 			// Discard the generation so a later Run does not attach to a
 			// container whose creator hook failed; peers detect the
 			// replacement through ErrGenerationReplaced.
+			cleanupCtr = nil
 			err = cleanupReuseCreate(ctx, ctr, err)
 		}
 		return nil, joinEnvFileCleanupError(err, leaderWarning)
@@ -467,7 +495,6 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 				// reuseCreate can return a usable handle together with a
 				// post-create cleanup error. Do not turn that into an
 				// orphaned container by treating it as a failed create.
-				cfg.reusedCreated = true
 				return ctr, createErr
 			}
 			// A name conflict may be attachable only after the env artifact

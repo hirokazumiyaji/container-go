@@ -129,7 +129,7 @@ func (r *reuseRollbackSafetyRunner) Run(_ context.Context, args ...string) ([]by
 	}
 }
 
-func TestReuseRollbackDoesNotDeleteRunningGeneration(t *testing.T) {
+func TestReuseCreateCopyFailureDiscardsRunningGeneration(t *testing.T) {
 	host := filepath.Join(t.TempDir(), "input")
 	if err := os.WriteFile(host, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -141,8 +141,12 @@ func TestReuseRollbackDoesNotDeleteRunningGeneration(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "copy failed") {
 		t.Fatalf("Run error = %v, want copy failure", err)
 	}
-	if r.deletes != 0 {
-		t.Fatalf("automatic reuse rollback deleted %d running generations", r.deletes)
+	var cleanupErr *CleanupError
+	if errors.As(err, &cleanupErr) {
+		t.Fatalf("creation-side copy failure reported a cleanup failure: %v", err)
+	}
+	if r.deletes != 1 {
+		t.Fatalf("creation-side copy failure deleted %d generations, want 1", r.deletes)
 	}
 }
 

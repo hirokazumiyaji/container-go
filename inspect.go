@@ -61,12 +61,6 @@ func (c *Container) immutableID() string {
 	return c.pack().uid
 }
 
-func (c *Container) infoSnapshot() *engineInfo {
-	c.pack().mu.Lock()
-	defer c.pack().mu.Unlock()
-	return c.pack().info
-}
-
 // setImmutableID records the backend's immutable container ID. It never
 // downgrades an existing value, so a concurrent promotion cannot clear it.
 func (c *Container) setImmutableID(uid string) {

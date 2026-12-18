@@ -632,7 +632,18 @@ func imageIdentitiesCompatible(a, b imageIdentity) bool {
 	aID, aHasID := canonicalDockerImageID(a.id)
 	bID, bHasID := canonicalDockerImageID(b.id)
 	if aHasID || bHasID {
-		return aHasID && bHasID && strings.EqualFold(aID, bID)
+		if aHasID && bHasID && strings.EqualFold(aID, bID) {
+			return true
+		}
+		// Docker's platform-specific image inspect reports the selected
+		// variant's manifest digest as Id, while container inspect reports
+		// the index digest. When both sides describe a selected platform and
+		// carry the repository root digest, compare that root and the
+		// platform metadata instead of the two unrelated ID namespaces.
+		if a.platform == "" || b.platform == "" ||
+			!validImageDigest(imageRootDigest(a)) || !validImageDigest(imageRootDigest(b)) {
+			return false
+		}
 	}
 
 	if !platformMetadataCompatible(a.platform, b.platform) {
@@ -650,13 +661,7 @@ func imageIdentitiesCompatible(a, b imageIdentity) bool {
 		}
 	}
 
-	aroot, broot := a.rootDigest, b.rootDigest
-	if aroot == "" {
-		aroot = a.digest
-	}
-	if broot == "" {
-		broot = b.digest
-	}
+	aroot, broot := imageRootDigest(a), imageRootDigest(b)
 	if !validImageDigest(aroot) || !validImageDigest(broot) || !strings.EqualFold(aroot, broot) {
 		return false
 	}
@@ -679,6 +684,15 @@ func imageIdentitiesCompatible(a, b imageIdentity) bool {
 		return domain.ImageRepositoryPathsCompatible(abase, bbase)
 	}
 	return imageRepositoriesCompatible(domain.ImageRepository(abase), domain.ImageRepository(bbase))
+}
+
+// imageRootDigest returns the repository root/index digest carried by the
+// identity, falling back to digest when rootDigest was left unset.
+func imageRootDigest(identity imageIdentity) string {
+	if identity.rootDigest != "" {
+		return identity.rootDigest
+	}
+	return identity.digest
 }
 
 // requestedImageIdentitiesCompatible compares a resolved request with an

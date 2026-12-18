@@ -745,6 +745,34 @@ func commandTarget(argv []string, operation string) string {
 	return ""
 }
 
+// commandOptionValue returns the value of a backend option in the operation's
+// argument tail. Both the separate "--option value" and joined
+// "--option=value" forms are accepted so a recorded argv is parsed the same
+// way the CLI consumes it.
+func commandOptionValue(argv []string, operation, option string) string {
+	words := strings.Fields(strings.ToLower(strings.TrimSpace(operation)))
+	if len(words) == 0 || len(argv) < len(words) {
+		return ""
+	}
+	args := argv[len(words):]
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return ""
+		}
+		if arg == option {
+			if i+1 < len(args) {
+				return cleanCLITarget(args[i+1])
+			}
+			return ""
+		}
+		if value, ok := strings.CutPrefix(arg, option+"="); ok {
+			return cleanCLITarget(value)
+		}
+	}
+	return ""
+}
+
 func cleanCLITarget(value string) string {
 	return strings.Trim(strings.TrimSpace(value), `"'`)
 }

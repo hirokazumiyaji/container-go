@@ -33,7 +33,7 @@ func (c *Container) ContainerIP(ctx context.Context) (string, error) {
 	}
 	if info.ip == "" {
 		c.clearDynamic()
-		return "", c.redactError(errors.New("container has no reported IP address"), c.id, info.ip)
+		return "", c.redactError(errors.New("container has no reported IP address"), info.ip)
 	}
 	return info.ip, nil
 }
@@ -87,7 +87,7 @@ func (c *Container) MappedPort(ctx context.Context, port string) (int, error) {
 func (c *Container) Endpoint(ctx context.Context, port string) (string, error) {
 	host, p, err := c.resolve(ctx, port, "Endpoint")
 	if err != nil {
-		return "", c.redactError(err, port)
+		return "", c.redactError(err)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(p)), nil
 }
@@ -136,7 +136,7 @@ func (c *Container) resolve(ctx context.Context, port, operation string) (string
 	})
 	if err != nil {
 		c.clearStaleEndpointSnapshot(err)
-		return "", 0, c.redactError(err, port)
+		return "", 0, c.redactError(err)
 	}
 	return host, mapped, nil
 }

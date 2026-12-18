@@ -591,6 +591,8 @@ cleanup は一時的な sharing violation / access denied を有界の指数バ�
 
 **汎用ログ注入 API はない**。公開 API に汎用ロガーフックはない。テスト専用の `WithTestLogger` は `t.Logf` へ転送するだけで、backend のコマンドデータを任意の sink へ公開しない。`CLIError` は診断用に失敗したコマンドの引数と上限付き stderr を提供するが、環境変数の値は一時 env ファイルにあり argv には現れない。watchdog は起動を繰り返し失敗した場合のメッセージを含め報告を Cleanup 節で説明した private な reaper log file へも書き、spawn give-up の通知は標準 logger へも一度出す。
 
+**診断の redaction は有用な情報を残す**。redaction の対象は認証情報と caller の secret に限定する。コンテナ名（自動生成の `containergo-<hex>` を含む）、ポート仕様、HTTP のリクエスト metadata、`ForLog` の pattern、組み込み `wait.ConfigError` の値は表示したままにして、失敗したコンテナ、probe、設定を特定できるようにする。コンテナ名とポート仕様の検証エラーも同様に、非秘密の入力値を `ValidationError.Value` とメッセージに残す。環境変数の値、ラベルの値、ヘッダ、secret 名の query parameter の値、リクエスト body、username と password、mount / file の path、Docker target の設定は secret として登録し、環境変数と認証情報の値は強制置換する。exec argv、コンテナの command 引数、entrypoint、user、working directory、network、4 byte 未満の短い値は token 境界でのみ照合するため、`sh`、`node`、`1` のような値が backend のメッセージ中の `shutdown`、`nodejs`、`connection` を書き換えない。Client の target redaction と Docker endpoint 解決エラーにも同じ短い値の境界規則を適用する。このトレードオフは明示的であり、区切り文字のない長い token に埋め込まれた secret や、語文字に隣接した短い値は表示されたまま残ることがある。また 4 byte 未満の値は境界一致のみの test logger では無視される。`WithWaitStrategy` の検証失敗は `Option: "WithWaitStrategy"` を持つ `ValidationError` として返し、エラー全文を secret 扱いするのではなく `wait.ConfigError` の値と理由を表示する。
+
 **旧バージョンの reaper staging ファイル**。
 現在の reaper は inspect 出力をメモリ上で解析して処理し、raw inspect ファイルを
 作成しません。変更前のバージョンは名前空間もない `mktemp`

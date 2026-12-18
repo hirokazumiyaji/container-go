@@ -753,7 +753,7 @@ func pruneDiagnosticRedactor(eng engine, runner cli.Runner, reuseGroup string, l
 		// appears changes nothing, so keeping them can never weaken redaction.
 		boundaryValues = append(boundaryValues, runnerBoundary...)
 	}
-	return cli.NewHashedContextRedactor(values...).WithBoundaryValues(boundaryValues...)
+	return cli.NewHashedContextRedactor(values...).WithBoundaryValues(boundaryValues...).WithShortBoundaryValues()
 }
 
 func (cfg pruneConfig) prepareTarget(ctx context.Context, eng engine, reuseGroup string) (Runner, engine, error) {

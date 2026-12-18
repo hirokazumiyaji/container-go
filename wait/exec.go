@@ -108,8 +108,9 @@ func (s *ExecStrategy) WithWorkDir(dir string) *ExecStrategy {
 }
 
 // WithEnv adds environment variables to the readiness command. Values are
-// registered as diagnostic secrets so a failure cannot echo them. It needs a
-// target implementing ExecOptionsTarget; the container adapter does.
+// registered as diagnostic secrets so a failure cannot echo them; values
+// shorter than the token minimum are matched only at token boundaries. It
+// needs a target implementing ExecOptionsTarget; the container adapter does.
 func (s *ExecStrategy) WithEnv(env map[string]string) *ExecStrategy {
 	cloned := s.clone()
 	if len(env) > 0 && cloned.env == nil {
@@ -213,12 +214,21 @@ func (s *ExecStrategy) attemptTimeout() time.Duration {
 	return timeout
 }
 
+// DiagnosticValues returns the environment values supplied to the readiness
+// command; they may carry credentials and are redacted everywhere. Command
+// arguments are diagnostic context rather than secrets, so they are matched
+// only at token boundaries by diagnosticBoundaryValues.
 func (s *ExecStrategy) DiagnosticValues() []string {
-	values := append([]string(nil), s.cmd...)
-	values = append(values, strings.Join(s.cmd, " "))
+	values := make([]string, 0, len(s.env))
 	for _, value := range s.env {
 		values = append(values, value)
 	}
+	return values
+}
+
+func (s *ExecStrategy) diagnosticBoundaryValues() []string {
+	values := append([]string(nil), s.cmd...)
+	values = append(values, strings.Join(s.cmd, " "))
 	return values
 }
 
@@ -259,7 +269,7 @@ func (s *ExecStrategy) validate() error {
 }
 
 func (s *ExecStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
-	defer func() { retErr = safeDiagnosticError(retErr, s.DiagnosticValues()...) }()
+	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
 	}

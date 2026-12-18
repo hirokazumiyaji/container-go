@@ -394,7 +394,7 @@ func (e dockerEngine) resolveTargetWithCache(ctx context.Context, runner cli.Run
 			Backend: "docker",
 			Option:  option,
 			Detail:  err.Error(),
-		}, cli.NewHashedRedactor(targetHost, resolvedCtx))
+		}, cli.NewHashedRedactor(targetHost, resolvedCtx).WithShortBoundaryValues())
 	}
 
 	clone := e

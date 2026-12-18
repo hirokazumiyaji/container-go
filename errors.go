@@ -130,10 +130,14 @@ var ErrInvalidOption = errors.New("invalid option")
 //
 // Option names the public option or operation. Field names the exact input
 // field, such as "key", "value", "hostPath", or "containerPath". Value is
-// the rejected value when it is safe to expose; values that may contain
-// credentials or other sensitive material are represented by nil. Message is
-// retained for source compatibility, but Err is the source of truth for the
-// rendered message and the error chain.
+// the rejected value supplied by the validating option when one is available;
+// values that may contain credentials or other sensitive material are
+// constructed with nil. The public diagnostic boundary redacts string and
+// Mount values, except container-name and port-specification failures, so a
+// value read from a returned error can be "[REDACTED]" or the visible non-secret
+// input. Numeric and boolean values remain inspectable. Message is retained
+// for source compatibility, but Err is the source of truth for the rendered
+// message and the error chain.
 type ValidationError struct {
 	Option  string
 	Field   string

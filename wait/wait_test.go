@@ -146,7 +146,7 @@ func TestForListeningPortRejectsInvalidConfiguration(t *testing.T) {
 			}
 			if configErr.Strategy != "ForListeningPort" ||
 				configErr.Field != "port specification" ||
-				(tt.port != "" && configErr.Value == tt.port) ||
+				configErr.Value != tt.port ||
 				configErr.Reason != tt.want {
 				t.Errorf("ConfigError = %+v", configErr)
 			}

@@ -151,6 +151,26 @@ func (r *Redactor) WithBoundaryValues(values ...string) *Redactor {
 	return r.Compose(added)
 }
 
+// WithShortBoundaryValues makes explicit values shorter than the structural
+// minimum match only at token boundaries while keeping forced replacement for
+// longer values. A short value such as "1" or "on" then redacts a standalone
+// token without erasing every occurrence inside ordinary words. The boundary
+// marks survive a later WithForce call, so callers can apply this before
+// wrapping an error with WithRedactor.
+func (r *Redactor) WithShortBoundaryValues() *Redactor {
+	if r == nil {
+		return NewRedactor()
+	}
+	hashes := make([]valueHash, len(r.hashes))
+	for i, entry := range r.hashes {
+		if entry.length < minimumTokenLength {
+			entry.boundary = true
+		}
+		hashes[i] = entry
+	}
+	return newHashRedactor(hashes, r.force)
+}
+
 // Add is an alias for WithValues, useful when composing independently-created
 // redactors at a public boundary.
 func (r *Redactor) Add(values ...string) *Redactor { return r.WithValues(values...) }

@@ -231,7 +231,8 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 	cfg := &execConfig{env: map[string]string{}, timeout: defaultExecTimeout}
 	defer func() {
 		if retErr != nil {
-			retErr = c.redactError(retErr, execDiagnosticValues(cfg, cmd)...)
+			values, boundary := execDiagnosticValues(cfg, cmd)
+			retErr = c.redactErrorWithBoundary(retErr, boundary, values...)
 		}
 	}()
 	for i, opt := range opts {

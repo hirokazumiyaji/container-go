@@ -907,6 +907,51 @@ func TestExecRejectsEnvValueBeyondStreamSafetyLimit(t *testing.T) {
 	}
 }
 
+func TestExecCommandArgumentsMatchAtTokenBoundaries(t *testing.T) {
+	r := &execEchoFailureRunner{
+		fakeRunner: newTestRunner(),
+		stderr:     "daemon shutdown in progress; refresh",
+	}
+	ctr := runTestContainer(t, r)
+	_, _, err := ctr.Exec(context.Background(), []string{"sh", "-c", "pg_isready"})
+	if err == nil {
+		t.Fatal("Exec returned no error for a failed operation")
+	}
+	if got := err.Error(); !strings.Contains(got, "shutdown in progress; refresh") {
+		t.Fatalf("error = %q, short command arguments corrupted surrounding words", got)
+	}
+	if got := err.Error(); strings.Contains(got, "sh[REDACTED]") || strings.Contains(got, "[REDACTED]utdown") {
+		t.Fatalf("error = %q, short command arguments were replaced inside words", got)
+	}
+}
+
+func TestExecUserAndWorkDirMatchAtTokenBoundaries(t *testing.T) {
+	r := &execEchoFailureRunner{
+		fakeRunner: newTestRunner(),
+		stderr:     "rootless root /srv/application /srv/app",
+	}
+	ctr := runTestContainer(t, r)
+	_, _, err := ctr.Exec(context.Background(), []string{"probe"},
+		WithExecUser("root"), WithExecWorkDir("/srv/app"))
+	if err == nil {
+		t.Fatal("Exec returned no error for a failed operation")
+	}
+	got := err.Error()
+	for _, preserved := range []string{"rootless", "/srv/application"} {
+		if !strings.Contains(got, preserved) {
+			t.Fatalf("error = %q, short exec option corrupted %q", got, preserved)
+		}
+	}
+	for _, corrupted := range []string{"[REDACTED]less", "/srv/app[REDACTED]"} {
+		if strings.Contains(got, corrupted) {
+			t.Fatalf("error = %q, short exec option corrupted surrounding words", got)
+		}
+	}
+	if !strings.Contains(got, "rootless [REDACTED] /srv/application [REDACTED]") {
+		t.Fatalf("error = %q, want standalone user and workdir tokens redacted", got)
+	}
+}
+
 func TestExecRejectsEmptyCommand(t *testing.T) {
 	f := &execRunner{fakeRunner: newTestRunner()}
 	ctr := runTestContainer(t, f)

@@ -384,10 +384,16 @@ input that is known to be invalid returns an error matching
 `*container.ValidationError` and pass its address to `errors.As`.
 `ValidationError.Option` identifies the public option or operation, and
 `Field` identifies the exact
-field such as `key`, `value`, `hostPath`, or `containerPath`. `Value` is
-populated only for values that are safe to expose. Environment and label
-values are never copied into the typed error or rendered diagnostic when
-they are rejected.
+field such as `key`, `value`, `hostPath`, or `containerPath`. `Value`
+carries the rejected value supplied by the validating option when one is
+available; the public diagnostic boundary redacts string and `Mount` values,
+so a string value read from a returned error can be `[REDACTED]`, while
+container-name and port-specification failures keep their non-secret value
+visible and numeric and boolean values remain inspectable. Environment and
+label values are never copied into the typed error or rendered diagnostic
+when they are rejected. Built-in wait validation failures are reported as
+`ValidationError` values with `Option: "WithWaitStrategy"` and keep the
+underlying `wait.ConfigError` detail.
 
 `ValidationError.Err` is the source of truth for the rendered message and
 unwrap chain. The exported `Message` field remains for source compatibility
@@ -1299,6 +1305,28 @@ file rather than appearing in argv. The watchdog writes its reports,
 including the spawn give-up notice, to the private reaper log file
 described in the Cleanup section and emits the spawn give-up notice once
 through the standard logger as well.
+
+**Diagnostic redaction stays useful**. Redaction is deliberately scoped
+to credentials and caller secrets. Container names (including generated
+`containergo-<hex>` names), port specifications, HTTP request metadata,
+`ForLog` patterns, and built-in `wait.ConfigError` values remain visible
+so a failure identifies the container, probe, and configuration that
+failed. Environment values, label values, headers, query values of
+secret-named parameters, request bodies, usernames and passwords, mount
+and file paths, and Docker target settings are registered as secrets;
+environment and credential values use forced replacement. Exec argv,
+container command arguments, entrypoint, user, working directory, network,
+and values shorter than the four-byte token minimum are matched only at
+token boundaries, so a value such as `sh`, `node`, or `1` does not rewrite
+`shutdown`, `nodejs`, or `connection` in a backend message. Client target
+redaction and Docker endpoint-resolution errors apply the same short-value
+boundary rule. The tradeoff is explicit: a secret embedded inside a longer
+token without a delimiter, or a short value adjacent to word characters, may
+remain visible, and values shorter than four bytes are ignored by the
+boundary-only test logger. `WithWaitStrategy` validation failures are
+`ValidationError` values with `Option: "WithWaitStrategy"` so callers can
+distinguish them and the underlying `wait.ConfigError` value is rendered
+instead of treating the whole error text as a secret.
 
 **Legacy reaper staging files**. The current reaper decodes inspect output
 in memory and does not create a raw inspect file.

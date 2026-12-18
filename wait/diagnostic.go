@@ -18,9 +18,12 @@ type DiagnosticContext interface {
 	DiagnosticValues() []string
 }
 
-// DiagnosticValues returns a snapshot of all caller-provided values that can
-// appear in a wait failure. Composite strategies recurse into their children.
-// The result is deduplicated and sorted to make diagnostics deterministic.
+// DiagnosticValues returns a snapshot of the caller-provided secret values
+// that can appear in a wait failure. Request metadata such as HTTP method,
+// path, and port, log patterns, and exec arguments are diagnostic context
+// rather than secrets and are intentionally omitted. Composite strategies
+// recurse into their children. The result is deduplicated and sorted to make
+// diagnostics deterministic.
 func DiagnosticValues(strategy Strategy) []string {
 	seen := make(map[string]struct{})
 	var values []string
@@ -58,8 +61,9 @@ type diagnosticBoundaryProvider interface {
 }
 
 // DiagnosticBoundaryValues returns the caller-provided values of strategy
-// that are redacted only at token boundaries. Composite strategies recurse
-// into their children.
+// that are redacted only at token boundaries, such as non-secret query values
+// and exec command arguments. Composite strategies recurse into their
+// children.
 func DiagnosticBoundaryValues(strategy Strategy) []string {
 	if isNilStrategy(strategy) {
 		return nil
@@ -87,7 +91,9 @@ func safeStrategyError(err error, strategy Strategy) error {
 	if isNilStrategy(strategy) {
 		return err
 	}
-	r := cli.NewHashedContextRedactor(DiagnosticValues(strategy)...).WithBoundaryValues(DiagnosticBoundaryValues(strategy)...)
+	r := cli.NewHashedContextRedactor(DiagnosticValues(strategy)...).
+		WithBoundaryValues(DiagnosticBoundaryValues(strategy)...).
+		WithShortBoundaryValues()
 	return cli.WithRedactor(err, r)
 }
 
@@ -95,7 +101,7 @@ func safeDiagnosticError(err error, values ...string) error {
 	if err == nil {
 		return nil
 	}
-	return cli.WithRedactor(err, cli.NewHashedContextRedactor(values...))
+	return cli.WithRedactor(err, cli.NewHashedContextRedactor(values...).WithShortBoundaryValues())
 }
 
 func basicAuthValues(username, password string) []string {

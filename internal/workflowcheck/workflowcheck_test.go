@@ -5,6 +5,7 @@
 package workflowcheck
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -368,6 +369,117 @@ func TestGolangciBuildTagsMatchMakefileCommand(t *testing.T) {
 	}
 }
 
+// mise.toml is the single place developers install the Go and golangci-lint
+// toolchain from, but every workflow repeats the versions in its setup steps.
+// A bump that misses one copy leaves CI on a different toolchain than mise, so
+// compare every literal pin with mise.toml. Floating aliases ("stable") and
+// go-version-file references are not pins and are skipped.
+func TestWorkflowToolVersionsMatchMise(t *testing.T) {
+	tools := miseToolVersions(t)
+	goVersion := tools["go"]
+	lintVersion := tools["golangci-lint"]
+	if goVersion == "" {
+		t.Fatal("mise.toml [tools] does not pin go")
+	}
+	if lintVersion == "" {
+		t.Fatal("mise.toml [tools] does not pin golangci-lint")
+	}
+
+	pinnedGo, pinnedLint := 0, 0
+	for _, path := range workflowFiles(t) {
+		pins := workflowToolPins(readLines(t, path))
+		for _, pin := range pins {
+			switch pin.tool {
+			case "go":
+				pinnedGo++
+			case "golangci-lint":
+				pinnedLint++
+			}
+		}
+		for _, mismatch := range checkToolVersionPins(path, pins, goVersion, lintVersion) {
+			t.Error(mismatch)
+		}
+	}
+	if pinnedGo == 0 {
+		t.Fatal("no pinned go-version found in the workflows; the check would pass vacuously")
+	}
+	if pinnedLint == 0 {
+		t.Fatal("no pinned golangci-lint version found in the workflows; the check would pass vacuously")
+	}
+}
+
+// A pin that drifts from mise.toml must be reported with its line. A version:
+// given to a different action must not be mistaken for the golangci-lint pin.
+func TestToolVersionPinsReportMismatch(t *testing.T) {
+	lines := []string{
+		"jobs:",
+		"  lint:",
+		"    steps:",
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          go-version: '1.27.4'",
+		"      - uses: golangci/golangci-lint-action@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          version: v2.13.0",
+		"      - uses: docker/setup-docker-action@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          version: v29.7.2",
+	}
+	pins := workflowToolPins(lines)
+	if len(pins) != 2 {
+		t.Fatalf("pins = %+v, want 2 (go and golangci-lint; the Docker action's version is not a lint pin)", pins)
+	}
+	errs := checkToolVersionPins("ci.yml", pins, "1.27.5", "2.14.0")
+	if len(errs) != 2 {
+		t.Fatalf("mismatches = %v, want both pins reported", errs)
+	}
+	if !strings.Contains(errs[0], "go-version") || !strings.Contains(errs[0], "1.27.4") {
+		t.Errorf("go mismatch message = %q", errs[0])
+	}
+	if !strings.Contains(errs[1], "golangci-lint") || !strings.Contains(errs[1], "v2.13.0") {
+		t.Errorf("golangci-lint mismatch message = %q", errs[1])
+	}
+
+	matching := []string{
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          go-version: '1.27.5'",
+		"      - uses: golangci/golangci-lint-action@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          version: v2.14.0",
+	}
+	if errs := checkToolVersionPins("ci.yml", workflowToolPins(matching), "1.27.5", "2.14.0"); len(errs) != 0 {
+		t.Errorf("matching pins reported %v", errs)
+	}
+}
+
+// Floating toolchain values, matrix expressions, go-version-file, and
+// comments are not pins and must not be compared with mise.toml.
+func TestToolVersionPinsSkipFloatingAndFileReferences(t *testing.T) {
+	lines := []string{
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          go-version: stable",
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          go-version: ${{ matrix.go-version }}",
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          go-version-file: go.mod",
+		"      - uses: actions/setup-go@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          # go-version: '1.20.0'",
+		"          go-version: '1.27.5'",
+		"      - uses: golangci/golangci-lint-action@0123456789abcdef0123456789abcdef01234567",
+		"        with:",
+		"          version: latest",
+	}
+	pins := workflowToolPins(lines)
+	if len(pins) != 1 || pins[0].tool != "go" || pins[0].value != "1.27.5" {
+		t.Fatalf("pins = %+v, want only the literal go-version", pins)
+	}
+}
+
 func workflowFiles(t *testing.T) []string {
 	t.Helper()
 	// Both extensions: GitHub accepts .yml and .yaml, and a workflow added
@@ -456,6 +568,168 @@ func golangciBuildTags(t *testing.T) []string {
 	}
 	t.Fatalf("%s: no run.build-tags key found", path)
 	return nil
+}
+
+// miseToolVersions returns the [tools] table from mise.toml.
+func miseToolVersions(t *testing.T) map[string]string {
+	t.Helper()
+	path := filepath.Join("..", "..", "mise.toml")
+	tools := make(map[string]string)
+	inTools := false
+	for _, line := range readLines(t, path) {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		if strings.HasPrefix(trim, "[") {
+			inTools = trim == "[tools]"
+			continue
+		}
+		if !inTools {
+			continue
+		}
+		key, value, ok := strings.Cut(trim, "=")
+		if !ok {
+			continue
+		}
+		tools[strings.TrimSpace(key)] = unquoteYAML(strings.TrimSpace(strings.SplitN(value, "#", 2)[0]))
+	}
+	if len(tools) == 0 {
+		t.Fatalf("%s: no [tools] entries", path)
+	}
+	return tools
+}
+
+// withEntry is one key/value pair inside a step's with: mapping.
+type withEntry struct {
+	key   string
+	value string
+	line  int
+}
+
+// actionWithEntries returns the with: entries of every step whose uses:
+// reference starts with action. Only the step's own mapping is read, so a
+// version: given to a different action is not attributed to this one.
+func actionWithEntries(lines []string, action string) []withEntry {
+	var out []withEntry
+	for i, line := range lines {
+		m := usesLine.FindStringSubmatch(line)
+		if m == nil || !strings.HasPrefix(m[1], action) {
+			continue
+		}
+		keyIndent := stepKeyIndent(line)
+		listIndent := leadingSpaces(line)
+		inWith := false
+		withIndent := -1
+		for j := i + 1; j < len(lines); j++ {
+			raw := lines[j]
+			trim := strings.TrimSpace(raw)
+			if trim == "" || strings.HasPrefix(trim, "#") {
+				continue
+			}
+			indent := leadingSpaces(raw)
+			if (trim == "-" || strings.HasPrefix(trim, "- ")) && indent <= listIndent {
+				break
+			}
+			if indent < keyIndent {
+				break
+			}
+			if !inWith {
+				if indent == keyIndent && stepWithKey.MatchString(raw) {
+					inWith = true
+					withIndent = indent
+				}
+				continue
+			}
+			if indent <= withIndent {
+				break
+			}
+			entry := strings.TrimSpace(strings.SplitN(trim, "#", 2)[0])
+			key, value, ok := strings.Cut(entry, ":")
+			if !ok {
+				continue
+			}
+			out = append(out, withEntry{
+				key:   strings.TrimSpace(key),
+				value: unquoteYAML(strings.TrimSpace(value)),
+				line:  j + 1,
+			})
+		}
+	}
+	return out
+}
+
+// isPinnedToolVersion reports whether v names an exact tool version. setup-go
+// accepts floating aliases such as "stable" and "oldstable" and GitHub
+// expressions such as matrix references; golangci-lint-action accepts
+// "latest". None of those is a pin mise.toml should agree with.
+func isPinnedToolVersion(v string) bool {
+	if v == "" || strings.Contains(v, "${{") {
+		return false
+	}
+	switch v {
+	case "stable", "oldstable", "latest":
+		return false
+	}
+	return true
+}
+
+// workflowToolPin is one literal toolchain version pinned in a workflow step.
+type workflowToolPin struct {
+	tool  string
+	value string
+	line  int
+}
+
+// workflowToolPins returns the literal go-version and golangci-lint version
+// pins in a workflow. A step that uses go-version-file, a floating alias, or
+// an expression has no pin to compare and is skipped.
+func workflowToolPins(lines []string) []workflowToolPin {
+	var pins []workflowToolPin
+	for _, entry := range actionWithEntries(lines, "actions/setup-go@") {
+		if entry.key != "go-version" || !isPinnedToolVersion(entry.value) {
+			continue
+		}
+		pins = append(pins, workflowToolPin{tool: "go", value: entry.value, line: entry.line})
+	}
+	for _, entry := range actionWithEntries(lines, "golangci/golangci-lint-action@") {
+		if entry.key != "version" || !isPinnedToolVersion(entry.value) {
+			continue
+		}
+		pins = append(pins, workflowToolPin{tool: "golangci-lint", value: entry.value, line: entry.line})
+	}
+	return pins
+}
+
+// checkToolVersionPins compares workflow pins with the versions in mise.toml
+// and returns a message for each mismatch.
+func checkToolVersionPins(path string, pins []workflowToolPin, goVersion, lintVersion string) []string {
+	var errs []string
+	for _, pin := range pins {
+		switch pin.tool {
+		case "go":
+			if pin.value != goVersion {
+				errs = append(errs, fmt.Sprintf("%s:%d: go-version %q does not match mise.toml go = %q",
+					path, pin.line, pin.value, goVersion))
+			}
+		case "golangci-lint":
+			want := strings.TrimPrefix(lintVersion, "v")
+			got := strings.TrimPrefix(pin.value, "v")
+			if got != want {
+				errs = append(errs, fmt.Sprintf("%s:%d: golangci-lint version %q does not match mise.toml golangci-lint = %q",
+					path, pin.line, pin.value, lintVersion))
+			}
+		}
+	}
+	return errs
+}
+
+// unquoteYAML strips one pair of surrounding single or double quotes.
+func unquoteYAML(s string) string {
+	if len(s) >= 2 && ((s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"')) {
+		return s[1 : len(s)-1]
+	}
+	return s
 }
 
 // jobs returns the job keys of a workflow. The top-level keys before the
@@ -889,6 +1163,7 @@ func TestReleaseCheckPathsCoverGateInputs(t *testing.T) {
 		"**/*.go",
 		"bench/**",
 		"tools/**",
+		"mise.toml",
 		"Makefile",
 		".golangci.yml",
 		".github/workflows/**",

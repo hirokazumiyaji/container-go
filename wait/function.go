@@ -55,8 +55,9 @@ func (s *FuncStrategy) clone() *FuncStrategy {
 //
 // The opt-out applies to this ForFunc's own poll. ForAll and ForAny run their
 // own lifecycle monitor and final lifecycle check against the real target, so
-// a composite still fails when the container exits. Use a ForFunc that waits
-// for container exit outside a composite strategy.
+// a composite still fails when the container exits; Validate rejects a
+// ForFunc with the exit check disabled inside a composite. Use it outside a
+// composite strategy.
 func (s *FuncStrategy) WithExitCheck(enabled bool) *FuncStrategy {
 	cloned := s.clone()
 	cloned.exitCheck = enabled

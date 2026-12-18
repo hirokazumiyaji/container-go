@@ -190,6 +190,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix Docker `WithReuse` + `WithPlatform` reuse checks on Docker 29's containerd
+  image store: compare platform-pinned image identities by their index root
+  digest instead of unrelated local image IDs, and report the full
+  os/architecture/variant platform (including the default arm64 `v8` variant)
+  from `ImageManifestDescriptor.platform` in `InspectInfo.Platform` (#447).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

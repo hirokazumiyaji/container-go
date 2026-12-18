@@ -37,7 +37,11 @@ type dockerInspect struct {
 	Image    string                     `json:"Image"`
 	Name     strictjson.NonNull[string] `json:"Name"`
 	Platform string                     `json:"Platform"`
-	Created  string                     `json:"Created"`
+	// ImageManifestDescriptor is present on Docker 29+ container inspect
+	// output. Platform alone carries only the OS there; the selected
+	// image variant's os/architecture/variant are in Descriptor.Platform.
+	ImageManifestDescriptor *dockerImageManifestDescriptor `json:"ImageManifestDescriptor"`
+	Created                 string                         `json:"Created"`
 	// State is present on container inspect objects, but not on Docker
 	// network or volume inspect objects.
 	State      strictjson.NonNull[*dockerInspectState] `json:"State"`
@@ -72,6 +76,16 @@ type dockerInspect struct {
 			DNSNames  []string `json:"DNSNames"`
 		} `json:"Networks"`
 	} `json:"NetworkSettings"`
+}
+
+// dockerImageManifestDescriptor is the subset of the OCI image descriptor
+// Docker reports on a container's inspect output.
+type dockerImageManifestDescriptor struct {
+	Platform *struct {
+		Architecture string `json:"architecture"`
+		OS           string `json:"os"`
+		Variant      string `json:"variant"`
+	} `json:"platform"`
 }
 
 // dockerInspectState mirrors the container state fields the parser reads.
@@ -187,6 +201,7 @@ func (dockerEngine) parseInspect(data []byte, target string) (*engineInfo, error
 		networkAliasMap[name] = slices.Compact(aliases)
 	}
 
+	platform, platformMeta := dockerInspectPlatform(c)
 	info := &engineInfo{
 		state:           dockerState(c.State.Value.Status.Value),
 		name:            strings.TrimPrefix(c.Name.Value, "/"),
@@ -195,8 +210,8 @@ func (dockerEngine) parseInspect(data []byte, target string) (*engineInfo, error
 		image:           c.Config.Image,
 		imageID:         c.Image,
 		imageDigest:     domain.ImageDigest(c.Config.Image),
-		platform:        c.Platform,
-		platformMeta:    platformMetadataFromString(c.Platform),
+		platform:        platform,
+		platformMeta:    platformMeta,
 		ip:              c.NetworkSettings.IPAddress,
 		networkMode:     c.HostConfig.NetworkMode,
 		networkNames:    networkNames,
@@ -286,6 +301,30 @@ func (dockerEngine) parseInspect(data []byte, target string) (*engineInfo, error
 		}
 	}
 	return info, nil
+}
+
+// dockerInspectPlatform resolves the container's selected image platform.
+// Docker 29 reports only the OS in the legacy Platform field and the full
+// os/architecture/variant in ImageManifestDescriptor.platform. Older
+// inspect output without the descriptor keeps using the Platform field.
+func dockerInspectPlatform(c dockerInspect) (string, platformMetadata) {
+	if c.ImageManifestDescriptor != nil && c.ImageManifestDescriptor.Platform != nil {
+		p := c.ImageManifestDescriptor.Platform
+		if p.OS != "" || p.Architecture != "" || p.Variant != "" {
+			variant := p.Variant
+			variantSet := variant != ""
+			if variant == "" && strings.EqualFold(p.Architecture, "arm64") {
+				// Docker treats an arm64 image without an explicit variant as
+				// the default v8 variant, so an explicit linux/arm64/v8
+				// selector must not be rejected as an unreported variant.
+				variant = "v8"
+				variantSet = true
+			}
+			meta := platformMetadataFromParts(p.OS, p.Architecture, variant, p.OS != "", p.Architecture != "", variantSet)
+			return meta.normalized(), meta
+		}
+	}
+	return c.Platform, platformMetadataFromString(c.Platform)
 }
 
 type dockerNetworkInfo struct {
@@ -393,7 +432,7 @@ func parseDockerPruneIDs(data []byte) ([]string, error) {
 // accepts both the canonical sha256:... ID and Docker's 64-hex spelling
 // only after the inspected Id matches exactly. Both forms prevent a
 // later tag reassignment from changing run's target.
-func (dockerEngine) parseImageIdentity(data []byte, image, _ string) imageLookupResult {
+func (dockerEngine) parseImageIdentity(data []byte, image, platform string) imageLookupResult {
 	images, err := strictjson.Array[dockerImageInspect](data, nil)
 	if err != nil {
 		// A successful CLI invocation with malformed JSON is not proof
@@ -425,7 +464,7 @@ func (dockerEngine) parseImageIdentity(data []byte, image, _ string) imageLookup
 			if inspectedIDOK && strings.EqualFold(inspectedID, requestedID) {
 				identity := imageReferenceWithDigest(requestedID, "", "", inspectedID)
 				identity.rootDigest = ""
-				return availableImage(identity)
+				return availableImage(dockerSelectedPlatform(identity, platform))
 			}
 			if inspectedIDOK {
 				sawDifferentID = true
@@ -460,7 +499,7 @@ func (dockerEngine) parseImageIdentity(data []byte, image, _ string) imageLookup
 			}
 			identity := imageReferenceWithDigest(image, repoDigest, digest, identityID)
 			identity.repository = domain.ImageRepository(repoDigest)
-			return availableImage(identity)
+			return availableImage(dockerSelectedPlatform(identity, platform))
 		}
 		if inspectedIDOK {
 			// A tag can be a local alias whose RepoDigests came from a
@@ -471,7 +510,7 @@ func (dockerEngine) parseImageIdentity(data []byte, image, _ string) imageLookup
 			if !explicitPinned {
 				identity := imageReferenceWithDigest(image, "", "", inspectedID)
 				identity.repository = domain.ImageRepository(image)
-				return availableImage(identity)
+				return availableImage(dockerSelectedPlatform(identity, platform))
 			}
 			if fallbackID == "" {
 				fallbackID = inspectedID
@@ -487,8 +526,20 @@ func (dockerEngine) parseImageIdentity(data []byte, image, _ string) imageLookup
 		if fallbackID != "" {
 			identity := imageReferenceWithDigest(image, "", "", fallbackID)
 			identity.repository = domain.ImageRepository(image)
-			return availableImage(identity)
+			return availableImage(dockerSelectedPlatform(identity, platform))
 		}
 	}
 	return availableImage(imageIdentity{})
+}
+
+// dockerSelectedPlatform records the caller's platform selector on a
+// pinned identity. Docker's platform-specific image inspect reports the
+// selected variant's manifest digest as Id, which is not comparable to the
+// index digest a container reports; reuse compares the root digest and this
+// platform metadata instead.
+func dockerSelectedPlatform(identity imageIdentity, platform string) imageIdentity {
+	if platform != "" && identity.pinned {
+		identity.platform = platform
+	}
+	return identity
 }

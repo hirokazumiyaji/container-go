@@ -29,6 +29,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# setup-go keys its cache on the runner OS/architecture, the resolved Go
+# version, and the contents of cache-dependency-path (root go.mod by default).
+# Jobs on the same runner and toolchain with the same dependency files share
+# one key, and only the first to finish saves it; the others report a failed
+# save and lose their build cache. Every caching job below therefore selects
+# dependency files no other caching job on the same runner uses, across both
+# workflows, except release-check.yml's verify job, which intentionally reuses
+# ci.yml lint's key so it restores from main. Tool-only jobs that need no cache
+# set cache: false so they cannot claim a key shared with the test jobs.
 jobs:
   # Windows and macOS are the platforms the README claims support for, so
   # they need a build and unit-test guarantee rather than a claim. Only
@@ -62,6 +71,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: stable
+          # Windows and macOS runners have their own cache keys; list both
+          # root dependency files so the selection is explicit.
+          cache-dependency-path: |
+            go.mod
+            go.sum
       # The integration suites are not executed: they need a real backend,
       # which neither of these runners provides for both backends. The tagged
       # vet still compiles them, including the Windows-only files that no
@@ -117,6 +131,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: stable
+          # The three matrix legs run the same toolchain on the same runner and
+          # only build and vet, so one shared key would let just one leg save.
+          # Skip the cache rather than have them contend for it.
+          cache: false
       - run: go build ./...
       - run: go vet ./...
 
@@ -139,6 +157,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
+          # Include go.mod as well as go.sum so this key stays distinct from
+          # race, which uses go.sum alone for the same toolchains.
+          cache-dependency-path: |
+            go.mod
+            go.sum
       # Shuffle the test order so an implicit dependency on global state or
       # environment cleanup surfaces here instead of on a later change.
       # The profile is uploaded below; do not add a coverage service.
@@ -165,6 +188,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
+          # -race builds its own artifacts, so it needs a cache test does not
+          # claim first. go.sum alone is the key input here.
+          cache-dependency-path: go.sum
       - run: go test -race ./...
 
   # golangci-lint runs govet as part of its default linter set.
@@ -179,6 +205,19 @@ jobs:
         with:
           # Match the golangci-lint binary's supported export-data format.
           go-version: '1.27.5'
+          # Also track the linter configuration, the Makefile, and the modules
+          # the deadcode step builds and analyzes (tools/ and bench/).
+          # release-check's verify job reuses this selection and toolchain, so
+          # both resolve to the same key; lint runs on main and populates it.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            bench/go.mod
+            bench/go.sum
+            tools/go.mod
+            tools/go.sum
+            Makefile
+            .golangci.yml
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           # v2.13.0 cannot decode Go 1.27 export data (version 5).
@@ -216,6 +255,16 @@ jobs:
           # The toolchain the cross-platform legs already use for the identical
           # command, so all three tagged vet passes agree.
           go-version: stable
+          # The tagged vet command and tags live in the Makefile, and the
+          # target also vets the bench module, so track the Makefile and both
+          # modules' dependencies. The selection also keeps this key apart
+          # from the other stable-toolchain jobs.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            bench/go.mod
+            bench/go.sum
+            Makefile
       - run: make vet-integration
 
   govulncheck:
@@ -231,6 +280,9 @@ jobs:
           # bench/go.mod (that release still reports fixed stdlib CVEs).
           # Pin the patch level: floating `stable` can lag security fixes.
           go-version: '1.27.5'
+          # Tool-only build: leave the module cache key to the jobs that test
+          # the root module.
+          cache: false
       # Pinned through tools/go.mod rather than `go run pkg@version`: the
       # versioned form ignores the module and verifies no go.sum hash, so the
       # pin in tools/go.mod would not be the tool CI actually ran.
@@ -254,6 +306,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: bench/go.mod
+          # bench/ is a separate module; key the cache on its dependency file.
+          cache-dependency-path: bench/go.sum
       - run: go build ./...
         working-directory: bench
       - run: go test ./...
@@ -277,6 +331,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
+          # Lint-only job: golangci-lint-action installs the linter itself, and
+          # the Go setup must not claim the root module's cache key.
+          cache: false
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.14.0
@@ -292,6 +349,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.5'
+          # Builds govulncheck from tools/go.mod without testing the root
+          # module, so it must not claim the shared root module cache key.
+          cache: false
       - run: |
           (cd ../tools && go build -o "$RUNNER_TEMP/govulncheck" golang.org/x/vuln/cmd/govulncheck)
           "$RUNNER_TEMP/govulncheck" ./...
@@ -313,6 +373,8 @@ jobs:
           # actionlint requires go >= 1.25; GOTOOLCHAIN=local would
           # refuse to download a newer toolchain than the installed one.
           go-version-file: bench/go.mod
+          # Builds actionlint from tools/go.mod; tool-only, so no cache to keep.
+          cache: false
       # No path argument: actionlint discovers .github/workflows itself, so a
       # workflow added with the .yaml extension is covered too. A shell glob
       # over *.yml would silently skip it.
@@ -357,6 +419,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
+          # Integration tests compile against the Makefile target and the image
+          # list, and those inputs keep this key distinct from the unit test
+          # and race jobs on the same toolchain.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            Makefile
+            internal/integrationtest/images.go
       # ubuntu-latest has shipped Docker 29.4.x, below the 29.7.0 copy-out
       # floor in engine_docker.go. Without a pin the CopyFileFromContainer
       # round-trip and special-file assertions skip and CI stays green.

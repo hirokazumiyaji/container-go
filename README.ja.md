@@ -306,7 +306,9 @@ func TestApplePublishedLoopback(t *testing.T) {
 `16379` はその実行で空いているホストポートに置き換えてください。
 固定のホストポートを同時実行のテストで共用すると競合します。
 並列にするときはテストごとに別の空きポートを使うか、同じ binding が必要な
-テストを直列化してください。
+テストを直列化してください。ローカルテストでは `127.0.0.1:` を付けてください。
+`WithPublishedPort` で host IP を省略すると binding はそのまま渡され、
+全インターフェースに bind されます。
 
 **Docker バックエンド**: コンテナ IP にはホストから到達できないことが多いため
 （Docker Desktop）、`WithExposedPorts` で宣言したポートはデーモンが割り当てる
@@ -391,7 +393,9 @@ network の作成・削除は行いません。
 ローカルの Docker daemon でクライアントが `localhost` を要求する場合
 （または構成上コンテナ IP に届かない場合）、ポートを明示的に公開します。
 以下の loopback example は local-only です。non-loopback の
-`DOCKER_HOST` では loopback binding を reject します。
+`DOCKER_HOST` では loopback binding を reject します。host IP を省略した
+`WithPublishedPort("18080:80")` も全インターフェースに bind されるため、
+ローカルテストでは `127.0.0.1:` を付けてください。
 
 ```go
 package docexample

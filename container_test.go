@@ -705,6 +705,9 @@ func TestPublishedPortWithUnspecifiedHostReturnsLoopback(t *testing.T) {
 				WithExposedPorts("6379/tcp"),
 				WithPublishedPort(tc.spec))
 
+			if got := argvValues(f.callWith("run"), "--publish"); !slices.Equal(got, []string{tc.spec}) {
+				t.Errorf("publish args = %v, want [%s]: omitted host-ip must reach the runtime unchanged", got, tc.spec)
+			}
 			host, err := ctr.Host(context.Background())
 			if err != nil {
 				t.Fatalf("Host: %v", err)

@@ -7,6 +7,9 @@
 package docscheck
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -93,6 +96,33 @@ func TestStaleLimitationPatternsMatchExamples(t *testing.T) {
 	for _, line := range allowed {
 		if pattern := staleLimitationPattern(line); pattern != "" {
 			t.Errorf("ordinary sentence was flagged as %q: %q", pattern, line)
+		}
+	}
+}
+
+func TestWithPublishedPortDocumentsHostIPBinding(t *testing.T) {
+	path := filepath.Join(repositoryRoot(t), "options_network.go")
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("parse options_network.go: %v", err)
+	}
+	var doc string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if ok && fn.Name.Name == "WithPublishedPort" {
+			if fn.Doc != nil {
+				doc = fn.Doc.Text()
+			}
+			break
+		}
+	}
+	if doc == "" {
+		t.Fatal("WithPublishedPort has no doc comment")
+	}
+	doc = strings.Join(strings.Fields(doc), " ")
+	for _, want := range []string{"Omitting host-ip", "all interfaces", "127.0.0.1"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("WithPublishedPort godoc must mention %q:\n%s", want, doc)
 		}
 	}
 }

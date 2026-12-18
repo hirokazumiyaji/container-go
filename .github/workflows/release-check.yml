@@ -34,6 +34,9 @@ on:
       # dependency's last use and forgets to re-tidy touches only .go files and
       # still leaves go.mod wrong. Listing go.mod alone would not catch it.
       - '**/*.go'
+      # workflowcheck asserts the Go and golangci-lint pins in every workflow
+      # match mise.toml, so a toolchain bump here can flip the gate result.
+      - 'mise.toml'
       # bench/ is a separate module and no job in ci.yml reaches it, so without
       # this a PR touching only bench sources would run no bench check at all:
       # the tag push would be the first time release-check-bench saw the code.

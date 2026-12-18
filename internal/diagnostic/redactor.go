@@ -164,6 +164,22 @@ func (r *Redactor) WithForce() *Redactor {
 	return newHashRedactor(mergeValueHashes(true, r.hashes), true)
 }
 
+// WithBoundaryMatching returns a redactor that applies every explicit value
+// only at token boundaries and ignores values shorter than the structural
+// minimum, while retaining structural secret rules. It is intended for log
+// streams where configured non-secret values may appear inside ordinary words.
+func (r *Redactor) WithBoundaryMatching() *Redactor {
+	if r == nil {
+		return NewRedactor()
+	}
+	hashes := make([]valueHash, len(r.hashes))
+	for i, entry := range r.hashes {
+		entry.boundary = false
+		hashes[i] = entry
+	}
+	return newHashRedactor(hashes, false)
+}
+
 // Compose combines redactors without mutating any of them.
 func (r *Redactor) Compose(others ...*Redactor) *Redactor {
 	if r == nil && len(others) == 0 {

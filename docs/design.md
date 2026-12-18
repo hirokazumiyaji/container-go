@@ -273,9 +273,12 @@ changelog section.
 - `WithTestLogger(t testing.TB)`: stream the container's logs into `t.Logf`
   for the test's lifetime. New containers replay available history; Docker
   reuse attaches resume slightly before attach time to tolerate clock skew.
-  Lines are CR/CRLF-normalized and terminal control characters are escaped.
+  Lines redact structural secret patterns and configured values matched at
+  token boundaries (very short values are left alone), suppress multi-line PEM
+  private key blocks, and are CR/CRLF-normalized with terminal control
+  characters escaped.
   `WithTestLogOnFailure(t testing.TB)` is the bounded alternative: it keeps
-  the latest 64 KiB in a ring buffer and emits sanitized lines at
+  the latest 64 KiB in a ring buffer and emits the redacted lines at
   `t.Cleanup` only when the test failed.
 - `WithPublishedPort(spec string)`: explicit host-side port publishing.
   Omitting host-ip binds the port on all interfaces (Docker's default is
@@ -1777,8 +1780,8 @@ These are deliberately recorded rather than implied by the current API:
   Environment differences still attach unless `WithReuseEnvFingerprint`
   is set; use distinct names when they matter.
 - **Logger injection**: no general logger hook exists. `WithTestLogger` is
-  test-only and forwards container logs to `t.Logf`; a general hook would
-  require a separate API and a decision about what command data may be
+  test-only and forwards redacted container logs to `t.Logf`; a general hook
+  would require a separate API and a decision about what command data may be
   exposed.
 - **Remote bind mounts**: a bind mount against a remote Docker daemon is
   rejected because the daemon resolves the source on its own host. Whether

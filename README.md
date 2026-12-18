@@ -1509,9 +1509,12 @@ Contract:
   container's logs to `t.Logf` for the test's lifetime; new containers replay
   history and Docker reuse attaches resume just before attach time to tolerate
   clock skew (Apple has no `--since` and replays history). Both test loggers
-  normalize CR/CRLF to line breaks and escape terminal control characters.
+  redact structural secret patterns and configured values matched at token
+  boundaries (very short values are left alone), suppress multi-line PEM
+  private key blocks, normalize CR/CRLF to line breaks, and escape terminal
+  control characters.
   `WithTestLogOnFailure(t)` is the bounded alternative: it keeps the most
-  recent 64 KiB in a ring buffer and emits sanitized lines at `t.Cleanup`
+  recent 64 KiB in a ring buffer and emits the redacted lines at `t.Cleanup`
   only when `t.Failed()` is true.
 - Each creation carries a generation label; `Terminate`, the
   stopped-recreate path, and the watchdog reaper refuse to delete a replaced

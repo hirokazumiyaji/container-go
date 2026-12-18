@@ -160,6 +160,32 @@ func (c *Container) diagnosticRedactor(extra ...string) *cli.Redactor {
 	return redactor
 }
 
+// testLogRedactor returns the redactor used for container test log output.
+// Configured values are matched only at token boundaries and values shorter
+// than the structural minimum are ignored, so ordinary log lines stay
+// readable while structural secret rules remain active.
+func (c *Container) testLogRedactor() *cli.Redactor {
+	c.secretsMu.RLock()
+	base := c.diagnosticRedactorValue
+	c.secretsMu.RUnlock()
+	var matchers []*cli.Redactor
+	if base != nil {
+		matchers = append(matchers, base.WithBoundaryMatching())
+	}
+	values := make([]string, 0, len(c.exposed)+len(c.published)+1)
+	values = append(values, c.id)
+	for _, exposed := range c.exposed {
+		values = append(values, exposed.String())
+	}
+	for _, published := range c.published {
+		values = append(values, published.Raw)
+	}
+	if len(values) > 0 {
+		matchers = append(matchers, cli.NewHashedRedactor(values...))
+	}
+	return composeDiagnosticMatchers(matchers...)
+}
+
 func (c *Container) publicError(err error, extra ...string) error {
 	var validation *ValidationError
 	if errors.As(err, &validation) && validation.Value != nil {

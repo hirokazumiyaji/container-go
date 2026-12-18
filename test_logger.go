@@ -44,9 +44,14 @@ type testLogSink interface {
 // log stream that cannot be opened is reported through t.Logf and does not
 // fail Run.
 //
-// Each forwarded line is sanitized: CRLF and bare CR are treated as line
-// breaks, and terminal control or format runes are escaped, so container
-// output cannot move the cursor or corrupt the test log.
+// Each forwarded line is redacted with the container's diagnostic redactor:
+// structural secret patterns are applied, and configured environment, command,
+// label, and readiness values are matched at token boundaries with values
+// shorter than four bytes left alone so ordinary log lines stay readable.
+// CRLF and bare CR are treated as line breaks, terminal control or format runes
+// are escaped, and a multi-line PEM private-key block is suppressed until its
+// matching END line, so container output cannot corrupt the test log or expose
+// declared secrets.
 //
 // The stream is independent of Cleanup and of the order in which the test
 // registers teardown, so a container removed by an earlier cleanup simply ends
@@ -65,7 +70,8 @@ func WithTestLogger(t testing.TB) Option {
 
 // WithTestLogOnFailure records the container's log output in a 64 KiB ring
 // buffer while the test runs and emits it through t.Logf at t.Cleanup only
-// when t.Failed reports a failure. Logs are sanitized as with WithTestLogger.
+// when t.Failed reports a failure. Logs are redacted and sanitized as with
+// WithTestLogger.
 // The same stream selection and teardown behavior applies: new containers
 // replay their history, Docker reuse attach resumes just before attach time,
 // and a workload cannot retain more than the ring plus one bounded line.
@@ -75,7 +81,7 @@ func WithTestLogger(t testing.TB) Option {
 // integration tests whose container output is only interesting on failure.
 func WithTestLogOnFailure(t testing.TB) Option {
 	return func(c *config) error {
-		if t == nil {
+		if nilTestLogger(t) {
 			return validationErrorf("WithTestLogOnFailure", nil, "testing.TB must not be nil")
 		}
 		c.testLogger = t
@@ -108,6 +114,9 @@ func startTestLogger(cfg *config, c *Container) {
 	if tb == nil {
 		return
 	}
+	// Capture the handle's diagnostic values before the forwarding goroutine
+	// runs: a cleanup or Terminate may clear them while the stream is active.
+	redactor := c.testLogRedactor()
 	ctx, cancel := context.WithCancel(context.Background())
 	// A reused generation can be long-lived across many tests. Resume
 	// slightly before attach time so the test does not replay the whole
@@ -125,7 +134,7 @@ func startTestLogger(cfg *config, c *Container) {
 	}
 
 	if cfg.testLogOnFailure {
-		startTestLogOnFailure(tb, c, cancel, stream, err)
+		startTestLogOnFailure(tb, c, redactor, cancel, stream, err)
 		return
 	}
 	if err != nil {
@@ -136,7 +145,7 @@ func startTestLogger(cfg *config, c *Container) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		forwardTestLogs(tb, c, stream)
+		forwardTestLogs(tb, c, redactor, stream)
 	}()
 	// The cleanup goroutine owns Close so a blocking stream is not closed
 	// concurrently by the forwarding goroutine.
@@ -150,11 +159,12 @@ func startTestLogger(cfg *config, c *Container) {
 // startTestLogOnFailure retains the stream in a ring buffer and defers the
 // t.Logf calls to Cleanup. The open error, if any, is recorded in the same
 // buffer so a failing test can see why no logs were captured.
-func startTestLogOnFailure(tb testLogSink, c *Container, cancel context.CancelFunc, stream io.ReadCloser, openErr error) {
+func startTestLogOnFailure(tb testLogSink, c *Container, redactor *diagnostic.Redactor, cancel context.CancelFunc, stream io.ReadCloser, openErr error) {
 	buffer := newTestLogBuffer()
 	if openErr != nil {
 		cancel()
-		for _, line := range normalizeTestLogLine("container-go: stream logs for " + c.ID() + ": " + openErr.Error()) {
+		message := "container-go: stream logs for " + c.ID() + ": " + redactor.Text(openErr.Error())
+		for _, line := range normalizeTestLogLine(nil, message) {
 			buffer.add(c.ID() + ": " + line)
 		}
 		tb.Cleanup(func() { flushTestLogBuffer(tb, buffer) })
@@ -163,7 +173,7 @@ func startTestLogOnFailure(tb testLogSink, c *Container, cancel context.CancelFu
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		collectTestLogs(buffer, c, stream)
+		collectTestLogs(buffer, c, redactor, stream)
 	}()
 	tb.Cleanup(func() {
 		cancel()
@@ -186,11 +196,12 @@ func flushTestLogBuffer(tb testLogSink, buffer *testLogBuffer) {
 	}
 }
 
-// collectTestLogs records sanitized lines in the bounded buffer. A terminal
-// stream error is not recorded: the common case is the container being
-// removed by the test's own teardown, and a setup failure is recorded by
+// collectTestLogs records redacted and sanitized lines in the bounded buffer.
+// A terminal stream error is not recorded: the common case is the container
+// being removed by the test's own teardown, and a setup failure is recorded by
 // startTestLogOnFailure.
-func collectTestLogs(buffer *testLogBuffer, c *Container, stream io.Reader) {
+func collectTestLogs(buffer *testLogBuffer, c *Container, redactor *diagnostic.Redactor, stream io.Reader) {
+	var privateKeys testLogPrivateKeyTracker
 	reader := bufio.NewReader(stream)
 	for {
 		line, truncated, err := readTestLogLine(reader)
@@ -198,7 +209,7 @@ func collectTestLogs(buffer *testLogBuffer, c *Container, stream io.Reader) {
 			if truncated {
 				line += " [truncated]"
 			}
-			for _, part := range normalizeTestLogLine(line) {
+			for _, part := range redactTestLogLines(redactor, &privateKeys, line) {
 				if part == "" {
 					continue
 				}
@@ -214,7 +225,8 @@ func collectTestLogs(buffer *testLogBuffer, c *Container, stream io.Reader) {
 // forwardTestLogs writes complete logical lines to the test logger. A terminal
 // stream error is not reported: the common case is the container being removed
 // by the test's own teardown, and a setup failure is reported by startTestLogger.
-func forwardTestLogs(tb testLogSink, c *Container, stream io.Reader) {
+func forwardTestLogs(tb testLogSink, c *Container, redactor *diagnostic.Redactor, stream io.Reader) {
+	var privateKeys testLogPrivateKeyTracker
 	reader := bufio.NewReader(stream)
 	for {
 		line, truncated, err := readTestLogLine(reader)
@@ -222,7 +234,7 @@ func forwardTestLogs(tb testLogSink, c *Container, stream io.Reader) {
 			if truncated {
 				line += " [truncated]"
 			}
-			for _, part := range normalizeTestLogLine(line) {
+			for _, part := range redactTestLogLines(redactor, &privateKeys, line) {
 				if part == "" {
 					continue
 				}
@@ -236,20 +248,115 @@ func forwardTestLogs(tb testLogSink, c *Container, stream io.Reader) {
 }
 
 // normalizeTestLogLine turns one stream line into the logical lines a test
-// logger should emit. CRLF and bare CR become line breaks, and every
-// remaining control or format rune is escaped so terminal escape sequences
-// and cursor movement cannot corrupt the test output.
-func normalizeTestLogLine(line string) []string {
+// logger should emit. CRLF and bare CR become line breaks first, then each
+// logical line is redacted with redactor (a nil redactor applies structural
+// rules and control-character sanitization only) so a secret or terminal
+// escape sequence cannot corrupt the test output. A private-key block that
+// spans lines is suppressed.
+func normalizeTestLogLine(redactor *diagnostic.Redactor, line string) []string {
+	var privateKeys testLogPrivateKeyTracker
+	return redactTestLogLines(redactor, &privateKeys, line)
+}
+
+func splitTestLogLine(line string) []string {
 	line = strings.ReplaceAll(line, "\r\n", "\n")
 	line = strings.ReplaceAll(line, "\r", "\n")
 	parts := strings.Split(line, "\n")
 	if n := len(parts); n > 0 && parts[n-1] == "" {
 		parts = parts[:n-1]
 	}
-	for i, part := range parts {
-		parts[i] = diagnostic.Sanitize(part)
-	}
 	return parts
+}
+
+// redactTestLogLines splits one stream line into logical lines and redacts
+// each one, suppressing a private-key block that spans multiple lines.
+func redactTestLogLines(redactor *diagnostic.Redactor, privateKeys *testLogPrivateKeyTracker, line string) []string {
+	var out []string
+	for _, part := range splitTestLogLine(line) {
+		for _, redacted := range privateKeys.redact(redactor, part) {
+			if redacted != "" {
+				out = append(out, redacted)
+			}
+		}
+	}
+	return out
+}
+
+// testLogPrivateKeyTracker follows a PEM private-key block across logical
+// lines. Line-by-line Text redaction cannot match the complete block, so the
+// tracker emits a redaction marker at the BEGIN line and suppresses the body
+// and END lines until the matching END marker.
+type testLogPrivateKeyTracker struct {
+	endMarker string
+}
+
+func (t *testLogPrivateKeyTracker) redact(redactor *diagnostic.Redactor, line string) []string {
+	if t.endMarker != "" {
+		if idx := testLogIndexFoldASCII(line, t.endMarker); idx >= 0 {
+			marker := t.endMarker
+			t.endMarker = ""
+			if suffix := line[idx+len(marker):]; suffix != "" {
+				return []string{redactor.Text(suffix)}
+			}
+		}
+		return nil
+	}
+	begin, endMarker, ok := privateKeyBlockStart(line)
+	if !ok {
+		return []string{redactor.Text(line)}
+	}
+	if testLogIndexFoldASCII(line[begin:], endMarker) >= 0 {
+		// The complete block is on this line; Text handles it structurally.
+		return []string{redactor.Text(line)}
+	}
+	t.endMarker = endMarker
+	return []string{redactor.Text(line[:begin]) + diagnostic.Redacted}
+}
+
+func privateKeyBlockStart(line string) (begin int, endMarker string, ok bool) {
+	begin = testLogIndexFoldASCII(line, "-----begin ")
+	if begin < 0 {
+		return 0, "", false
+	}
+	labelStart := begin + len("-----begin ")
+	rel := testLogIndexFoldASCII(line[labelStart:], "private key-----")
+	if rel < 0 {
+		return 0, "", false
+	}
+	label := strings.TrimSpace(line[labelStart : labelStart+rel])
+	if label == "" {
+		return begin, "-----end private key-----", true
+	}
+	return begin, "-----end " + label + " private key-----", true
+}
+
+// testLogIndexFoldASCII finds substring in s using ASCII case folding without
+// decoding UTF-8, so the returned byte index always slices s safely even when
+// s contains invalid UTF-8.
+func testLogIndexFoldASCII(s, substr string) int {
+	if len(substr) == 0 {
+		return 0
+	}
+	for i := 0; i+len(substr) <= len(s); i++ {
+		match := true
+		for j := 0; j < len(substr); j++ {
+			if testLogASCIILower(s[i+j]) != testLogASCIILower(substr[j]) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
+}
+
+func testLogASCIILower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
 }
 
 // testLogBuffer is a fixed-size byte ring of sanitized log lines. The ring

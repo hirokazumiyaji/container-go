@@ -163,12 +163,19 @@ func (s *ExecStrategy) WithOutputContains(substr string) *ExecStrategy {
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *ExecStrategy) WithStartupTimeout(d time.Duration) *ExecStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between readiness checks. The default is
+// 250ms; zero restores the default and a negative value is rejected as a
+// *ConfigError. When WithExecTimeout is unset, the per-attempt timeout is
+// derived from this interval.
 func (s *ExecStrategy) WithPollInterval(d time.Duration) *ExecStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

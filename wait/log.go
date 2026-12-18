@@ -81,6 +81,9 @@ func (s *LogStrategy) WithOccurrence(n int) *LogStrategy {
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *LogStrategy) WithStartupTimeout(d time.Duration) *LogStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
@@ -88,7 +91,8 @@ func (s *LogStrategy) WithStartupTimeout(d time.Duration) *LogStrategy {
 }
 
 // WithPollInterval sets the delay before reconnecting a log stream
-// that ends before the pattern is found.
+// that ends before the pattern is found. The default is 100ms; zero restores
+// the default and a negative value is rejected as a *ConfigError.
 func (s *LogStrategy) WithPollInterval(d time.Duration) *LogStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

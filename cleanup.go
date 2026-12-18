@@ -25,7 +25,8 @@ func keepContainers() bool {
 // deferred before the error check on Run. Shared WithReuse handles are
 // left alone; call ctr.Terminate explicitly to remove a reused container.
 // The caller's context bounds the complete operation, including the Apple
-// name-lock wait. Cleanup and StrictCleanup apply terminateTimeout by default.
+// name-lock wait. Cleanup and StrictCleanup bound teardown to 30 seconds by
+// default.
 func TerminateContainer(ctx context.Context, ctr *Container) error {
 	if ctr == nil || keepContainers() || ctr.reused {
 		return nil
@@ -98,8 +99,8 @@ const defaultPruneParallelism = 4
 var defaultPruneTimeout = 5 * time.Minute
 
 // WithPruneTimeout sets an overall timeout for the prune operation.
-// When omitted, the operation uses defaultPruneTimeout (5 minutes)
-// unless the caller's context already has an earlier deadline.
+// When omitted, the operation uses a 5-minute timeout unless the caller's
+// context already has an earlier deadline.
 func WithPruneTimeout(d time.Duration) PruneOption {
 	return func(c *pruneConfig) error {
 		if d <= 0 {
@@ -178,8 +179,8 @@ func WithPruneDryRun() PruneOption {
 }
 
 // WithPruneParallelism sets the worker pool size for concurrent container
-// deletions during prune. When omitted, defaultPruneParallelism (4) is used;
-// a non-positive value is rejected.
+// deletions during prune. When omitted, 4 concurrent deletions are used; a
+// non-positive value is rejected.
 func WithPruneParallelism(n int) PruneOption {
 	return func(c *pruneConfig) error {
 		if n <= 0 {

@@ -12,7 +12,7 @@ import (
 	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
 
-// WithCPUs sets the CPU quota for the container's VM. Fractional values such
+// WithCPUs sets the CPU quota for the container. Fractional values such
 // as 0.5 are passed to Docker as --cpus. Apple Container accepts only whole
 // numbers and rejects a fractional value with ErrUnsupportedCapability before
 // invoking its CLI. Non-positive and non-finite values are rejected.
@@ -34,7 +34,7 @@ func formatCPUs(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
-// WithMemory sets the VM memory size, e.g. "512M" or "1G".
+// WithMemory sets the container's memory limit, e.g. "512M" or "1G".
 func WithMemory(size string) Option {
 	return func(c *config) error {
 		parsed, err := domain.ParseByteSize(size)

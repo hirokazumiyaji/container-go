@@ -22,6 +22,13 @@ import (
 // compatibility; classification may use additional bounded diagnostics.
 type CLIError = cli.CLIError
 
+// SystemNotRunningError is the structured form of ErrSystemNotRunning: a
+// backend CLI command failed and the follow-up liveness probe did not reach
+// the backend. The current classification returns a joined error instead of
+// this type, so errors.As cannot extract a *SystemNotRunningError from
+// classified failures. Detect the condition with errors.Is(err,
+// ErrSystemNotRunning), and reach the original CLI failure with errors.As
+// using *CLIError.
 type SystemNotRunningError = cli.SystemNotRunningError
 
 // ErrSystemNotRunning reports that the selected container backend is

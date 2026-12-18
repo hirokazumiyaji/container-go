@@ -18,9 +18,9 @@ var ErrCleanupFailed = errors.New("container cleanup failed")
 // the cleanup failure with errors.As or errors.Is.
 //
 // The operation error is whatever classification produced. Note that when the
-// backend is unreachable, cli.Classify summarizes the underlying CLI failure as
-// text, so the original *cli.CLIError may be present only as a message. The
-// cleanup failure is always present as a structured error.
+// backend is unreachable, the original CLI failure stays in the error chain,
+// so the original *CLIError remains reachable through errors.As. The cleanup
+// failure is always present as a structured error.
 type CleanupError struct {
 	// Container is the name or immutable ID of the container left behind.
 	Container string

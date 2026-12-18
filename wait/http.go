@@ -121,7 +121,7 @@ func (s *HTTPStrategy) WithBody(body []byte) *HTTPStrategy {
 }
 
 // WithResponseMatcher accepts an HTTP response only when matcher reports
-// true for its body. The matcher sees at most maxDrainBytes of the body and
+// true for its body. The matcher sees at most 64 KiB of the body and
 // runs only after the status matcher accepts. A false result is a retryable
 // failed check. Without a matcher an accepted status ends the wait without
 // reading the body.
@@ -250,12 +250,18 @@ func (s *HTTPStrategy) WithHTTPClient(c *http.Client) *HTTPStrategy {
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *HTTPStrategy) WithStartupTimeout(d time.Duration) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between readiness checks. The default is
+// 100ms; zero restores the default and a negative value is rejected as a
+// *ConfigError.
 func (s *HTTPStrategy) WithPollInterval(d time.Duration) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

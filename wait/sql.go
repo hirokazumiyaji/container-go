@@ -128,12 +128,18 @@ func (s *SQLStrategy) WithAttemptTimeout(d time.Duration) *SQLStrategy {
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *SQLStrategy) WithStartupTimeout(d time.Duration) *SQLStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between readiness attempts. The default is
+// 100ms; zero restores the default and a negative value is rejected as a
+// *ConfigError.
 func (s *SQLStrategy) WithPollInterval(d time.Duration) *SQLStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

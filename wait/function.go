@@ -64,12 +64,18 @@ func (s *FuncStrategy) WithExitCheck(enabled bool) *FuncStrategy {
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *FuncStrategy) WithStartupTimeout(d time.Duration) *FuncStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between calls to the function. The default
+// is 100ms; zero restores the default and a negative value is rejected as a
+// *ConfigError.
 func (s *FuncStrategy) WithPollInterval(d time.Duration) *FuncStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

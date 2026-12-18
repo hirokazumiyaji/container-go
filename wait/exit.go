@@ -82,12 +82,18 @@ func (s *ExitStrategy) WithExitCodeMatcher(matcher func(code int) bool) *ExitStr
 	return cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *ExitStrategy) WithStartupTimeout(d time.Duration) *ExitStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between exit-status checks. The default is
+// 100ms; zero restores the default and a negative value is rejected as a
+// *ConfigError.
 func (s *ExitStrategy) WithPollInterval(d time.Duration) *ExitStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

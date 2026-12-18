@@ -263,10 +263,17 @@ func (i *InspectInfo) Name() string { return i.name }
 // returning the logical name so existing callers are unaffected.
 func (i *InspectInfo) ContainerID() string { return i.uid }
 
+// Image returns the image reference the container was created from, as the
+// backend reports it. For a digest-pinned reference the value includes the
+// digest.
 func (i *InspectInfo) Image() string { return i.image }
 
+// ImageID returns the backend's resolved image ID, such as Docker's sha256
+// content ID. It is empty when the backend does not report one, as with Apple
+// Container. ImageDigest reports an OCI digest separately when available.
 func (i *InspectInfo) ImageID() string { return i.imageID }
 
+// State returns the container's lifecycle state at the snapshot.
 func (i *InspectInfo) State() State { return i.state }
 
 // ExitCode returns the backend value, or zero when no value was reported.
@@ -282,12 +289,22 @@ func (i *InspectInfo) ExitCodeReported() bool { return i.exitCodeReported }
 // StartedAt and FinishedAt use the same marker.
 func (i *InspectInfo) CreatedAt() time.Time { return i.createdAt }
 
+// StartedAt returns the backend-reported start time. It uses the zero-time
+// unknown marker described on CreatedAt.
 func (i *InspectInfo) StartedAt() time.Time { return i.startedAt }
 
+// FinishedAt returns the backend-reported finish time. It uses the zero-time
+// unknown marker described on CreatedAt.
 func (i *InspectInfo) FinishedAt() time.Time { return i.finishedAt }
 
+// IP returns the container's IP address as reported by the backend. It is
+// empty when the backend reports no address.
 func (i *InspectInfo) IP() string { return i.ip }
 
+// Platform returns the platform string the backend reports for the container,
+// such as "linux/arm64" or "linux/arm64/v8". Docker can report only the OS
+// when image platform metadata is unavailable, so the value is not guaranteed
+// to include an architecture. It is empty when the backend reports none.
 func (i *InspectInfo) Platform() string { return i.platform }
 
 // ImageDigest returns the OCI root/index digest for the container image when
@@ -340,6 +357,8 @@ func (i *InspectInfo) NetworkAliases() map[string][]string {
 	return clone
 }
 
+// Labels returns a copy of the container's labels, including the labels the
+// library manages. It is empty when the backend reports none.
 func (i *InspectInfo) Labels() map[string]string {
 	if i.labels == nil {
 		return nil
@@ -351,6 +370,8 @@ func (i *InspectInfo) Labels() map[string]string {
 	return clone
 }
 
+// Ports returns a copy of the container's published host-to-container port
+// mappings. It is empty when none is published.
 func (i *InspectInfo) Ports() []PortBinding {
 	if i.ports == nil {
 		return nil

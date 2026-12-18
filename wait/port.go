@@ -86,12 +86,18 @@ func (s *HostPortStrategy) clone() *HostPortStrategy {
 	return &cloned
 }
 
+// WithStartupTimeout sets how long the strategy waits before failing. The
+// default is 60s; zero restores the default and a negative value is rejected
+// as a *ConfigError.
 func (s *HostPortStrategy) WithStartupTimeout(d time.Duration) *HostPortStrategy {
 	cloned := s.clone()
 	cloned.startupTimeout = d
 	return cloned
 }
 
+// WithPollInterval sets the delay between readiness checks. The default is
+// 100ms; zero restores the default and a negative value is rejected as a
+// *ConfigError.
 func (s *HostPortStrategy) WithPollInterval(d time.Duration) *HostPortStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d

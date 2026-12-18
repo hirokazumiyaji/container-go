@@ -95,6 +95,22 @@ func TestRedis(t *testing.T) {
 | Linux | Docker | docker CLI 29.x（29.7.2 を確認）と稼働中のデーモン。copy-out には client/server 29.7.0 以上が必要 |
 | Windows | Docker | docker CLI 29.x（29.7.2 を確認）と稼働中のデーモン。copy-out には client/server 29.7.0 以上が必要（Docker コンテナはネイティブ watchdog リーパーで回収。name-addressed create も inspect の immutable ID 経由で回収。remote daemon は `TestMain` で `Prune` を実行。クリーンアップの契約を参照） |
 
+実行時の対応ターゲットは macOS (`darwin`)、Linux、Windows、FreeBSD、OpenBSD、
+NetBSD、DragonFly BSD、Solaris、illumos です。macOS のみ既定バックエンドが
+Apple Container で、それ以外は Docker が既定です（Docker CLI と稼働中のデーモンが
+必要）。CI は Linux、macOS、Windows で unit test をネイティブ実行し、
+`solaris/amd64`、`illumos/amd64`、`aix/ppc64` は cross-build と vet のみを実行
+します（テストは実行しません）。停止状態を観測できる process identity を持たない
+Unix target（BSD 系、Solaris、illumos）と AIX では、process group の teardown は
+直接の子 handle の終了にフォールバックします。
+
+AIX (`aix/ppc64`) は build-only target です。CI は build と vet を実行しますが、
+テストは実行せず、実行時サポートも主張しません。AIX には `flock(2)` がないため、
+file lock は非ブロッキングの `fcntl` record lock を使います。この lock は process
+単位で、同じ process 内の 2 つの descriptor が両方とも lock を取得でき、どちらかを
+close または unlock すると process 全体の lock が解放されます。そのため AIX では
+process 内の排他と `flock` の寿命保証は成立しません。
+
 macOS で Docker（Docker Desktop など）を使う場合は
 `CONTAINERGO_BACKEND=docker` を、Apple Container を明示する場合は
 `CONTAINERGO_BACKEND=apple` を設定します。
@@ -1667,6 +1683,7 @@ backend を動かします。
 
 cross-platform job では macOS と Windows でも unit test と integration tag 付き vet を実行します。
 Windows 固有の環境ファイルと process のテストも実行対象です。
+cross-build job は `ubuntu-latest` で `solaris/amd64`、`illumos/amd64`、`aix/ppc64` の build と vet を実行します。
 
 Design document: [docs/design.md](docs/design.md)（日本語版:
 [docs/design.ja.md](docs/design.ja.md)）。設計ドキュメントの「実装フェーズ」は

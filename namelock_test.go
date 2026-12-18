@@ -10,9 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // isolateNameLockDir points the name lock at a per-test directory. Tests that
@@ -468,7 +469,7 @@ func TestReaperNameLockPathRejectsFIFO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(path, nameLockFilePerm); err != nil {
+	if err := unix.Mkfifo(path, nameLockFilePerm); err != nil {
 		t.Skipf("mkfifo unavailable: %v", err)
 	}
 	// The pre-open Lstat check rejects the FIFO; the timeout also catches a

@@ -100,6 +100,23 @@ func TestRedis(t *testing.T) {
 | Linux | Docker | docker CLI 29.x (29.7.2 is checked here) + running daemon; copy-out requires client/server 29.7.0+ |
 | Windows | Docker | docker CLI 29.x (29.7.2 is checked here) + running daemon; copy-out requires client/server 29.7.0+ (native watchdog reaper for Docker containers, including name-addressed creates via the inspected immutable ID; use `Prune` for a remote daemon, see Cleanup contract) |
 
+The supported runtime targets are macOS (`darwin`), Linux, Windows, FreeBSD,
+OpenBSD, NetBSD, DragonFly BSD, Solaris, and illumos. macOS defaults to Apple
+Container; every other target defaults to Docker and requires a Docker CLI and
+running daemon. CI runs the unit suite natively on Linux, macOS, and Windows,
+and cross-builds and vets `solaris/amd64`, `illumos/amd64`, and `aix/ppc64`
+without executing their tests. Unix targets without a stopped-state process
+identity (the BSDs, Solaris, and illumos) and AIX fall back to terminating the
+direct child handle for process-group teardown.
+
+AIX (`aix/ppc64`) is a build-only target: CI builds and vets it but does not
+execute its tests or claim runtime support. AIX has no `flock(2)`, so file locks
+use non-blocking `fcntl` record locks. Those locks are process-scoped: two
+descriptors in the same process can both acquire the lock, and closing or
+unlocking either descriptor releases the lock for the whole process. In-process
+lock exclusion and the `flock` lifetime guarantees therefore do not hold on
+AIX.
+
 Set `CONTAINERGO_BACKEND=docker` to use Docker on macOS (e.g. Docker
 Desktop), or `CONTAINERGO_BACKEND=apple` to insist on Apple Container.
 
@@ -1853,6 +1870,8 @@ compiles the Go blocks in a temporary module with a quoted local
 
 The cross-platform job also runs unit tests and tagged vet on macOS and
 Windows, including Windows-specific environment-file and process tests.
+The cross-build job builds and vets `solaris/amd64`, `illumos/amd64`, and
+`aix/ppc64` on `ubuntu-latest`.
 
 Design document: [docs/design.md](docs/design.md) (日本語版:
 [docs/design.ja.md](docs/design.ja.md)). The implementation phases in that

@@ -330,6 +330,32 @@ func TestTaggedVetMatchesMakefileCommand(t *testing.T) {
 	}
 }
 
+// Solaris, illumos, and AIX cannot execute their tests on the Linux runner,
+// but a direct syscall or build-tag error in a shared Unix helper must not
+// ship unnoticed. Pin the cross-build job and its targets.
+func TestCrossBuildCoversSolarisIllumosAndAIX(t *testing.T) {
+	lines := readLines(t, filepath.Join(workflowDir, "ci.yml"))
+	body := strings.Join(jobBodyLines(lines, "cross-build"), "\n")
+	if body == "" {
+		t.Fatal("ci.yml: no cross-build job")
+	}
+	for _, want := range []string{
+		"GOOS: ${{ matrix.goos }}",
+		"GOARCH: ${{ matrix.goarch }}",
+		"go build ./...",
+		"go vet ./...",
+		"goos: solaris",
+		"goarch: amd64",
+		"goos: illumos",
+		"goos: aix",
+		"goarch: ppc64",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("ci.yml cross-build job is missing %q", want)
+		}
+	}
+}
+
 // .golangci.yml repeats the integration tag in run.build-tags so the lint job
 // analyzes the tagged files. Nothing else ties that copy to the Makefile's, and
 // Go ignores an unknown build tag, so a rename that missed this file would keep

@@ -1,4 +1,4 @@
-//go:build !windows && !solaris && !illumos
+//go:build !windows && !solaris && !illumos && !aix
 
 package container
 

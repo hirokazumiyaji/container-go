@@ -89,6 +89,7 @@ func hasImmutableTarget(args []string, uid string) bool {
 }
 
 func TestDockerHandleOperationsUseImmutableID(t *testing.T) {
+	t.Parallel()
 	r := &staleHandleRunner{
 		replacementRunning:  true,
 		replacementFileData: "replacement data",
@@ -224,6 +225,7 @@ func assertUIDTargets(t *testing.T, calls [][]string, uid string) {
 }
 
 func TestAppleHandleKeepsLogicalNameTarget(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	ctr := &Container{
 		id:       "apple-handle",

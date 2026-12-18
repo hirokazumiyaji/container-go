@@ -9,6 +9,7 @@ import (
 )
 
 func TestPublicErrorRedactionSurvivesErrorsAs(t *testing.T) {
+	t.Parallel()
 	const secret = "public-error-secret-265"
 	wrap := func(err error) error { return safePublicError(err) }
 
@@ -102,6 +103,7 @@ func TestPublicErrorRedactionSurvivesErrorsAs(t *testing.T) {
 }
 
 func TestSafePublicErrorShortValuesMatchAtTokenBoundaries(t *testing.T) {
+	t.Parallel()
 	err := safePublicError(errors.New("invalid port specification for ci"), "ci")
 	if got := err.Error(); !strings.Contains(got, "specification") || !strings.Contains(got, "[REDACTED]") {
 		t.Fatalf("safePublicError = %q, want ordinary words preserved and standalone value redacted", got)

@@ -19,6 +19,7 @@ import (
 )
 
 func TestEscapingProcessGroupHelper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("CONTAINERGO_GROUP_ESCAPE_HELPER") != "1" {
 		return
 	}

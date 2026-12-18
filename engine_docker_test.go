@@ -54,6 +54,7 @@ func TestDockerRunArgsAutoPublishExposedPorts(t *testing.T) {
 }
 
 func TestDockerRunArgsSkipAutoPublishForExplicitlyPublished(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t,
 		WithExposedPorts("6379/tcp"),
 		WithPublishedPort("127.0.0.1:16379:6379"))
@@ -154,6 +155,7 @@ func TestDockerRejectsOneCharacterVolumeNameBeforeBackend(t *testing.T) {
 }
 
 func TestDockerRunArgsCarryCommonFlags(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t,
 		WithCPUs(2), WithMemory("512M"), WithUser("nobody"),
 		WithWorkDir("/work"), WithEntrypoint("/entry.sh"),
@@ -172,6 +174,7 @@ func TestDockerRunArgsCarryCommonFlags(t *testing.T) {
 }
 
 func TestDockerParseInspect(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/docker_inspect_v29.json")
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +212,7 @@ func TestDockerParseInspect(t *testing.T) {
 }
 
 func TestDockerInspectReturnsNameAndImmutableContainerID(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/docker_inspect_v29.json")
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +241,7 @@ func TestDockerInspectReturnsNameAndImmutableContainerID(t *testing.T) {
 }
 
 func TestDockerNameInspectDoesNotPublishUnverifiedUID(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/docker_inspect_v29.json")
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +263,7 @@ func TestDockerNameInspectDoesNotPublishUnverifiedUID(t *testing.T) {
 }
 
 func TestDockerInspectArgsRestrictTargetToContainers(t *testing.T) {
+	t.Parallel()
 	got := (dockerEngine{}).inspectArgs("myctr")
 	want := []string{"inspect", "--type=container", "myctr"}
 	if !slices.Equal(got, want) {
@@ -266,6 +272,7 @@ func TestDockerInspectArgsRestrictTargetToContainers(t *testing.T) {
 }
 
 func TestDockerNameInspectRequiresSlashPrefixedName(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + dockerFixtureID + `","Name":"myctr","State":{"Status":"running"}}]`)
 	if _, err := (dockerEngine{}).parseInspect(data, "myctr"); !errors.Is(err, ErrContainerNotFound) {
 		t.Fatalf("name without slash was accepted: %v", err)
@@ -273,6 +280,7 @@ func TestDockerNameInspectRequiresSlashPrefixedName(t *testing.T) {
 }
 
 func TestDockerParseInspectSkipsNetworkBeforeContainer(t *testing.T) {
+	t.Parallel()
 	networkID := strings.Repeat("b", 64)
 	data := []byte(`[{"Id":"` + networkID + `","Name":"/myctr","Driver":"bridge","Scope":"local"},` +
 		`{"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"}}]`)
@@ -289,6 +297,7 @@ func TestDockerParseInspectSkipsNetworkBeforeContainer(t *testing.T) {
 }
 
 func TestParseInspectTargetErrors(t *testing.T) {
+	t.Parallel()
 	engines := []struct {
 		name       string
 		eng        engine
@@ -344,6 +353,7 @@ func TestParseInspectTargetErrors(t *testing.T) {
 }
 
 func TestDockerParseInspectSelectsRequestedID(t *testing.T) {
+	t.Parallel()
 	otherID := strings.Repeat("a", 64)
 	cases := []struct {
 		name         string
@@ -419,6 +429,7 @@ func TestDockerParseInspectSelectsRequestedID(t *testing.T) {
 // State.Status and to report a missing State as ErrContainerNotFound,
 // while the ID branch reported a schema error.
 func TestDockerParseInspectClassifiesMalformedTargetsByIDAndName(t *testing.T) {
+	t.Parallel()
 	otherID := strings.Repeat("a", 64)
 	targets := []struct {
 		name   string
@@ -492,6 +503,7 @@ func TestDockerParseInspectClassifiesMalformedTargetsByIDAndName(t *testing.T) {
 // classified as an absent target. It is unreadable output like any other
 // non-canonical ID.
 func TestDockerParseInspectRejectsNameMatchedEmptyID(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		entry string
@@ -516,6 +528,7 @@ func TestDockerParseInspectRejectsNameMatchedEmptyID(t *testing.T) {
 }
 
 func TestDockerParseInspectNameSkipsMalformedIDAndNonmatchingName(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"myctr","Name":"/other","State":{"Status":"exited"}},` +
 		`{"Id":"malicious","Name":"/myctr","State":{"Status":"exited"}},` +
 		`{"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"}}]`)
@@ -535,6 +548,7 @@ func TestDockerParseInspectNameSkipsMalformedIDAndNonmatchingName(t *testing.T) 
 // a missing container. Reporting ErrContainerNotFound would let a delete
 // that verified nothing pass as a removal that happened.
 func TestDockerParseInspectRejectsNullIdentityFields(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		entry  string
@@ -599,6 +613,7 @@ func TestDockerParseInspectRejectsNullIdentityFields(t *testing.T) {
 // container entry, so it must not be classified as absence. A complete
 // container entry alongside non-container objects still resolves exactly.
 func TestDockerParseInspectNameMatchedEntriesRequireContainerState(t *testing.T) {
+	t.Parallel()
 	networkID := strings.Repeat("b", 64)
 	// The name and ID would match, so only the absent State keeps this
 	// entry from being taken for the requested container.
@@ -713,6 +728,7 @@ func TestDockerPinnedTargetEnvCoversEveryComponent(t *testing.T) {
 }
 
 func TestPinRunnerEnvKeepsRunnerValues(t *testing.T) {
+	t.Parallel()
 	runnerEnv := []string{"DOCKER_HOST=tcp://runner-host:2375"}
 	pinned := []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"}
 
@@ -753,6 +769,7 @@ func TestPinRunnerEnvKeepsRunnerValues(t *testing.T) {
 }
 
 func TestDockerConcurrentFirstInspectUsesResolvedID(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/docker_inspect_v29.json")
 	if err != nil {
 		t.Fatal(err)
@@ -865,6 +882,7 @@ func (r *cancelingDockerInspectRunner) calls() int {
 }
 
 func TestDockerCanceledInspectDoesNotWaitBehindInspectLock(t *testing.T) {
+	t.Parallel()
 	runner := &cancelingDockerInspectRunner{
 		fakeRunner:   newTestRunner(),
 		data:         []byte(`[{"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"}}]`),
@@ -922,6 +940,7 @@ func TestDockerCanceledInspectDoesNotWaitBehindInspectLock(t *testing.T) {
 }
 
 func TestDockerStopUsesBoundUID(t *testing.T) {
+	t.Parallel()
 	runner := &dockerRunner{fakeRunner: newTestRunner()}
 	ctr := &Container{id: "myctr", sync: &lockPack{uid: dockerFixtureID}, runner: runner, eng: dockerEngine{}}
 	if err := ctr.Stop(context.Background(), nil); err != nil {
@@ -934,6 +953,7 @@ func TestDockerStopUsesBoundUID(t *testing.T) {
 }
 
 func TestDockerTerminateDoesNotWaitBehindInspectLock(t *testing.T) {
+	t.Parallel()
 	runner := &cancelingDockerInspectRunner{
 		fakeRunner:   newTestRunner(),
 		data:         []byte(`[{"Id":"` + dockerFixtureID + `","State":{"Status":"running"}}]`),
@@ -983,6 +1003,7 @@ func TestDockerTerminateDoesNotWaitBehindInspectLock(t *testing.T) {
 }
 
 func TestDockerOperationFailsClosedWithoutUID(t *testing.T) {
+	t.Parallel()
 	runner := &dockerRunner{fakeRunner: newTestRunner()}
 	ctr := &Container{id: "myctr", runner: runner, eng: dockerEngine{}}
 	if err := ctr.Stop(context.Background(), nil); !errors.Is(err, ErrGenerationReplaced) {
@@ -1025,6 +1046,7 @@ func TestDockerInspectSchemaErrorIsNotNotFound(t *testing.T) {
 }
 
 func TestDockerParseInspectRejectsWrongTarget(t *testing.T) {
+	t.Parallel()
 	_, err := (dockerEngine{}).parseInspect([]byte(`[{"Id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","Name":"/myctr"}]`), dockerFixtureID)
 	if !errors.Is(err, ErrContainerNotFound) {
 		t.Fatalf("parseInspect error = %v, want ErrContainerNotFound", err)
@@ -1032,6 +1054,7 @@ func TestDockerParseInspectRejectsWrongTarget(t *testing.T) {
 }
 
 func TestDockerParseInspectInfersNetworkMode(t *testing.T) {
+	t.Parallel()
 	info, err := (dockerEngine{}).parseInspect([]byte(`[
   {"Id":"`+dockerFixtureID+`","State":{"Status":"running"},"NetworkSettings":{"Networks":{"test-net":{"IPAddress":"172.20.0.2"}}}}
 ]`), dockerFixtureID)
@@ -1044,6 +1067,7 @@ func TestDockerParseInspectInfersNetworkMode(t *testing.T) {
 }
 
 func TestDockerParseNetworkInspectRequiresMatchingIdentity(t *testing.T) {
+	t.Parallel()
 	if _, err := parseDockerNetworkInspect([]byte(`[{"Name":"other","Driver":"bridge"}]`), "private"); err == nil {
 		t.Fatal("mismatched network name was accepted")
 	}
@@ -1053,6 +1077,7 @@ func TestDockerParseNetworkInspectRequiresMatchingIdentity(t *testing.T) {
 }
 
 func TestDockerStateMapping(t *testing.T) {
+	t.Parallel()
 	cases := map[string]State{
 		"running":    StateRunning,
 		"exited":     StateStopped,
@@ -1071,6 +1096,7 @@ func TestDockerStateMapping(t *testing.T) {
 }
 
 func TestDockerLifecycleArgs(t *testing.T) {
+	t.Parallel()
 	e := dockerEngine{}
 	if got := e.inspectArgs("myctr"); !slices.Equal(got, []string{"inspect", "--type=container", "myctr"}) {
 		t.Errorf("inspectArgs = %v", got)
@@ -1105,6 +1131,7 @@ func TestDockerLifecycleArgs(t *testing.T) {
 }
 
 func TestDockerRestartArgsValidatesTimeout(t *testing.T) {
+	t.Parallel()
 	e := dockerEngine{}
 	if got, err := e.restartArgs("myctr", nil); err != nil || !slices.Equal(got, []string{"restart", "myctr"}) {
 		t.Errorf("restartArgs(nil) = %v, %v", got, err)
@@ -1133,6 +1160,7 @@ func TestDockerRestartArgsValidatesTimeout(t *testing.T) {
 }
 
 func TestParseInspectTimeReportsUnknownAsZero(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		value    string
@@ -1155,6 +1183,7 @@ func TestParseInspectTimeReportsUnknownAsZero(t *testing.T) {
 }
 
 func TestDockerProbeUnavailableFailsClosedForConfiguration(t *testing.T) {
+	t.Parallel()
 	probeArgs := []string{"version", "--format", "{{.Server.Version}}"}
 	cases := []struct {
 		name   string
@@ -1240,6 +1269,7 @@ func TestDockerProbeUnavailableFailsClosedForConfiguration(t *testing.T) {
 }
 
 func TestParseDockerVersionPair(t *testing.T) {
+	t.Parallel()
 	client, server, err := parseDockerVersionPair([]byte(`{"Client":{"Version":"29.7.0"},"Server":{"Version":"29.7.2"}}`))
 	if err != nil {
 		t.Fatalf("parseDockerVersionPair: %v", err)
@@ -1273,6 +1303,7 @@ func TestParseDockerVersionPair(t *testing.T) {
 }
 
 func TestDockerReuseGroupListsFullIDs(t *testing.T) {
+	t.Parallel()
 	e := dockerEngine{}
 	got := e.listReuseGroupArgs("group")
 	if !slices.Contains(got, "--no-trunc") || !slices.Contains(got, "{{.ID}}") || slices.Contains(got, "--quiet") {
@@ -1284,6 +1315,7 @@ func TestDockerReuseGroupListsFullIDs(t *testing.T) {
 }
 
 func TestDockerParseStoppedManaged(t *testing.T) {
+	t.Parallel()
 	e := dockerEngine{}
 	if got := e.listArgs(); !slices.Contains(got, "--filter") {
 		t.Errorf("listArgs = %v, want daemon-side filters", got)
@@ -1303,6 +1335,7 @@ func TestDockerParseStoppedManaged(t *testing.T) {
 }
 
 func TestDockerListArgsIncludeStoppedAndCreatedStatuses(t *testing.T) {
+	t.Parallel()
 	args := (dockerEngine{}).listArgs()
 	for _, want := range []string{"status=exited", "status=dead", "status=created"} {
 		if !slices.Contains(args, want) {
@@ -1376,6 +1409,7 @@ func (d *dockerPruneRunner) Run(_ context.Context, args ...string) ([]byte, []by
 }
 
 func TestDockerPruneRemovesExitedDeadAndCreated(t *testing.T) {
+	t.Parallel()
 	exitedID := strings.Repeat("a", 64)
 	deadID := strings.Repeat("b", 64)
 	createdID := strings.Repeat("c", 64)
@@ -1510,6 +1544,7 @@ func TestDockerTerminateDeletesByRunIDWithoutInspect(t *testing.T) {
 }
 
 func TestDockerParseRunID(t *testing.T) {
+	t.Parallel()
 	e := dockerEngine{}
 	if got := e.parseRunID([]byte(dockerFixtureID + "\n")); got != dockerFixtureID {
 		t.Errorf("parseRunID = %q", got)
@@ -1897,6 +1932,7 @@ func TestDockerRemoteRejectionsShareSentinel(t *testing.T) {
 }
 
 func TestNormalizeDockerHostEmptyPort(t *testing.T) {
+	t.Parallel()
 	if got := normalizeDockerHost(":2375"); got != "tcp://:2375" {
 		t.Errorf("normalizeDockerHost(:2375) = %q, want tcp://:2375", got)
 	}
@@ -2090,6 +2126,7 @@ func TestDockerRunArgsNetworkModeMatrix(t *testing.T) {
 }
 
 func TestDockerRunArgsNeverPublishInNonPublishableNetwork(t *testing.T) {
+	t.Parallel()
 	for _, network := range []string{"host", "none"} {
 		t.Run(network, func(t *testing.T) {
 			cfg := dockerTestConfig(t,
@@ -2105,6 +2142,7 @@ func TestDockerRunArgsNeverPublishInNonPublishableNetwork(t *testing.T) {
 }
 
 func TestDockerReuseRejectsNetworkModeMismatch(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithName("myctr"), WithReuse(), WithNetwork("bridge"))
 	info := &engineInfo{
 		labels: map[string]string{
@@ -2476,6 +2514,7 @@ func TestDockerDefaultNATEndpointUsesActualNetworkName(t *testing.T) {
 }
 
 func TestDockerExplicitNATNetworkIsPassedThrough(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithNetwork(dockerNetworkNAT), WithExposedPorts("6379/tcp"))
 	if got := argvValue(dockerEngine{}.runArgs(cfg, "redis:7-alpine", ""), "--network"); got != dockerNetworkNAT {
 		t.Fatalf("--network = %q, want %q", got, dockerNetworkNAT)
@@ -2483,6 +2522,7 @@ func TestDockerExplicitNATNetworkIsPassedThrough(t *testing.T) {
 }
 
 func TestDockerExplicitDefaultUsesDockerSpecialMode(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithNetwork(dockerNetworkDefault), WithExposedPorts("6379/tcp"))
 	if err := (dockerEngine{}).checkConfig(context.Background(), cfg); err != nil {
 		t.Fatalf("checkConfig(default): %v", err)
@@ -2493,6 +2533,7 @@ func TestDockerExplicitDefaultUsesDockerSpecialMode(t *testing.T) {
 }
 
 func TestDockerReuseRejectsOmittedNetworkWildcard(t *testing.T) {
+	t.Parallel()
 	for _, actual := range []string{"host", "none", "test-net", "default", ""} {
 		t.Run("actual="+actual, func(t *testing.T) {
 			cfg := dockerTestConfig(t, WithName("myctr"), WithReuse())
@@ -2523,6 +2564,7 @@ func TestDockerReuseRejectsOmittedNetworkWildcard(t *testing.T) {
 }
 
 func TestDockerReuseCanonicalizesDaemonDefaultNetwork(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		actual         string
@@ -2557,6 +2599,7 @@ func TestDockerReuseCanonicalizesDaemonDefaultNetwork(t *testing.T) {
 }
 
 func TestDockerOmittedNetworkRejectsUserDefinedPlatformName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		actual         string
@@ -2727,6 +2770,7 @@ func TestFrozenDockerTargetIgnoresLateEnvironment(t *testing.T) {
 }
 
 func TestDockerInspectResolvesAliasesAfterNetworkModeFallback(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"},
 		"NetworkSettings":{"Networks":{"test-net":{
@@ -2750,6 +2794,7 @@ func TestDockerInspectResolvesAliasesAfterNetworkModeFallback(t *testing.T) {
 }
 
 func TestDockerInspectPortOrderIsDeterministic(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"},
 		"NetworkSettings":{"Ports":{
@@ -2782,6 +2827,7 @@ func TestDockerInspectPortOrderIsDeterministic(t *testing.T) {
 }
 
 func TestDockerInspectRejectsOutOfRangeHostPort(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"},
 		"NetworkSettings":{"Ports":{"6379/tcp":[
@@ -2806,6 +2852,7 @@ func TestDockerInspectRejectsOutOfRangeHostPort(t *testing.T) {
 }
 
 func TestDockerInspectRejectsNegativeShmSize(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"},
 		"HostConfig":{"ShmSize":-1}
@@ -2821,6 +2868,7 @@ func TestDockerInspectRejectsNegativeShmSize(t *testing.T) {
 }
 
 func TestDockerParseImageIdentityRejectsNullInspectEntry(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{`null`, `[null]`} {
 		lookup := (dockerEngine{}).parseImageIdentity([]byte(data), "redis:7-alpine", "")
 		if lookup.availability != imageUnreadable {
@@ -2830,6 +2878,7 @@ func TestDockerParseImageIdentityRejectsNullInspectEntry(t *testing.T) {
 }
 
 func TestDockerImageIdentityNormalizesRegistryCase(t *testing.T) {
+	t.Parallel()
 	digest := "sha256:" + strings.Repeat("b", 64)
 	data := []byte(`[{"Id":"sha256:` + strings.Repeat("a", 64) + `","RepoDigests":["ghcr.io/owner/repo@` + digest + `"]}]`)
 	lookup := (dockerEngine{}).parseImageIdentity(data, "GHCR.IO/owner/repo:v1", "")
@@ -2861,6 +2910,7 @@ func (r *networkInspectBlockingRunner) Run(ctx context.Context, args ...string) 
 }
 
 func TestInspectDockerNetworkHonorsQueryTimeout(t *testing.T) {
+	t.Parallel()
 	runner := &networkInspectBlockingRunner{}
 	cfg := &config{
 		network:      "test-net",

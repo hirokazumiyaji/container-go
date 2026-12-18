@@ -48,6 +48,7 @@ func (r *pruneLabelDockerRunner) Run(ctx context.Context, args ...string) ([]byt
 }
 
 func TestPruneLabelFiltersDockerCandidatesAndListQuery(t *testing.T) {
+	t.Parallel()
 	r := &pruneLabelDockerRunner{
 		fakeRunner: newTestRunner(),
 		ids:        []string{cleanupDockerIDOne},
@@ -73,6 +74,7 @@ func TestPruneLabelFiltersDockerCandidatesAndListQuery(t *testing.T) {
 }
 
 func TestPruneLabelRechecksDockerCandidateLabels(t *testing.T) {
+	t.Parallel()
 	r := &pruneLabelDockerRunner{
 		fakeRunner: newTestRunner(),
 		ids:        []string{cleanupDockerIDOne},
@@ -95,6 +97,7 @@ func TestPruneLabelRechecksDockerCandidateLabels(t *testing.T) {
 }
 
 func TestPruneLabelEmptyValueRequiresPresence(t *testing.T) {
+	t.Parallel()
 	r := &pruneLabelDockerRunner{
 		fakeRunner: newTestRunner(),
 		ids:        []string{cleanupDockerIDOne},
@@ -117,6 +120,7 @@ func TestPruneLabelEmptyValueRequiresPresence(t *testing.T) {
 }
 
 func TestPruneDryRunDockerVerifiesWithoutDeleting(t *testing.T) {
+	t.Parallel()
 	r := &pruneLabelDockerRunner{
 		fakeRunner: newTestRunner(),
 		ids:        []string{cleanupDockerIDOne},
@@ -141,6 +145,7 @@ func TestPruneDryRunDockerVerifiesWithoutDeleting(t *testing.T) {
 }
 
 func TestPruneLabelFiltersAppleCandidates(t *testing.T) {
+	t.Parallel()
 	lsJSON := `[
   {"id":"managed-alpha","configuration":{"labels":{"com.github.hirokazumiyaji.container-go":"true","com.github.hirokazumiyaji.container-go.creation":"0123456789abcdef","team":"alpha"}},"status":{"state":"stopped","networks":[]}},
   {"id":"managed-beta","configuration":{"labels":{"com.github.hirokazumiyaji.container-go":"true","com.github.hirokazumiyaji.container-go.creation":"0123456789abcdef","team":"beta"}},"status":{"state":"stopped","networks":[]}}
@@ -168,6 +173,7 @@ func TestPruneLabelFiltersAppleCandidates(t *testing.T) {
 }
 
 func TestPruneOptionsLabelValidation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		opt     PruneOption
@@ -187,6 +193,7 @@ func TestPruneOptionsLabelValidation(t *testing.T) {
 }
 
 func TestPruneDryRunAppleVerifiesWithoutDeleting(t *testing.T) {
+	t.Parallel()
 	lsJSON := `[
   {"id":"managed-stopped","configuration":{"labels":{"com.github.hirokazumiyaji.container-go":"true","com.github.hirokazumiyaji.container-go.creation":"0123456789abcdef","team":"alpha"}},"status":{"state":"stopped","networks":[]}}
 ]`
@@ -204,6 +211,7 @@ func TestPruneDryRunAppleVerifiesWithoutDeleting(t *testing.T) {
 }
 
 func TestPruneReuseGroupAppliesLabelFilter(t *testing.T) {
+	t.Parallel()
 	r := &dockerListRunner{fakeRunner: newTestRunner(), output: cleanupDockerIDOne + "\n"}
 	removed, err := pruneReuseGroupWith(context.Background(), r, dockerEngine{}, "integration", WithPruneLabel("team", "alpha"))
 	if err != nil {

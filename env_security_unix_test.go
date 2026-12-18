@@ -52,6 +52,7 @@ func (i envSecurityPathInfo) Sys() any {
 func (i envSecurityPathInfo) Mode() os.FileMode { return i.mode }
 
 func TestTrustedEnvPathAncestorsRequireRootOrCurrentOwner(t *testing.T) {
+	t.Parallel()
 	info, err := os.Stat(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +106,7 @@ func TestRunEnvPreflightHonorsContextWhileRootLocked(t *testing.T) {
 }
 
 func TestRootMarkerWaiterAcceptsCompletedCreatorChild(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -287,6 +289,7 @@ func TestRunStartsAttachedStreamBeforeEnvCleanupReturn(t *testing.T) {
 }
 
 func TestLateWriteErrorRetainsPublishedEnvOwnership(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -573,6 +576,7 @@ func TestRejectsStagingSamePathReplacementBeforePublication(t *testing.T) {
 }
 
 func TestRejectsRootReplacementAfterCallback(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -593,6 +597,7 @@ func TestRejectsRootReplacementAfterCallback(t *testing.T) {
 }
 
 func TestLateRootCleanupUsesDetachedContext(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -636,6 +641,7 @@ func TestLateRootCleanupUsesDetachedContext(t *testing.T) {
 }
 
 func TestRejectsRootMarkerReplacementAfterCallback(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -660,6 +666,7 @@ func TestRejectsRootMarkerReplacementAfterCallback(t *testing.T) {
 }
 
 func TestRejectsRootAncestorModeChangeAfterCallback(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -682,6 +689,7 @@ func TestRejectsRootAncestorModeChangeAfterCallback(t *testing.T) {
 }
 
 func TestRejectsRootAncestorSymlinkAfterCallback(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("advisory env-file locks are unavailable on this platform")
 	}
@@ -1170,6 +1178,7 @@ func TestCleanupStaleEnvFilesRejectsUnexpectedChildren(t *testing.T) {
 }
 
 func TestEnvPathCanonicalizesTrustedSymlinkAncestor(t *testing.T) {
+	t.Parallel()
 	realParent := t.TempDir()
 	realParent, err := filepath.EvalSymlinks(realParent)
 	if err != nil {
@@ -1194,6 +1203,7 @@ func TestEnvPathCanonicalizesTrustedSymlinkAncestor(t *testing.T) {
 }
 
 func TestEnvPathRejectsParentTraversalAndWritableAncestor(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	traversal := base + string(filepath.Separator) + "child" + string(filepath.Separator) + ".."
 	if _, _, err := writeEnvFileAt(traversal, map[string]string{"TOKEN": "secret"}); !errors.Is(err, errUnsafeEnvFile) {
@@ -1212,6 +1222,7 @@ func TestEnvPathRejectsParentTraversalAndWritableAncestor(t *testing.T) {
 }
 
 func TestCleanupStaleEnvFilesRootSymlinkFailsClosed(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	victim := t.TempDir()
 	victimFile := filepath.Join(victim, "keep")
@@ -1716,6 +1727,7 @@ func TestCleanupStaleEnvFilesStagesByAgeAndChildren(t *testing.T) {
 }
 
 func TestRootMarkerCreationIsRaceSafe(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	const workers = 32
 	errs := make(chan error, workers)
@@ -1744,6 +1756,7 @@ func TestRootMarkerCreationIsRaceSafe(t *testing.T) {
 }
 
 func TestRootMarkerCrashIsRecoverableOnlyWhenRootIsEmpty(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	if err := withEnvFileRoot(base, func(string) error { return nil }); err != nil {
 		t.Fatal(err)
@@ -2016,6 +2029,7 @@ func TestReuseCleanupWarningDoesNotReturnInvalidHandle(t *testing.T) {
 }
 
 func TestOpenEnvFileNoFollowMarksDescriptorNonInheritable(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "env")
 	if err := os.WriteFile(path, []byte("A=B\n"), envFileMode); err != nil {
 		t.Fatal(err)
@@ -2035,6 +2049,7 @@ func TestOpenEnvFileNoFollowMarksDescriptorNonInheritable(t *testing.T) {
 }
 
 func TestOpenEnvFileNoFollowDoesNotBlockOnFIFO(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "fifo")
 	if err := unix.Mkfifo(path, 0o600); err != nil {
 		t.Fatal(err)

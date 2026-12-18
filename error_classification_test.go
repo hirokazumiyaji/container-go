@@ -102,6 +102,7 @@ func (r *fixtureProbeRunner) Run(context.Context, ...string) ([]byte, []byte, er
 }
 
 func TestProductionProbeFixtures(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range loadProbeOutputFixtures(t) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			var eng engine
@@ -158,6 +159,7 @@ func TestProductionProbeFixtures(t *testing.T) {
 // CLI versions; the table keeps each classifier's positive and negative
 // contract together.
 func TestBackendStderrFixtures(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		backend    string
@@ -229,6 +231,7 @@ func TestBackendStderrFixtures(t *testing.T) {
 }
 
 func TestBackendStderrClassifiersRejectAmbiguousMessages(t *testing.T) {
+	t.Parallel()
 	messages := []string{
 		"permission denied: not found",
 		"image config contains a conflict",
@@ -264,6 +267,7 @@ func TestBackendStderrClassifiersRejectAmbiguousMessages(t *testing.T) {
 }
 
 func TestAmbiguousStderrPreservesOriginalCLIError(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"inspect", "myctr"},
@@ -426,6 +430,7 @@ func (r *ambiguousReuseRunner) Run(ctx context.Context, args ...string) ([]byte,
 }
 
 func TestAmbiguousInspectErrorPreservesCLIError(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary:   "container",
 		Args:     []string{"inspect", "myctr"},
@@ -460,6 +465,7 @@ func (r *fixedInspectErrorRunner) Run(_ context.Context, args ...string) ([]byte
 }
 
 func TestClassifiersRejectCrossBackendOperationAndTarget(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		got  bool
@@ -566,6 +572,7 @@ func TestClassifiersRejectCrossBackendOperationAndTarget(t *testing.T) {
 }
 
 func TestCreateRaceMissingIsAnchoredAndCommandAware(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  *cli.CLIError
@@ -641,6 +648,7 @@ func TestCreateRaceMissingIsAnchoredAndCommandAware(t *testing.T) {
 }
 
 func TestParseAppleContainerizationEnvelope(t *testing.T) {
+	t.Parallel()
 	envelope, ok := parseAppleContainerizationEnvelope(
 		`Error: internalError: "failed to delete container" (cause: "notFound: "container with ID myctr not found"")`,
 	)
@@ -667,6 +675,7 @@ func TestParseAppleContainerizationEnvelope(t *testing.T) {
 }
 
 func TestCommandTargetUsesOperationSpecificArgvSchemas(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		operation string
@@ -780,6 +789,7 @@ func TestCommandTargetUsesOperationSpecificArgvSchemas(t *testing.T) {
 }
 
 func TestAppleLogsMissingAcceptsKnownBoundedWrapperVariants(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		stderr string
@@ -829,6 +839,7 @@ func TestAppleLogsMissingAcceptsKnownBoundedWrapperVariants(t *testing.T) {
 // "failed to open container logs: " marker. Both the root and the cause
 // name the target, so the match stays exact and target-scoped.
 func TestAppleLogsMissingAcceptsNestedOpenCauseEnvelope(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		stderr string
@@ -882,6 +893,7 @@ func TestAppleLogsMissingAcceptsNestedOpenCauseEnvelope(t *testing.T) {
 // handed. A real backend outage still reports ErrSystemNotRunning, while a
 // genuine TLS or certificate diagnostic still vetoes it.
 func TestProbeClassificationIgnoresUserControlledArgv(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"tls", "proxy", "ssh-cert", "config", "certificate"} {
 		t.Run(target, func(t *testing.T) {
 			original := &cli.CLIError{
@@ -912,6 +924,7 @@ func TestProbeClassificationIgnoresUserControlledArgv(t *testing.T) {
 }
 
 func TestProbeClassificationRetainsCertificateVeto(t *testing.T) {
+	t.Parallel()
 	probeArgs := []string{"version", "--format", "{{.Server.Version}}"}
 	original := &cli.CLIError{
 		Binary: "docker", Args: probeArgs, ExitCode: 1, Stderr: "command failed",
@@ -938,6 +951,7 @@ func TestProbeClassificationRetainsCertificateVeto(t *testing.T) {
 }
 
 func TestProductionProbePredicatesInspectJoinedWrappedText(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		binary    string
@@ -983,6 +997,7 @@ func TestProductionProbePredicatesInspectJoinedWrappedText(t *testing.T) {
 }
 
 func TestProductionProbePredicatesKeepJoinedConfigurationAsVeto(t *testing.T) {
+	t.Parallel()
 	dockerErr := errors.Join(
 		&cli.CLIError{
 			Binary: "docker", Args: []string{"version", "--format", "{{.Server.Version}}"},
@@ -1007,6 +1022,7 @@ func TestProductionProbePredicatesKeepJoinedConfigurationAsVeto(t *testing.T) {
 }
 
 func TestContainerPrefixNormalizationIsAppleAndOperationScoped(t *testing.T) {
+	t.Parallel()
 	dockerWorkload := &cli.CLIError{
 		Binary: "docker", Args: []string{"exec", "myctr", "sh", "-c", "echo"},
 		ExitCode: 7,
@@ -1034,6 +1050,7 @@ func TestContainerPrefixNormalizationIsAppleAndOperationScoped(t *testing.T) {
 }
 
 func TestGenericErrorWrapperIsNotDockerExecEvidence(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker", Args: []string{"exec", "myctr", "true"},
 		ExitCode: 7, Stderr: "Error: no such container: myctr",
@@ -1209,6 +1226,7 @@ func (r *pruneDeleteRunner) Run(_ context.Context, args ...string) ([]byte, []by
 }
 
 func TestCleanupDeleteClassifierIsOperationAndBackendAware(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		err     *cli.CLIError
@@ -1281,6 +1299,7 @@ func TestCleanupDeleteClassifierIsOperationAndBackendAware(t *testing.T) {
 }
 
 func TestImageMissingClassifierRejectsPullOperation(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker", Args: []string{"pull", "redis:7-alpine"},
 		Stderr: "Error response from daemon: No such image: redis:7-alpine",
@@ -1291,6 +1310,7 @@ func TestImageMissingClassifierRejectsPullOperation(t *testing.T) {
 }
 
 func TestDockerNameConflictRejectsUnrelatedStderrTargets(t *testing.T) {
+	t.Parallel()
 	// Each of these names appears in the fixed wording of the conflict line,
 	// so a substring fallback would classify the conflict for the wrong
 	// container.
@@ -1306,6 +1326,7 @@ func TestDockerNameConflictRejectsUnrelatedStderrTargets(t *testing.T) {
 }
 
 func TestAppleImagePullMissingRequiresExactTarget(t *testing.T) {
+	t.Parallel()
 	args := []string{"image", "pull", "redis:7-alpine"}
 	other := &cli.CLIError{Binary: "container", Args: args, ExitCode: 1, Stderr: "image not found: other:tag"}
 	if (appleEngine{}).imageMissing(other) {
@@ -1318,6 +1339,7 @@ func TestAppleImagePullMissingRequiresExactTarget(t *testing.T) {
 }
 
 func TestAppleContainerMissingIsBranchIsolated(t *testing.T) {
+	t.Parallel()
 	appleBranch := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "permission denied",
@@ -1342,6 +1364,7 @@ func TestAppleContainerMissingIsBranchIsolated(t *testing.T) {
 }
 
 func TestAppleUnescapedEnvelopeRejectsTrailingGarbage(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: `Error: notFound: "container not found: myctr""`,

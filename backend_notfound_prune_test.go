@@ -14,6 +14,7 @@ import (
 )
 
 func TestAppleTypedNotFoundIsOperationSpecific(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		operation string
@@ -63,6 +64,7 @@ func TestAppleTypedNotFoundIsOperationSpecific(t *testing.T) {
 }
 
 func TestAppleTypedNotFoundParsesNestedCauses(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container",
 		Args:   []string{"inspect", "myctr"},
@@ -74,6 +76,7 @@ func TestAppleTypedNotFoundParsesNestedCauses(t *testing.T) {
 }
 
 func TestAppleLogsDashNTargetExtraction(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container",
 		Args:   []string{"logs", "-n", "1000", "myctr"},
@@ -151,6 +154,7 @@ func TestReuseCreateCopyFailureDiscardsRunningGeneration(t *testing.T) {
 }
 
 func TestDeleteStoppedReuseFailsClosedWithoutOwnershipLabels(t *testing.T) {
+	t.Parallel()
 	r := &reuseRollbackSafetyRunner{}
 	info := &engineInfo{state: StateStopped, labels: map[string]string{reuseLabel: "true"}}
 	if err := deleteReuseGeneration(context.Background(), &config{runner: r, eng: appleEngine{}, name: "shared"}, info); err == nil {
@@ -186,6 +190,7 @@ func (r *applePruneSafetyRunner) Run(_ context.Context, args ...string) ([]byte,
 }
 
 func TestApplePruneRetainsRunningReplacement(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	r := &applePruneSafetyRunner{
 		listJSON:    fmt.Sprintf(`[{"id":"shared","configuration":{"labels":{"com.github.hirokazumiyaji.container-go.reuse-config":"`+defaultReuseFingerprint+`",%q:"true",%q:%q}},"status":{"state":"stopped","networks":[]}}]`, managedLabel, creationLabel, creation),
@@ -201,6 +206,7 @@ func TestApplePruneRetainsRunningReplacement(t *testing.T) {
 }
 
 func TestDockerPruneRequestsFullIDsWithoutQuiet(t *testing.T) {
+	t.Parallel()
 	args := (dockerEngine{}).listArgs()
 	if !containsArg(args, "--no-trunc") || containsArg(args, "--quiet") {
 		t.Fatalf("listArgs = %v, want --no-trunc and no --quiet", args)

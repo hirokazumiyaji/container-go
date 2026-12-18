@@ -131,6 +131,7 @@ func TestClientResolutionPreservesLongCallerDeadline(t *testing.T) {
 }
 
 func TestStoppedReuseDeletePreservesCallerBudget(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = appleEngine{}
 	cfg.name = "shared"

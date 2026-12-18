@@ -56,6 +56,7 @@ func (r budgetErrorReader) Read([]byte) (int, error) { return 0, r.err }
 func (budgetErrorReader) Close() error               { return nil }
 
 func TestForLogEOFProbeHonorsCallerBudgetAndRetainsCauses(t *testing.T) {
+	t.Parallel()
 	streamCause := &budgetWaitCause{message: "stream read failed"}
 	probeCause := &budgetWaitCause{message: "state probe failed"}
 	target := &budgetLogProbeTarget{streamErr: streamCause, probeErr: probeCause}
@@ -119,6 +120,7 @@ type budgetDrainTerminalLogStream struct {
 }
 
 func TestSettleLogMatchRetainsTerminalErrorWhenDrainIsCancelled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	terminal := &cli.CLIError{
@@ -158,6 +160,7 @@ func (s *budgetDrainTerminalLogStream) TerminalError() error {
 }
 
 func TestForLogRetainsSettledTerminalErrorDuringContextTermination(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		newContext func() (context.Context, func())
 		want       error
@@ -238,6 +241,7 @@ func (s *budgetBlockingStatusStream) TerminalError() error {
 }
 
 func TestScanLogStreamJoinsContextWithSettledTerminalExit(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", "myctr"},
@@ -263,6 +267,7 @@ func TestScanLogStreamJoinsContextWithSettledTerminalExit(t *testing.T) {
 }
 
 func TestPollRunsFinalLifecycleCheckBeforeSuccess(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{runningStates: []bool{false}}
 	err := poll(
 		context.Background(),
@@ -280,6 +285,7 @@ func TestPollRunsFinalLifecycleCheckBeforeSuccess(t *testing.T) {
 }
 
 func TestForLogRunsFinalLifecycleCheckBeforeSuccess(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{
 		runningStates: []bool{false},
 		logs:          []io.ReadCloser{io.NopCloser(strings.NewReader("ready\n"))},
@@ -294,6 +300,7 @@ func TestForLogRunsFinalLifecycleCheckBeforeSuccess(t *testing.T) {
 }
 
 func TestFinalLifecycleProbeHonorsWaitBudget(t *testing.T) {
+	t.Parallel()
 	target := &slowRunningTarget{fakeTarget: newFakeTarget(), block: time.Hour}
 	started := time.Now()
 	err := poll(
@@ -338,6 +345,7 @@ func (s *budgetNonCooperativeStrategy) WaitUntilReady(context.Context, Target) e
 }
 
 func TestForAnyCancellationDoesNotWaitForNonCooperativeChild(t *testing.T) {
+	t.Parallel()
 	child := &budgetNonCooperativeStrategy{
 		started: make(chan struct{}),
 		release: make(chan struct{}),
@@ -371,6 +379,7 @@ func TestForAnyCancellationDoesNotWaitForNonCooperativeChild(t *testing.T) {
 }
 
 func TestCompositeContextErrorsRetainChildCauses(t *testing.T) {
+	t.Parallel()
 	cause := &budgetWaitCause{message: "child failed at deadline"}
 	tests := []struct {
 		name     string
@@ -400,6 +409,7 @@ func TestCompositeContextErrorsRetainChildCauses(t *testing.T) {
 }
 
 func TestCompositeCallerCancellationWinsOverChildDeadline(t *testing.T) {
+	t.Parallel()
 	cause := &budgetWaitCause{message: "child saw cancellation"}
 	child := &budgetContextStrategy{cause: cause, starts: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -450,6 +460,7 @@ func (s *budgetReleaseStrategy) WaitUntilReady(ctx context.Context, _ Target) er
 }
 
 func TestForAllDistinguishesCallerAndStartupDeadlines(t *testing.T) {
+	t.Parallel()
 	cause := &budgetWaitCause{message: "child released after deadline"}
 	for _, tc := range []struct {
 		name           string

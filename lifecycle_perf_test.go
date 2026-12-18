@@ -110,6 +110,7 @@ func TestReuseRunReusesVerifiedCreateInspect(t *testing.T) {
 }
 
 func TestVerifiedOperationTargetDoesNotSerializeBehindInspect(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -152,6 +153,7 @@ func TestVerifiedOperationTargetDoesNotSerializeBehindInspect(t *testing.T) {
 }
 
 func TestNextWaitExitPollIntervalBacksOffToCap(t *testing.T) {
+	t.Parallel()
 	want := []time.Duration{
 		200 * time.Millisecond,
 		400 * time.Millisecond,
@@ -227,6 +229,7 @@ func dockerInspectBridgeNoIP() string {
 }
 
 func TestHostNetworkCachesRunningDynamicSnapshot(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{dockerInspectHostNetwork(), dockerInspectHostNetwork()}
 	ctr := testDockerContainer(runner)
@@ -252,6 +255,7 @@ func TestHostNetworkCachesRunningDynamicSnapshot(t *testing.T) {
 }
 
 func TestPortlessBridgeCachesRunningDynamicSnapshot(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{dockerInspectBridgeNoIP(), dockerInspectBridgeNoIP()}
 	ctr := testDockerContainer(runner)
@@ -277,6 +281,7 @@ func TestPortlessBridgeCachesRunningDynamicSnapshot(t *testing.T) {
 }
 
 func TestContainerIPClearsEmptyPortlessSnapshot(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{dockerInspectBridgeNoIP(), dockerInspectBridgeNoIP()}
 	ctr := testDockerContainer(runner)

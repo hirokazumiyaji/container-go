@@ -11,6 +11,7 @@ import (
 )
 
 func TestForFuncRetriesUntilReady(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	err := ForFunc(func(context.Context, Target) error {
 		if calls.Add(1) < 3 {
@@ -29,6 +30,7 @@ func TestForFuncRetriesUntilReady(t *testing.T) {
 }
 
 func TestForFuncTimeoutRetainsCallbackError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("cache is still loading")
 	err := ForFunc(func(context.Context, Target) error {
 		return cause
@@ -50,6 +52,7 @@ func TestForFuncTimeoutRetainsCallbackError(t *testing.T) {
 }
 
 func TestForFuncContextCancellationStopsImmediately(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	start := time.Now()
 	err := ForFunc(func(context.Context, Target) error {
@@ -78,6 +81,7 @@ func TestForFuncContextCancellationStopsImmediately(t *testing.T) {
 }
 
 func TestForFuncRetriesPerAttemptDeadline(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	err := ForFunc(func(context.Context, Target) error {
 		if calls.Add(1) < 3 {
@@ -96,6 +100,7 @@ func TestForFuncRetriesPerAttemptDeadline(t *testing.T) {
 }
 
 func TestForFuncContextCancellationKeepsBackendCause(t *testing.T) {
+	t.Parallel()
 	backend := errors.New("backend probe failed")
 	err := ForFunc(func(context.Context, Target) error {
 		return errors.Join(context.Canceled, backend)
@@ -117,6 +122,7 @@ func TestForFuncContextCancellationKeepsBackendCause(t *testing.T) {
 }
 
 func TestForFuncPermanentErrorStopsImmediately(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	err := ForFunc(func(context.Context, Target) error {
 		return fmt.Errorf("invalid credentials: %w", ErrInvalidConfiguration)
@@ -135,6 +141,7 @@ func TestForFuncPermanentErrorStopsImmediately(t *testing.T) {
 }
 
 func TestForFuncExitCheckFailsFastOnStoppedTarget(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.state.Store(StateStopped)
 	var calls atomic.Int32
@@ -155,6 +162,7 @@ func TestForFuncExitCheckFailsFastOnStoppedTarget(t *testing.T) {
 }
 
 func TestForFuncWithoutExitCheckKeepsPolling(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.state.Store(StateStopped)
 	var calls atomic.Int32
@@ -187,6 +195,7 @@ func TestForFuncWithoutExitCheckKeepsPolling(t *testing.T) {
 }
 
 func TestForFuncSettersAndValidation(t *testing.T) {
+	t.Parallel()
 	strategy := ForFunc(func(context.Context, Target) error { return nil }).
 		WithStartupTimeout(time.Second).
 		WithPollInterval(time.Millisecond).
@@ -209,6 +218,7 @@ func TestForFuncSettersAndValidation(t *testing.T) {
 }
 
 func TestForFuncWithinComposite(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	err := ForAll(ForFunc(func(context.Context, Target) error {
 		calls.Add(1)

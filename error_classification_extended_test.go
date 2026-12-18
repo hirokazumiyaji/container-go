@@ -11,6 +11,7 @@ import (
 )
 
 func TestClassifiersRejectPermissionNotFound(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		got  bool
@@ -61,6 +62,7 @@ func TestClassifiersRejectPermissionNotFound(t *testing.T) {
 }
 
 func TestClassifiersAreBackendCommandAndTargetAware(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		got  bool
@@ -137,6 +139,7 @@ func (r *terminateClassificationRunner) Run(_ context.Context, args ...string) (
 }
 
 func TestTerminateDoesNotTreatPermissionNotFoundAsVerifiedAbsence(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"},
 		ExitCode: 1, Stderr: "permission denied: container not found: myctr",
@@ -153,6 +156,7 @@ func TestTerminateDoesNotTreatPermissionNotFoundAsVerifiedAbsence(t *testing.T) 
 }
 
 func TestCreateRaceMissingApplicationWording(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  *cli.CLIError
@@ -198,6 +202,7 @@ func TestCreateRaceMissingApplicationWording(t *testing.T) {
 }
 
 func TestDockerProbeAvailabilityIgnoresAuthWordsInEndpointPath(t *testing.T) {
+	t.Parallel()
 	probeArgs := []string{"version", "--format", "{{.Server.Version}}"}
 	cases := []struct {
 		name   string
@@ -227,6 +232,7 @@ func TestDockerProbeAvailabilityIgnoresAuthWordsInEndpointPath(t *testing.T) {
 }
 
 func TestDockerProbeRejectsPreciseConfigurationAndAuth(t *testing.T) {
+	t.Parallel()
 	probeArgs := []string{"version", "--format", "{{.Server.Version}}"}
 	cases := []string{
 		"error during connect: invalid configuration for current context",
@@ -273,6 +279,7 @@ func (r *probeClassificationRunner) Run(_ context.Context, _ ...string) ([]byte,
 }
 
 func TestClassifyContextJoinsNonCLILaunchError(t *testing.T) {
+	t.Parallel()
 	original := errors.New("backend launch failed")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -30,6 +30,7 @@ func installTestProbeCache(t *testing.T, ttl time.Duration) *time.Time {
 }
 
 func TestClassifySkipsProbeWhenDaemonAnswered(t *testing.T) {
+	t.Parallel()
 	original := &CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error response from daemon: No such container: myctr",

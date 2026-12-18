@@ -1271,6 +1271,7 @@ func TestKillNonFatalSignalKeepsAttachedStream(t *testing.T) {
 }
 
 func TestWithAttachOutputOptionValidation(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	err := WithAttachOutput(nil)(cfg)
 	if err == nil {

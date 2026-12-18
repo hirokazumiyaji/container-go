@@ -44,6 +44,7 @@ var (
 )
 
 func TestExternalRunnerImplementsStreamingAndStdinCapabilities(t *testing.T) {
+	t.Parallel()
 	var runner container.Runner = &externalCapabilityRunner{}
 	if _, ok := runner.(container.WriterRunner); !ok {
 		t.Fatal("external runner does not satisfy WriterRunner")

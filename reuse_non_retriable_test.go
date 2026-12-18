@@ -117,6 +117,7 @@ func TestReuseTransientInspectTimeoutPreservesLastError(t *testing.T) {
 }
 
 func TestTransientReuseInspectErrorRejectsTerminalErrors(t *testing.T) {
+	t.Parallel()
 	for name, err := range map[string]error{
 		"system not running": fmt.Errorf("probe: %w", ErrSystemNotRunning),
 		"canceled":           fmt.Errorf("inspect: %w", context.Canceled),

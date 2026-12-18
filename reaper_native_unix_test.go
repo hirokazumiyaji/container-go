@@ -45,6 +45,7 @@ func TestNativeReaperPendingRetryReleasesNameLock(t *testing.T) {
 	}
 	cfg, logPath := nativeReaperBackend(t, "delete")
 	cfg.pendingAttempts = 2
+	cfg.pendingRetryWait = 100 * time.Millisecond
 	cfg.lockTimeout = 5 * time.Second
 	name := nativeReaperName("pending-unlock")
 	creation := strings.Repeat("b", 16)
@@ -299,7 +300,7 @@ func TestNativeReaperSelfExecAppleDelete(t *testing.T) {
 // process the reaper itself starts.
 func TestNativeReaperKillsTimedOutBackend(t *testing.T) {
 	cfg, _ := nativeReaperBackend(t, "rm")
-	cfg.timeout = 2 * time.Second
+	cfg.timeout = 500 * time.Millisecond
 	pidPath := filepath.Join(t.TempDir(), "backend.pid")
 	t.Setenv(testNativeReaperDeletePIDFile, pidPath)
 	t.Setenv(testNativeReaperDeleteSleepMS, "60000")
@@ -335,7 +336,7 @@ func TestNativeReaperBudgetBoundsNameLockWait(t *testing.T) {
 	}
 	cfg, logPath := nativeReaperBackend(t, "delete")
 	cfg.lockTimeout = 6 * time.Second
-	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
+	cfg.budget = 300 * time.Millisecond
 
 	name := nativeReaperName("budget-locked")
 	creation := strings.Repeat("b", 16)

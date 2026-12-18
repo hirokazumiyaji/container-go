@@ -50,6 +50,7 @@ func successfulHTTPResponse(r *http.Request) *http.Response {
 }
 
 func TestForHTTPPathCannotChangeAuthority(t *testing.T) {
+	t.Parallel()
 	attackerRequests := make(chan capturedHTTPRequest, 8)
 	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attackerRequests <- captureHTTPRequest(r)
@@ -111,6 +112,7 @@ func TestForHTTPPathCannotChangeAuthority(t *testing.T) {
 }
 
 func TestForHTTPPathReferenceSemantics(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name                string
 		path                string
@@ -291,6 +293,7 @@ func TestForHTTPDefaultClientIgnoresAmbientProxy(t *testing.T) {
 }
 
 func TestForHTTPDefaultClientBlocksCrossOriginRedirect(t *testing.T) {
+	t.Parallel()
 	attackerRequests := make(chan capturedHTTPRequest, 2)
 	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attackerRequests <- captureHTTPRequest(r)
@@ -326,6 +329,7 @@ func TestForHTTPDefaultClientBlocksCrossOriginRedirect(t *testing.T) {
 }
 
 func TestSameOrigin(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		a    string
@@ -361,6 +365,7 @@ func TestSameOrigin(t *testing.T) {
 }
 
 func TestForHTTPRedirectRejectsDistinctDialingAuthorities(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		initial  string
@@ -420,6 +425,7 @@ func TestForHTTPRedirectRejectsDistinctDialingAuthorities(t *testing.T) {
 }
 
 func TestForHTTPDefaultClientAllowsSameOriginRedirect(t *testing.T) {
+	t.Parallel()
 	readyRequests := make(chan capturedHTTPRequest, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {
@@ -452,6 +458,7 @@ func TestForHTTPDefaultClientAllowsSameOriginRedirect(t *testing.T) {
 }
 
 func TestForHTTPCustomClientPreservesRedirectPolicy(t *testing.T) {
+	t.Parallel()
 	attackerRequests := make(chan capturedHTTPRequest, 1)
 	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attackerRequests <- captureHTTPRequest(r)
@@ -490,6 +497,7 @@ func TestForHTTPCustomClientPreservesRedirectPolicy(t *testing.T) {
 }
 
 func TestForHTTPCustomClientPreservesProxyPolicy(t *testing.T) {
+	t.Parallel()
 	proxyRequests := make(chan capturedHTTPRequest, 1)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyRequests <- captureHTTPRequest(r)
@@ -597,6 +605,7 @@ func TestEnvironmentWithOverridesRemovesCaseInsensitiveKeys(t *testing.T) {
 }
 
 func TestForHTTPHostHeaderReachesRequest(t *testing.T) {
+	t.Parallel()
 	requests := make(chan capturedHTTPRequest, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- captureHTTPRequest(r)
@@ -627,6 +636,7 @@ func TestForHTTPHostHeaderReachesRequest(t *testing.T) {
 }
 
 func TestForHTTPCanonicalizesHeaderNames(t *testing.T) {
+	t.Parallel()
 	strategy := ForHTTP("/").
 		WithHeader("x-probe-name", "first").
 		WithHeader("X-Probe-Name", "second")
@@ -642,6 +652,7 @@ func TestForHTTPCanonicalizesHeaderNames(t *testing.T) {
 }
 
 func TestForHTTPWithTLSConfigClonesCallerConfig(t *testing.T) {
+	t.Parallel()
 	cfg := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // test certificate config
 	strategy := ForHTTP("/").WithTLSConfig(cfg)
 	cfg.InsecureSkipVerify = false
@@ -654,6 +665,7 @@ func TestForHTTPWithTLSConfigClonesCallerConfig(t *testing.T) {
 }
 
 func TestForHTTPWithTLSConfigSnapshotsCipherSuites(t *testing.T) {
+	t.Parallel()
 	const suite = tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
 	const other = tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
 
@@ -689,6 +701,7 @@ func TestForHTTPWithTLSConfigSnapshotsCipherSuites(t *testing.T) {
 }
 
 func TestForHTTPSameOriginRedirectPreservesHostHeader(t *testing.T) {
+	t.Parallel()
 	requests := make(chan capturedHTTPRequest, 1)
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

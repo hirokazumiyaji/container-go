@@ -25,6 +25,7 @@ func TestWithLabelsRejectsReserved(t *testing.T) {
 }
 
 func TestTerminateRefusesWhenLabelMissing(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	g := &genRunner{fakeRunner: base, inspectJSON: `[
   {"id":"myctr","configuration":{"id":"myctr","image":{"reference":"redis:7-alpine"},"publishedPorts":[],"labels":{"com.github.hirokazumiyaji.container-go":"true"}},"status":{"state":"running","networks":[]}}

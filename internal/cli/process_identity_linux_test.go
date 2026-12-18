@@ -86,6 +86,7 @@ func (*ownershipLossIdentity) close() {}
 // This models cmd.Wait winning the reap race after SIGSTOP: waitid no longer
 // exposes a stopped state, so termination must use only the pidfd reference.
 func TestLinuxTerminationInterleavingWithWaitReapUsesPidfd(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), "sleep", "5")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

@@ -80,6 +80,7 @@ func testDockerContainer(runner *fakeRunner, exposed ...portSpec) *Container {
 }
 
 func TestContainerIPRefreshesChangedInspectResponse(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA),
@@ -106,6 +107,7 @@ func TestContainerIPRefreshesChangedInspectResponse(t *testing.T) {
 }
 
 func TestCachedInfoKeepsOnlyImmutableIdentity(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -143,6 +145,7 @@ func TestCachedInfoKeepsOnlyImmutableIdentity(t *testing.T) {
 }
 
 func TestDynamicInspectRejectsChangedIdentity(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA),
@@ -161,6 +164,7 @@ func TestDynamicInspectRejectsChangedIdentity(t *testing.T) {
 }
 
 func TestContainerIPRetriesEmptyInitialInspect(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		appleInspectWithIdentity("", testAppleCreationA),
@@ -184,6 +188,7 @@ func TestContainerIPRetriesEmptyInitialInspect(t *testing.T) {
 }
 
 func TestAppleEndpointRefreshesChangedInspectResponse(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA),
@@ -210,6 +215,7 @@ func TestAppleEndpointRefreshesChangedInspectResponse(t *testing.T) {
 }
 
 func TestEndpointRefreshesChangedInspectResponse(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -236,6 +242,7 @@ func TestEndpointRefreshesChangedInspectResponse(t *testing.T) {
 }
 
 func TestEndpointRetriesEmptyInitialBinding(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort(""),
@@ -259,6 +266,7 @@ func TestEndpointRetriesEmptyInitialBinding(t *testing.T) {
 }
 
 func TestEndpointReusesDynamicInspectWithinTTL(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -285,6 +293,7 @@ func TestEndpointReusesDynamicInspectWithinTTL(t *testing.T) {
 }
 
 func TestConcurrentEndpointRefreshDoesNotReuseStaleSnapshot(t *testing.T) {
+	t.Parallel()
 	// Two cache-miss Endpoint calls must not let an older inspect finish
 	// last and stamp a fresh TTL over a newer snapshot. Serialization on
 	// dynamicMu coalesces the second caller onto the first refresh.
@@ -357,6 +366,7 @@ func (r *blockingDynamicInspectRunner) Run(ctx context.Context, args ...string) 
 }
 
 func TestClearDynamicDropsInFlightRefresh(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	base.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -401,6 +411,7 @@ func TestClearDynamicDropsInFlightRefresh(t *testing.T) {
 }
 
 func TestEndpointReinspectsAfterDynamicTTL(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -426,6 +437,7 @@ func TestEndpointReinspectsAfterDynamicTTL(t *testing.T) {
 }
 
 func TestStateBypassesDynamicInspectTTL(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{
 		dockerInspectWithPort("49153"),
@@ -446,6 +458,7 @@ func TestStateBypassesDynamicInspectTTL(t *testing.T) {
 }
 
 func TestCanceledContextSkipsDynamicCache(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{dockerInspectWithPort("49153")}
 	ctr := testDockerContainer(runner, portSpec{Port: 6379, Proto: "tcp"})
@@ -478,6 +491,7 @@ func explicitAppleContainer(r *fakeRunner) *Container {
 }
 
 func TestExplicitPublishedHostVerifiesLiveIdentity(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA)}
 	ctr := explicitAppleContainer(runner)
@@ -495,6 +509,7 @@ func TestExplicitPublishedHostVerifiesLiveIdentity(t *testing.T) {
 }
 
 func TestExplicitPublishedEndpointVerifiesLiveIdentity(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA)}
 	ctr := explicitAppleContainer(runner)
@@ -512,6 +527,7 @@ func TestExplicitPublishedEndpointVerifiesLiveIdentity(t *testing.T) {
 }
 
 func TestExplicitPublishedMappedPortVerifiesLiveIdentity(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA)}
 	ctr := explicitAppleContainer(runner)
@@ -544,6 +560,7 @@ func dockerInspectWithIDAndPort(id, port string) string {
 }
 
 func TestExplicitPublishedResolutionRejectsUIDMismatch(t *testing.T) {
+	t.Parallel()
 	uidA := strings.Repeat("a", 64)
 	uidB := strings.Repeat("b", 64)
 	runner := newTestRunner()
@@ -568,6 +585,7 @@ func TestExplicitPublishedResolutionRejectsUIDMismatch(t *testing.T) {
 }
 
 func TestExplicitPublishedResolutionRejectsCreationMismatch(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{appleInspectWithIdentity("192.0.2.1/24", testAppleCreationB)}
 	ctr := explicitAppleContainer(runner)
@@ -578,6 +596,7 @@ func TestExplicitPublishedResolutionRejectsCreationMismatch(t *testing.T) {
 }
 
 func TestDirectIPHostInspectsOnce(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{appleInspectWithIdentity("192.0.2.1/24", testAppleCreationA)}
 	ctr := testAppleContainer(runner)
@@ -595,6 +614,7 @@ func TestDirectIPHostInspectsOnce(t *testing.T) {
 }
 
 func TestDockerHostVerifiesLiveIdentityWithoutPublishedPort(t *testing.T) {
+	t.Parallel()
 	uidA := strings.Repeat("a", 64)
 	uidB := strings.Repeat("b", 64)
 	runner := newTestRunner()
@@ -607,6 +627,7 @@ func TestDockerHostVerifiesLiveIdentityWithoutPublishedPort(t *testing.T) {
 }
 
 func TestAppleFirstInspectRejectsMissingGeneration(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"missing": appleInspectWithIP("192.0.2.1/24"),
 		"empty":   appleInspectWithIdentity("192.0.2.1/24", ""),
@@ -625,6 +646,7 @@ func TestAppleFirstInspectRejectsMissingGeneration(t *testing.T) {
 }
 
 func TestAppleRejectsMissingOrEmptyGenerationAfterIdentity(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"missing": appleInspectWithIP("192.0.2.2/24"),
 		"empty":   appleInspectWithIdentity("192.0.2.2/24", ""),
@@ -668,6 +690,7 @@ func dockerInspectWithMultipleNetworks() string {
 }
 
 func TestDockerNetworkSelectionIsStableAcrossInspects(t *testing.T) {
+	t.Parallel()
 	runner := newTestRunner()
 	runner.inspectResponses = []string{dockerInspectWithMultipleNetworks()}
 	ctr := testDockerContainer(runner)

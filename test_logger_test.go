@@ -118,6 +118,7 @@ func TestWithTestLoggerRejectsNil(t *testing.T) {
 }
 
 func TestReadTestLogLine(t *testing.T) {
+	t.Parallel()
 	reader := bufio.NewReader(strings.NewReader("first\nsecond"))
 	line, truncated, err := readTestLogLine(reader)
 	if line != "first" || truncated || err != nil {
@@ -130,6 +131,7 @@ func TestReadTestLogLine(t *testing.T) {
 }
 
 func TestReadTestLogLineBoundsLongLines(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", maxTestLogLine+32) + "\nnext\n"
 	reader := bufio.NewReader(strings.NewReader(long))
 	line, truncated, err := readTestLogLine(reader)
@@ -146,6 +148,7 @@ func TestReadTestLogLineBoundsLongLines(t *testing.T) {
 }
 
 func TestTestLoggerResumesReusedAttachAtAttachTime(t *testing.T) {
+	t.Parallel()
 	f := &streamRunner{fakeRunner: newTestRunner(), streamData: "line\n"}
 	c := &Container{
 		id:      "myctr",
@@ -175,6 +178,7 @@ func TestTestLoggerResumesReusedAttachAtAttachTime(t *testing.T) {
 }
 
 func TestTestLoggerKeepsHistoryForCreatedHandle(t *testing.T) {
+	t.Parallel()
 	f := &streamRunner{fakeRunner: newTestRunner(), streamData: "line\n"}
 	c := &Container{
 		id:      "myctr",
@@ -193,6 +197,7 @@ func TestTestLoggerKeepsHistoryForCreatedHandle(t *testing.T) {
 }
 
 func TestWithTestLoggerRejectsTypedNilTB(t *testing.T) {
+	t.Parallel()
 	var typedNil *testing.T
 	var tb testing.TB = typedNil
 	err := WithTestLogger(tb)(newConfig())
@@ -201,6 +206,7 @@ func TestWithTestLoggerRejectsTypedNilTB(t *testing.T) {
 }
 
 func TestWithTestLogOnFailureRejectsTypedNilTB(t *testing.T) {
+	t.Parallel()
 	var typedNil *testing.T
 	var tb testing.TB = typedNil
 	err := WithTestLogOnFailure(tb)(newConfig())
@@ -264,6 +270,7 @@ func newBufferedLogContainer(t *testing.T, data string) *Container {
 }
 
 func TestTestLogOnFailureOnlyFlushesFailedTests(t *testing.T) {
+	t.Parallel()
 	for _, failed := range []bool{false, true} {
 		name := "passing"
 		if failed {
@@ -291,6 +298,7 @@ func TestTestLogOnFailureOnlyFlushesFailedTests(t *testing.T) {
 }
 
 func TestTestLogOnFailureBufferIsBounded(t *testing.T) {
+	t.Parallel()
 	var data strings.Builder
 	for i := 0; i < 3000; i++ {
 		fmt.Fprintf(&data, "line-%04d-%s\n", i, strings.Repeat("x", 60))
@@ -322,6 +330,7 @@ func TestTestLogOnFailureBufferIsBounded(t *testing.T) {
 }
 
 func TestTestLogOnFailureSanitizesControlCharacters(t *testing.T) {
+	t.Parallel()
 	ctr := newBufferedLogContainer(t, "before\x1b[31mred\x1b[0m\rprogress\n")
 	sink := &recordingTestLogSink{failed: true}
 
@@ -340,6 +349,7 @@ func TestTestLogOnFailureSanitizesControlCharacters(t *testing.T) {
 }
 
 func TestTestLogOnFailureRecordsStreamError(t *testing.T) {
+	t.Parallel()
 	ctr := newBufferedLogContainer(t, "")
 	sink := &recordingTestLogSink{failed: true}
 	_, cancel := context.WithCancel(context.Background())
@@ -362,6 +372,7 @@ func TestTestLogOnFailureRecordsStreamError(t *testing.T) {
 }
 
 func TestWithTestLoggerSanitizesForwardedLines(t *testing.T) {
+	t.Parallel()
 	ctr := newBufferedLogContainer(t, "")
 	sink := &recordingTestLogSink{}
 
@@ -381,6 +392,7 @@ func TestWithTestLoggerSanitizesForwardedLines(t *testing.T) {
 }
 
 func TestWithTestLoggerRedactsDiagnosticSecrets(t *testing.T) {
+	t.Parallel()
 	const (
 		secret   = "s3cr3t-minio-root-pass"
 		ordinary = "2026-01-02T15:04:05Z postgresql latest testing"
@@ -408,6 +420,7 @@ func TestWithTestLoggerRedactsDiagnosticSecrets(t *testing.T) {
 }
 
 func TestTestLogOnFailureRedactsDiagnosticSecrets(t *testing.T) {
+	t.Parallel()
 	const (
 		secret   = "s3cr3t-minio-root-pass"
 		ordinary = "2026-01-02T15:04:05Z postgresql latest testing"
@@ -436,6 +449,7 @@ func TestTestLogOnFailureRedactsDiagnosticSecrets(t *testing.T) {
 }
 
 func TestWithTestLoggerSuppressesMultilinePrivateKey(t *testing.T) {
+	t.Parallel()
 	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
 	ctr := newBufferedLogContainer(t, "")
 	sink := &recordingTestLogSink{}
@@ -457,6 +471,7 @@ func TestWithTestLoggerSuppressesMultilinePrivateKey(t *testing.T) {
 }
 
 func TestTestLogOnFailureSuppressesMultilinePrivateKey(t *testing.T) {
+	t.Parallel()
 	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
 	ctr := newBufferedLogContainer(t, "before\n-----BEGIN RSA PRIVATE KEY-----\n"+keyBody+"\n-----END RSA PRIVATE KEY-----\nafter\n")
 	sink := &recordingTestLogSink{failed: true}
@@ -477,6 +492,7 @@ func TestTestLogOnFailureSuppressesMultilinePrivateKey(t *testing.T) {
 }
 
 func TestWithTestLoggerPrivateKeyTrackerHandlesInvalidUTF8(t *testing.T) {
+	t.Parallel()
 	const keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
 	for _, tc := range []struct {
 		name  string
@@ -509,6 +525,7 @@ func TestWithTestLoggerPrivateKeyTrackerHandlesInvalidUTF8(t *testing.T) {
 }
 
 func TestCollectTestLogsRedactsAndSuppressesPrivateKey(t *testing.T) {
+	t.Parallel()
 	const (
 		secret  = "collect-secret-value"
 		keyBody = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
@@ -533,6 +550,7 @@ func TestCollectTestLogsRedactsAndSuppressesPrivateKey(t *testing.T) {
 }
 
 func TestTestLoggerCapturesRedactorBeforeHandleClearsSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "captured-handle-value-117"
 	reader, writer := io.Pipe()
 	ctr := &Container{

@@ -14,6 +14,7 @@ import (
 // so -race can observe an unsynchronized write if a helper still reads
 // c.uid without uidMu.
 func TestContainerUIDIsRaceFreeAcrossPromotionAndTerminate(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{
 		id:     "c1",
 		runner: newTestRunner(),
@@ -50,6 +51,7 @@ func TestContainerUIDIsRaceFreeAcrossPromotionAndTerminate(t *testing.T) {
 // or replace the value, or a concurrent promote could race a reader into
 // deleting by name instead of by immutable ID.
 func TestContainerImmutableIDNeverDowngrades(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{id: "c1", runner: newTestRunner(), eng: dockerEngine{}}
 	ctr.setImmutableID(dockerFixtureID)
 	ctr.setImmutableID("")

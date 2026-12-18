@@ -30,6 +30,7 @@ func (t *tailRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, e
 }
 
 func TestLogTailContainsTrailingMarker(t *testing.T) {
+	t.Parallel()
 	// 2 MiB of 'A' followed by a marker: the old first-1MiB logic
 	// dropped the marker.
 	big := strings.Repeat("A", 2*1024*1024) + "LATEST_FATAL_MARKER"
@@ -75,6 +76,7 @@ func (r *replacementTailRunner) Run(ctx context.Context, args ...string) ([]byte
 }
 
 func TestLogTailDoesNotReadReplacementLogs(t *testing.T) {
+	t.Parallel()
 	// The name is already reused by a replacement; querying it would
 	// return the replacement's logs, while the old UID is gone.
 	const oldUID = "1111111111111111111111111111111111111111111111111111111111111111"
@@ -116,6 +118,7 @@ func TestLogTailDoesNotReadReplacementLogs(t *testing.T) {
 }
 
 func TestLogTailUsesSnapshotStreamWithoutMaterializingRunOutput(t *testing.T) {
+	t.Parallel()
 	const secret = "snapshot-stream-secret-117"
 	runner := &snapshotTailRunner{data: []byte("header=" + secret + "\n" + strings.Repeat("x", 128*1024))}
 	ctr := &Container{id: "snapshot-tail", runner: runner, eng: appleEngine{}, creation: "0123456789abcdef"}
@@ -135,6 +138,7 @@ func TestLogTailUsesSnapshotStreamWithoutMaterializingRunOutput(t *testing.T) {
 }
 
 func TestLogTailPreservesSnapshotReadError(t *testing.T) {
+	t.Parallel()
 	wantErr := errors.New("snapshot read failed")
 	runner := &snapshotTailRunner{data: []byte("partial"), readErr: wantErr}
 	ctr := &Container{id: "snapshot-error", runner: runner, eng: appleEngine{}, creation: "0123456789abcdef"}
@@ -183,6 +187,7 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 }
 
 func TestLogsTailArgsBounded(t *testing.T) {
+	t.Parallel()
 	docker := dockerEngine{}.logsTailArgs("myctr")
 	joined := strings.Join(docker, " ")
 	if !strings.Contains(joined, "--tail") {

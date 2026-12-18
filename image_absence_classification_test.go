@@ -62,6 +62,7 @@ func TestAppleManifestUnknownAllowsExplicitMutableFallback(t *testing.T) {
 }
 
 func TestAppleManifestUnknownIsPullOnlyAndNotTransport(t *testing.T) {
+	t.Parallel()
 	pullErr := func(stderr string) error {
 		return &cli.CLIError{
 			Binary:   "container",
@@ -192,6 +193,7 @@ func TestDockerPlatformAndManifestAbsenceDrivePullPolicy(t *testing.T) {
 }
 
 func TestDockerAbsenceMatcherIsOperationScoped(t *testing.T) {
+	t.Parallel()
 	reason := "no matching manifest for linux/arm64/v8 in the manifest list entries"
 	if (dockerEngine{}).imageMissing(&cli.CLIError{
 		Binary:   "docker",
@@ -212,6 +214,7 @@ func TestDockerAbsenceMatcherIsOperationScoped(t *testing.T) {
 }
 
 func TestDockerImagePlatformAbsenceRequiresMatchingTargetAndPlatform(t *testing.T) {
+	t.Parallel()
 	const stderr = "Error response from daemon: image with reference redis:7-alpine was found but does not provide the specified platform (linux/amd64)"
 	cases := []struct {
 		name   string
@@ -335,6 +338,7 @@ func TestDockerImagePlatformAbsenceRequiresMatchingTargetAndPlatform(t *testing.
 }
 
 func TestDockerPlatformAbsenceMatchesDockerNormalizedPlatform(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		selector string
@@ -384,6 +388,7 @@ func TestDockerPlatformAbsenceMatchesDockerNormalizedPlatform(t *testing.T) {
 }
 
 func TestDockerHubAliasesAreCanonicalForRepositoryComparisons(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		requested string
 		actual    string
@@ -433,6 +438,7 @@ func TestDockerHubAliasesAreCanonicalForRepositoryComparisons(t *testing.T) {
 }
 
 func TestLifecycleClassifiersAreOperationBackendAndTargetAware(t *testing.T) {
+	t.Parallel()
 	appleConflict := &cli.CLIError{
 		Binary:   "container",
 		Args:     []string{"run", "--name", "wanted", "redis"},

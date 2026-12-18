@@ -41,6 +41,7 @@ func (r *pruneQueryDeadlineRunner) Run(ctx context.Context, args ...string) ([]b
 }
 
 func TestClientPruneQueryTimeout(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		for _, grouped := range []bool{false, true} {
 			for _, tc := range []struct {
@@ -118,6 +119,7 @@ func TestClientPruneQueryTimeout(t *testing.T) {
 }
 
 func TestPruneQueryTimeoutValidation(t *testing.T) {
+	t.Parallel()
 	for _, d := range []time.Duration{0, -time.Second} {
 		if _, err := parsePruneOptions("Prune", []PruneOption{WithPruneQueryTimeout(d)}); err == nil {
 			t.Errorf("WithPruneQueryTimeout(%v) accepted", d)
@@ -129,6 +131,7 @@ func TestPruneQueryTimeoutValidation(t *testing.T) {
 }
 
 func TestPruneQueryTimeoutWithoutClient(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			r := &pruneQueryDeadlineRunner{fakeRunner: newTestRunner(), eng: eng, deadlines: map[string]time.Time{}, remaining: map[string]time.Duration{}, group: "timeout-group"}
@@ -253,6 +256,7 @@ func (r cancelAfterPruneDeleteRunner) Run(ctx context.Context, args ...string) (
 	return stdout, stderr, err
 }
 func TestPruneKeepsSuccessfulDeleteAfterCancellation(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())

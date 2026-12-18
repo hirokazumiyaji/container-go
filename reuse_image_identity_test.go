@@ -233,6 +233,7 @@ func TestReuseCleansUpAfterIdentityValidationFailure(t *testing.T) {
 }
 
 func TestDockerForeignRepoDigestFallsBackToID(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + reuseImageID + `","RepoDigests":["evil.example/library/redis@` + reuseOtherDigest + `"]}]`)
 	lookup := (dockerEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	if !lookup.found() || lookup.availability != imageAvailable {
@@ -245,6 +246,7 @@ func TestDockerForeignRepoDigestFallsBackToID(t *testing.T) {
 }
 
 func TestDockerExplicitPinnedRepoConflictIsMismatch(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + reuseImageID + `","RepoDigests":["evil.example/library/redis@` + reuseOtherDigest + `"]}]`)
 	lookup := (dockerEngine{}).parseImageIdentity(data, "redis:7-alpine@"+reuseOtherDigest, "")
 	if !lookup.found() || lookup.availability != imageMismatch {

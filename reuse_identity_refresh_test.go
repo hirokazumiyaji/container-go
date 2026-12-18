@@ -141,6 +141,7 @@ func (r singleInspectRunner) Run(_ context.Context, args ...string) ([]byte, []b
 }
 
 func TestReuseRefreshVerifiesGenerationAndUID(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		creation string
 		uid      string
@@ -328,6 +329,7 @@ func (r *lazyUIDRunner) Run(_ context.Context, args ...string) ([]byte, []byte, 
 }
 
 func TestLazyUIDCacheConcurrentWithTerminate(t *testing.T) {
+	t.Parallel()
 	runner := &lazyUIDRunner{inspectDelay: 50 * time.Millisecond}
 	ctr := &Container{
 		id:       "shared",
@@ -377,6 +379,7 @@ func TestLazyUIDCacheConcurrentWithTerminate(t *testing.T) {
 }
 
 func TestReuseContextErrorWrapsDeadline(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	err := reuseContextError(ctx, "shared")

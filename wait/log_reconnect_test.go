@@ -13,6 +13,7 @@ import (
 // reconnect replays the completed line, which must be counted once instead of
 // being dropped behind the committed fragment.
 func TestForLogReconnectCompletesSplitOccurrence(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("ready\nrea")),
@@ -33,6 +34,7 @@ func TestForLogReconnectCompletesSplitOccurrence(t *testing.T) {
 }
 
 func TestForLogReconnectCompletesOnlyPartialLine(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("rea")),
@@ -55,6 +57,7 @@ func TestForLogReconnectCompletesOnlyPartialLine(t *testing.T) {
 // line still advances the append-only history, so the replay line count must
 // never fall below the retained fingerprint ring.
 func TestScanLogStreamKeepsReplayLineCountConsistent(t *testing.T) {
+	t.Parallel()
 	first := scanLogStream(
 		context.Background(),
 		io.NopCloser(strings.NewReader("ready\none\ntwo\n")),
@@ -102,6 +105,7 @@ func TestScanLogStreamKeepsReplayLineCountConsistent(t *testing.T) {
 // eventual terminated line is "foobar" and must be rejected. The wait must
 // reconnect and re-evaluate the grown line instead of reporting readiness.
 func TestForLogReevaluatesGrownUnterminatedFragment(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("foo")),
@@ -123,6 +127,7 @@ func TestForLogReevaluatesGrownUnterminatedFragment(t *testing.T) {
 // A stopped container cannot extend its final line, so a provisional match on
 // the unterminated tail is accepted as readiness.
 func TestForLogAcceptsUnterminatedFinalLineWhenStopped(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateStopped)
 	target.logStreams = []io.ReadCloser{io.NopCloser(strings.NewReader("ready"))}
 
@@ -141,6 +146,7 @@ func TestForLogAcceptsUnterminatedFinalLineWhenStopped(t *testing.T) {
 // fragment. The reconnect replays the completed CRLF line without that CR;
 // both split points must still count the line once (#421).
 func TestForLogReconnectCompletesMidCRLFOccurrence(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		first string
 	}{
@@ -173,6 +179,7 @@ func TestForLogReconnectCompletesMidCRLFOccurrence(t *testing.T) {
 // Replaying the same terminated history must not add occurrences already
 // counted on the previous connection (#421).
 func TestScanLogStreamIdenticalHistoryDoesNotOverCount(t *testing.T) {
+	t.Parallel()
 	re := regexp.MustCompile(`ready$`)
 	match := func(line string) int { return len(re.FindAllString(line, -1)) }
 

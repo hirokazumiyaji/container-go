@@ -21,6 +21,7 @@ func newFlightCreatedContainer(runner *resettableReuseCreateRunner) *Container {
 }
 
 func TestReuseFlightWaiterUnusableResultDiscardsCreatedGeneration(t *testing.T) {
+	t.Parallel()
 	var g reuseFlightGroup
 	joined := make(chan struct{})
 	var joinedOnce sync.Once
@@ -89,6 +90,7 @@ func TestReuseFlightWaiterUnusableResultDiscardsCreatedGeneration(t *testing.T) 
 }
 
 func TestReuseFlightLeaderCanceledAfterFinishDiscardsCreatedGeneration(t *testing.T) {
+	t.Parallel()
 	var g reuseFlightGroup
 	joined := make(chan struct{})
 	g.onJoin = func(string) { close(joined) }

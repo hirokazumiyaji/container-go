@@ -301,6 +301,7 @@ func nativeReaperDockerInspect(id, creation string) string {
 }
 
 func TestParseNativeReaperEvent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		line     string
 		event    string
@@ -329,6 +330,7 @@ func TestParseNativeReaperEvent(t *testing.T) {
 }
 
 func TestReadNativeReaperEntriesAppliesEvents(t *testing.T) {
+	t.Parallel()
 	creation := strings.Repeat("1", 16)
 	other := strings.Repeat("2", 16)
 	stream := strings.Join([]string{
@@ -429,6 +431,7 @@ func TestNativeReaperPendingRegistrationRetriesSettlingCreate(t *testing.T) {
 	cfg, logPath := nativeReaperBackend(t, "rm")
 	creation := strings.Repeat("b", 16)
 	target := nativeReaperID('c')
+	cfg.pendingRetryWait = 20 * time.Millisecond
 	counter := filepath.Join(t.TempDir(), "inspect-count")
 	t.Setenv(testNativeReaperInspectCounter, counter)
 	t.Setenv(testNativeReaperInspectFailCount, "1")
@@ -498,12 +501,12 @@ func TestNativeReaperStopsAtTheOverallBudget(t *testing.T) {
 		t.Skip("subprocess timing; no shared state under test")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	cfg.timeout = 5 * time.Second
+	cfg.timeout = 2 * time.Second
+	cfg.budget = 500 * time.Millisecond
 	// The first inspect outlives the whole budget, so exactly one entry can
 	// start before the loop stops.
-	t.Setenv(testNativeReaperInspectSleepMS, "2500")
+	t.Setenv(testNativeReaperInspectSleepMS, "1500")
 	t.Setenv(testNativeReaperInspectJSON, "[]")
-	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "2")
 	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 	creation := strings.Repeat("b", 16)
@@ -550,8 +553,8 @@ func TestNativeReaperProcessesEntriesConcurrently(t *testing.T) {
 		t.Skip("timing-based")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	cfg.timeout = 10 * time.Second
-	t.Setenv(testNativeReaperDeleteSleepMS, "1000")
+	cfg.timeout = 2 * time.Second
+	t.Setenv(testNativeReaperDeleteSleepMS, "300")
 	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "60")
 	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
@@ -566,8 +569,8 @@ func TestNativeReaperProcessesEntriesConcurrently(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runNativeReaper = %d; stderr: %s", code, stderr.String())
 	}
-	if elapsed > 6*time.Second {
-		t.Errorf("8 one-second deletes took %v; entries are not running concurrently", elapsed)
+	if elapsed > 1800*time.Millisecond {
+		t.Errorf("8 300ms deletes took %v; entries are not running concurrently", elapsed)
 	}
 	if got := readNativeReaperLog(t, logPath); len(got) != len(entries) {
 		t.Fatalf("deleted %d entries, want %d", len(got), len(entries))
@@ -579,13 +582,13 @@ func TestNativeReaperStartsNextEntryWhenAnyWorkerFinishes(t *testing.T) {
 		t.Skip("timing-based")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	cfg.timeout = 10 * time.Second
+	cfg.timeout = 2 * time.Second
 	rankDir := filepath.Join(t.TempDir(), "ranks")
 	if err := os.Mkdir(rankDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(testNativeReaperRankDir, rankDir)
-	t.Setenv(testNativeReaperRankSleepMS, "2000")
+	t.Setenv(testNativeReaperRankSleepMS, "1000")
 	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "60")
 	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
@@ -601,10 +604,10 @@ func TestNativeReaperStartsNextEntryWhenAnyWorkerFinishes(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runNativeReaper = %d; stderr: %s", code, stderr.String())
 	}
-	if elapsed > 6*time.Second {
-		t.Errorf("16 entries with four 2s slow ones took %v; workers waited in batches", elapsed)
+	if elapsed > 3*time.Second {
+		t.Errorf("16 entries with four 1s slow ones took %v; workers waited in batches", elapsed)
 	}
-	if elapsed < 2*time.Second {
+	if elapsed < 900*time.Millisecond {
 		t.Errorf("reap finished in %v, before the slowest entry could finish", elapsed)
 	}
 	deleted := readNativeReaperLog(t, logPath)
@@ -711,6 +714,7 @@ func TestNativeReaperSelfExecRespawnsAndReplays(t *testing.T) {
 }
 
 func TestIsInternalReaperInvocation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		marker string
 		args   []string
@@ -747,6 +751,7 @@ func TestNativeReaperBackendEnvStripsMarker(t *testing.T) {
 }
 
 func TestNativeReaperBuildModeGuard(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"", "exe", "pie"} {
 		if !nativeReaperBuildModeSupported(mode) {
 			t.Errorf("build mode %q should support self-execution", mode)
@@ -774,6 +779,7 @@ func TestNativeReaperBuildModeGuard(t *testing.T) {
 // so a supported build mode alone does not prove the child contains the reaper
 // init hook. A host that did not link this module must fail closed.
 func TestNativeReaperBuildInfoRequiresThisModule(t *testing.T) {
+	t.Parallel()
 	moduleInfo := &debug.BuildInfo{Main: debug.Module{Path: reaperModulePath}}
 	tests := []struct {
 		name string
@@ -804,6 +810,7 @@ func TestNativeReaperBuildInfoRequiresThisModule(t *testing.T) {
 }
 
 func TestNativeReaperBuildInfoRejectsUnsupportedMode(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"c-shared", "c-archive", "plugin", "shared", "unknown"} {
 		info := &debug.BuildInfo{
 			Main:     debug.Module{Path: reaperModulePath},
@@ -839,6 +846,7 @@ func TestNativeReaperDeletesUnlockedDockerNameByInspectedID(t *testing.T) {
 			t.Skip("subprocess retry; no shared state under test")
 		}
 		cfg, logPath := nativeReaperBackend(t, "rm")
+		cfg.pendingRetryWait = 20 * time.Millisecond
 		counter := filepath.Join(t.TempDir(), "inspect-count")
 		t.Setenv(testNativeReaperInspectCounter, counter)
 		t.Setenv(testNativeReaperInspectFailCount, "1")
@@ -905,13 +913,13 @@ func TestNativeReaperSerializesSharedLock(t *testing.T) {
 		t.Skip("Windows has no name-lock namespace")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	cfg.lockTimeout = 5 * time.Second
+	cfg.lockTimeout = 2 * time.Second
 	creation := strings.Repeat("b", 16)
 	target := nativeReaperID('c')
 	t.Setenv(testNativeReaperInspectJSON, nativeReaperDockerInspect(target, creation))
 	busyDir := t.TempDir()
 	t.Setenv(testNativeReaperBusyDir, busyDir)
-	t.Setenv(testNativeReaperDeleteSleepMS, "1000")
+	t.Setenv(testNativeReaperDeleteSleepMS, "300")
 	t.Setenv("CONTAINERGO_REAPER_PARALLEL", "4")
 
 	// A real name-lock bucket, so the test covers the shared namespace the
@@ -937,6 +945,7 @@ func TestNativeReaperSerializesSharedLock(t *testing.T) {
 }
 
 func TestNativeReaperReapsAfterParentDeath(t *testing.T) {
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -990,6 +999,7 @@ func TestReaperBudgetDurationClampsOverflow(t *testing.T) {
 // create a watchdog on every host that can self-execute, without a feature
 // flag and on Unix without a /bin/sh fallback.
 func TestNativeReaperIsTheDefault(t *testing.T) {
+	t.Parallel()
 	if !nativeReaperSupported() {
 		t.Skip("self-execution is unavailable in this build")
 	}
@@ -1046,7 +1056,7 @@ func TestNativeReaperBudgetStartsAfterEOF(t *testing.T) {
 		t.Skip("holds stdin open past the reap budget")
 	}
 	cfg, logPath := nativeReaperBackend(t, "rm")
-	t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "2")
+	cfg.budget = 500 * time.Millisecond
 	id := nativeReaperID('9')
 	reader, writer := io.Pipe()
 	codes := make(chan int, 1)
@@ -1058,7 +1068,7 @@ func TestNativeReaperBudgetStartsAfterEOF(t *testing.T) {
 	// Hold the pipe open past the configured budget. If the clock started
 	// at spawn, closing stdin now would observe a spent budget and skip the
 	// entry entirely.
-	time.Sleep(3 * time.Second)
+	time.Sleep(800 * time.Millisecond)
 	if err := writer.Close(); err != nil {
 		t.Fatalf("close stdin: %v", err)
 	}
@@ -1076,6 +1086,7 @@ func TestNativeReaperBudgetStartsAfterEOF(t *testing.T) {
 }
 
 func TestNativeReaperRejectsInvalidConfiguration(t *testing.T) {
+	t.Parallel()
 	var stderr strings.Builder
 	if code := runNativeReaper(nativeReaperConfig{}, strings.NewReader(""), &stderr); code == 0 {
 		t.Fatal("runNativeReaper accepted an empty configuration")
@@ -1098,6 +1109,7 @@ func TestNativeReaperRejectsInvalidEntry(t *testing.T) {
 }
 
 func TestNativeReaperSelfExecRejectsInvalidArguments(t *testing.T) {
+	t.Parallel()
 	var stderr strings.Builder
 	if code := runNativeReaperMain(nil, &stderr); code == 0 {
 		t.Fatal("runNativeReaperMain accepted empty arguments")
@@ -1108,6 +1120,7 @@ func TestNativeReaperSelfExecRejectsInvalidArguments(t *testing.T) {
 }
 
 func TestParseNativeReaperInspect(t *testing.T) {
+	t.Parallel()
 	creation := strings.Repeat("b", 16)
 	uid := nativeReaperID('c')
 	if gotUID, gotCreation := parseNativeReaperInspect([]byte(nativeReaperDockerInspect(uid, creation)), "rm", creationLabel); gotUID != uid || gotCreation != creation {
@@ -1134,8 +1147,8 @@ func TestNativeReaperBudgetBoundsStartedWorkers(t *testing.T) {
 	t.Run("delete command", func(t *testing.T) {
 		cfg, logPath := nativeReaperBackend(t, "rm")
 		cfg.timeout = 30 * time.Second
+		cfg.budget = 400 * time.Millisecond
 		t.Setenv(testNativeReaperDeleteSleepMS, "6000")
-		t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
 		t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 		entries := "+\t" + nativeReaperID('a') + "\n+\t" + nativeReaperID('b') + "\n"
@@ -1156,9 +1169,9 @@ func TestNativeReaperBudgetBoundsStartedWorkers(t *testing.T) {
 	t.Run("pending retry", func(t *testing.T) {
 		cfg, logPath := nativeReaperBackend(t, "rm")
 		cfg.pendingAttempts = 8
+		cfg.budget = 300 * time.Millisecond
 		t.Setenv(testNativeReaperInspectCounter, filepath.Join(t.TempDir(), "inspect-count"))
 		t.Setenv(testNativeReaperInspectFailCount, "10000")
-		t.Setenv("CONTAINERGO_REAPER_BUDGET_SECONDS", "1")
 		t.Setenv("CONTAINERGO_REAPER_PARALLEL", "1")
 
 		entry := "P\t" + nativeReaperID('c') + "\t" + strings.Repeat("b", 16) + "\n"
@@ -1181,6 +1194,7 @@ func TestNativeReaperBudgetBoundsStartedWorkers(t *testing.T) {
 // point writes diagnostics to the writer it was given instead of bypassing it
 // with os.Stderr.
 func TestRunNativeReaperMainUsesProvidedStderr(t *testing.T) {
+	t.Parallel()
 	var stderr strings.Builder
 	// An empty backend binary makes runNativeReaper reject the configuration
 	// without reading stdin.

@@ -28,6 +28,7 @@ func decodeAppleStatusVersion(data []byte) (string, error) {
 }
 
 func TestAppleStatusVersionShapes(t *testing.T) {
+	t.Parallel()
 	apple130, err := os.ReadFile("testdata/apple_system_status_1.3.0.json")
 	if err != nil {
 		t.Fatal(err)

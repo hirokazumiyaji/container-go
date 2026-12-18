@@ -16,10 +16,12 @@ const maxStopTestDuration time.Duration = math.MaxInt64
 type stopArgsBuilder func(string, *time.Duration) ([]string, error)
 
 func TestDockerStopArgs(t *testing.T) {
+	t.Parallel()
 	testStopArgs(t, dockerEngine{}.stopArgs, maxDockerStopSeconds, "-t")
 }
 
 func TestAppleStopArgs(t *testing.T) {
+	t.Parallel()
 	testStopArgs(t, appleEngine{}.stopArgs, maxAppleStopSeconds, "--time")
 }
 

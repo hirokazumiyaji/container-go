@@ -10,6 +10,7 @@ import (
 // POSIX host that builds copy_open_posix.go but none of the openCopyFile
 // files fails to link, while overlapping providers fail to compile.
 func TestCopyOpenBuildConstraintsCoverSameHosts(t *testing.T) {
+	t.Parallel()
 	goosValues := []string{
 		"aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios",
 		"js", "linux", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows",

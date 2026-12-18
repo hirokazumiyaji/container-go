@@ -16,6 +16,7 @@ import (
 // must not accept a local source-path notFound the CLI emits for a bad host
 // path.
 func TestAppleCopyMissingContainerForms(t *testing.T) {
+	t.Parallel()
 	copyIn := []string{"cp", "/host/source", "myctr:/tmp/destination"}
 	copyOut := []string{"cp", "myctr:/tmp/source", "/host/destination"}
 	cases := []struct {

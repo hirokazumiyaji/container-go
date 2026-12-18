@@ -107,6 +107,7 @@ func dockerMetadataConfig(cache *dockerMetadataCache, runner cli.Runner, host st
 }
 
 func TestDockerDefaultNetworkCacheReusesSuccessfulLookup(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	cache := newDockerMetadataCache(time.Minute)
 	cfg := dockerMetadataConfig(cache, runner, "tcp://daemon-a:2375")
@@ -126,6 +127,7 @@ func TestDockerDefaultNetworkCacheReusesSuccessfulLookup(t *testing.T) {
 }
 
 func TestDockerDefaultNetworkCacheSharesConcurrentLookup(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	runner.versionStarted = make(chan struct{})
 	runner.versionRelease = make(chan struct{})
@@ -178,6 +180,7 @@ func TestDockerDefaultNetworkCacheSharesConcurrentLookup(t *testing.T) {
 }
 
 func TestDockerMetadataCacheLeaderCancellationDoesNotFailJoiners(t *testing.T) {
+	t.Parallel()
 	cache := newDockerMetadataCache(time.Minute)
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -218,6 +221,7 @@ func TestDockerMetadataCacheLeaderCancellationDoesNotFailJoiners(t *testing.T) {
 }
 
 func TestDockerDefaultNetworkCacheSeparatesTargets(t *testing.T) {
+	t.Parallel()
 	cache := newDockerMetadataCache(time.Minute)
 	linux := newMetadataRunner()
 	windows := newMetadataRunner()
@@ -243,6 +247,7 @@ func TestDockerDefaultNetworkCacheSeparatesTargets(t *testing.T) {
 }
 
 func TestDockerDefaultNetworkCacheRetriesFailedLookup(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	runner.failServerOS = true
 	cache := newDockerMetadataCache(time.Minute)
@@ -267,6 +272,7 @@ func TestDockerDefaultNetworkCacheRetriesFailedLookup(t *testing.T) {
 }
 
 func TestDockerDefaultNetworkCacheExpires(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	cache := newDockerMetadataCache(time.Minute)
 	now := time.Unix(0, 0)
@@ -324,6 +330,7 @@ func TestClientSharesDefaultNetworkLookupAcrossHandles(t *testing.T) {
 }
 
 func TestContainerDefaultNetworkLookupSharedByConcurrentCallers(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	runner.versionStarted = make(chan struct{})
 	runner.versionRelease = make(chan struct{})
@@ -605,6 +612,7 @@ func TestDockerCopyVersionPolicyFailureIsNotCached(t *testing.T) {
 // A successful but unusable version response must not be cached for either
 // consumer.
 func TestDockerUnusableVersionResponseIsNotCached(t *testing.T) {
+	t.Parallel()
 	runner := newMetadataRunner()
 	runner.versionRaw = `not a version response`
 	cache := newDockerMetadataCache(time.Minute)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestDockerPlatformCompatible(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		selector string
@@ -36,6 +37,7 @@ func TestDockerPlatformCompatible(t *testing.T) {
 }
 
 func TestPlatformSelectorChecksOnlyNamedComponents(t *testing.T) {
+	t.Parallel()
 	reported := platformMetadataFromParts("linux", "arm64", "", true, true, true)
 	if actual := reported.normalized(); actual != "linux/arm64/" {
 		t.Fatalf("normalized platform = %q", actual)
@@ -55,6 +57,7 @@ func TestPlatformSelectorChecksOnlyNamedComponents(t *testing.T) {
 }
 
 func TestApplePlatformSelectorIsArchitectureAware(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		selector string
@@ -78,6 +81,7 @@ func TestApplePlatformSelectorIsArchitectureAware(t *testing.T) {
 }
 
 func TestPlatformSelectorUnverifiableOnlyForUnreadableMetadata(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		selector string
@@ -104,6 +108,7 @@ func TestPlatformSelectorUnverifiableOnlyForUnreadableMetadata(t *testing.T) {
 // Apple platform alias: container inspect reports the normalized parts, so a
 // WithReuse call with the same selector must not report a mismatch.
 func TestAppleReusePlatformAliasesRoundTrip(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		selector     string
@@ -160,6 +165,7 @@ func TestAppleReusePlatformAliasesRoundTrip(t *testing.T) {
 }
 
 func TestReusePlatformDiagnosisDistinguishesMismatch(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		platform   string

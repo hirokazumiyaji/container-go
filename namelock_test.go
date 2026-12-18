@@ -232,6 +232,7 @@ func TestCleanupBoundsNameLockWait(t *testing.T) {
 }
 
 func TestNameLockHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("CONTAINERGO_LOCK_HELPER") != "1" {
 		return
 	}

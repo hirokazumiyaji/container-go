@@ -11,6 +11,7 @@ import (
 )
 
 func TestDockerEndpointSchemeClassification(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		raw        string
 		wantRemote bool
@@ -65,6 +66,7 @@ func TestDockerEndpointSchemeClassification(t *testing.T) {
 }
 
 func TestDockerContextResolution(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("resolves remote ssh context", func(t *testing.T) {
@@ -156,6 +158,7 @@ func TestDockerContextResolution(t *testing.T) {
 }
 
 func TestDockerContextResolutionShortNameMatchesAtTokenBoundaries(t *testing.T) {
+	t.Parallel()
 	f := newDockerTestRunner()
 	f.contextJSON = `[{"Name":"ci","Endpoints":{"docker":{"Host":"specification://remote:2375"}}}]`
 	cfg := dockerTestConfig(t, WithDockerContext("ci"))
@@ -173,6 +176,7 @@ func TestDockerContextResolutionShortNameMatchesAtTokenBoundaries(t *testing.T) 
 }
 
 func TestDockerContextPublishAndRewriteMatrix(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	matrix := []struct {
@@ -304,6 +308,7 @@ func TestDockerContextPublishAndRewriteMatrix(t *testing.T) {
 }
 
 func TestRemoteContextDoesNotReturnLoopbackEndpoint(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newDockerTestRunner()
 	f.contextJSON = `[{"Name":"remote-ssh","Endpoints":{"docker":{"Host":"ssh://user@remote-box:22"}}}]`
@@ -363,6 +368,7 @@ func TestRemoteContextDoesNotReturnLoopbackEndpoint(t *testing.T) {
 }
 
 func TestClientWithDockerContext(t *testing.T) {
+	t.Parallel()
 	f := newDockerTestRunner()
 	f.contextJSON = `[{"Name":"client-remote","Endpoints":{"docker":{"Host":"ssh://user@remote-client"}}}]`
 
@@ -696,6 +702,7 @@ func TestDockerExplicitEmptyHostResolvesActiveContext(t *testing.T) {
 }
 
 func TestDockerContextInspectRejectsNullOutput(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`null`, `[null]`} {
 		f := newDockerTestRunner()
 		f.contextJSON = body

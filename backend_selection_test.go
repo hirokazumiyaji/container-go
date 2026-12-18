@@ -26,6 +26,7 @@ const selectionProbeEnv = "CONTAINERGO_SELECTION_PROBE"
 // runs, so the selection has to travel under a different name and the
 // child has to replay TestMain's record-then-unset sequence itself.
 func TestSelectedBackendSurvivesTestMainUnsetEnv(t *testing.T) {
+	t.Parallel()
 	for _, selection := range []string{"apple", "docker"} {
 		t.Run("selection="+selection, func(t *testing.T) {
 			out := runSelectionProbe(t, selection)
@@ -40,6 +41,7 @@ func TestSelectedBackendSurvivesTestMainUnsetEnv(t *testing.T) {
 // exists to drive. With docker selected, the Apple suite must skip and
 // the Docker suite must proceed.
 func TestSelectionDrivesThePreflightVerdicts(t *testing.T) {
+	t.Parallel()
 	out := runSelectionProbe(t, "docker")
 	if !strings.Contains(out, "apple-verdict=skip") {
 		t.Errorf("the apple suite did not skip with docker selected:\n%s", out)
@@ -53,6 +55,7 @@ func TestSelectionDrivesThePreflightVerdicts(t *testing.T) {
 // with the same defect: internal/bench's Available read the environment,
 // so it could never skip either.
 func TestBenchAvailableHonorsTheRecordedSelection(t *testing.T) {
+	t.Parallel()
 	out := runSelectionProbe(t, "docker")
 	if !strings.Contains(out, "bench-apple=skipped") {
 		t.Errorf("bench Available skipped nothing for the apple backend with docker selected:\n%s", out)

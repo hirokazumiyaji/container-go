@@ -473,6 +473,7 @@ func (r *dockerIDRunner) Run(_ context.Context, args ...string) ([]byte, []byte,
 }
 
 func TestAppleMalformedDescriptorDoesNotFallbackToID(t *testing.T) {
+	t.Parallel()
 	data := []byte(fmt.Sprintf(`[{"id":%q,"configuration":{"name":"redis:7-alpine","descriptor":{"digest":"not-a-digest"}}}]`, platformPinningID))
 	lookup := (appleEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	if !lookup.found() || lookup.identity.pinned {
@@ -481,6 +482,7 @@ func TestAppleMalformedDescriptorDoesNotFallbackToID(t *testing.T) {
 }
 
 func TestDockerUnprefixedInspectIDCanonicalizes(t *testing.T) {
+	t.Parallel()
 	raw := strings.Repeat("a", 64)
 	lookup := (dockerEngine{}).parseImageIdentity(
 		[]byte(`[{"Id":"`+raw+`"}]`), "redis:7-alpine", "")
@@ -494,6 +496,7 @@ func TestDockerUnprefixedInspectIDCanonicalizes(t *testing.T) {
 }
 
 func TestDockerUnprefixedImageIDCanonicalizesOnlyAfterExactMatch(t *testing.T) {
+	t.Parallel()
 	canonical := "sha256:" + platformPinningID
 	input := platformPinningID
 	matching := []byte(fmt.Sprintf(`[{"Id":%q}]`, canonical))

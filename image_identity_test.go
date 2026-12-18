@@ -319,6 +319,7 @@ func (r *idOnlyRunner) Run(_ context.Context, args ...string) ([]byte, []byte, e
 }
 
 func TestDockerImageIdentityUsesRepoDigestWithoutTag(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + testImageIdentityOld + `","RepoDigests":["docker.io/library/redis@` + testImageIdentityNew + `"]}]`)
 	lookup := (dockerEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	if !lookup.found() {
@@ -331,6 +332,7 @@ func TestDockerImageIdentityUsesRepoDigestWithoutTag(t *testing.T) {
 }
 
 func TestDockerImageIdentityFallsBackToIDForForeignRepoDigest(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + testImageIdentityOld + `","RepoDigests":["evil.example/library/redis@` + testImageIdentityNew + `"]}]`)
 	lookup := (dockerEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	identity := lookup.identity
@@ -340,6 +342,7 @@ func TestDockerImageIdentityFallsBackToIDForForeignRepoDigest(t *testing.T) {
 }
 
 func TestAppleImageIdentityUsesDescriptorDigest(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"id":"` + testImageIdentityOld + `","configuration":{"name":"redis:7-alpine","descriptor":{"digest":"` + testImageIdentityNew + `"}},"variants":[]}]`)
 	lookup := (appleEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	if !lookup.found() {
@@ -352,6 +355,7 @@ func TestAppleImageIdentityUsesDescriptorDigest(t *testing.T) {
 }
 
 func TestAppleImageIdentityUsesIDAsDigestReference(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","configuration":{"name":"redis:7-alpine"},"variants":[]}]`)
 	lookup := (appleEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
 	if !lookup.found() {
@@ -364,6 +368,7 @@ func TestAppleImageIdentityUsesIDAsDigestReference(t *testing.T) {
 }
 
 func TestAppleImageIdentityUsesRootForSelectedPlatformVariant(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"id":"` + testImageIdentityOld + `","configuration":{"name":"redis:7-alpine","descriptor":{"digest":"` + testImageIdentityOld + `"}},"variants":[{"digest":"` + testImageIdentityNew + `","platform":{"os":"linux","architecture":"arm64"}}]}]`)
 	lookup := (appleEngine{}).parseImageIdentity(data, "redis:7-alpine", "linux/arm64")
 	if !lookup.found() {
@@ -379,6 +384,7 @@ func TestAppleImageIdentityUsesRootForSelectedPlatformVariant(t *testing.T) {
 }
 
 func TestImageIdentityMismatchCannotUseMutableFallback(t *testing.T) {
+	t.Parallel()
 	lookup := (appleEngine{}).parseImageIdentity(
 		[]byte(`[{"id":"`+testImageIdentityOld+`","configuration":{"name":"nginx:alpine","descriptor":{"digest":"`+testImageIdentityNew+`"}}}]`),
 		"redis:7-alpine", "")

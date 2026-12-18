@@ -575,6 +575,7 @@ func TestLegacyOutputRemainsUnboundedByDefault(t *testing.T) {
 }
 
 func TestLimitedWriterDoesNotCallSinkFailureTruncation(t *testing.T) {
+	t.Parallel()
 	deliveryErr := errors.New("sink failed before limit")
 	writer := newLimitedWriter(&failingOutputWriter{err: deliveryErr}, 8)
 	if _, err := writer.Write([]byte("short")); !errors.Is(err, deliveryErr) {
@@ -586,6 +587,7 @@ func TestLimitedWriterDoesNotCallSinkFailureTruncation(t *testing.T) {
 }
 
 func TestOutputTrackingWriterRetainsOneRepeatedWriterError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("sink is closed")
 	writer := newOutputTrackingWriter(&repeatedlyFailingOutputWriter{cause: cause})
 	for range 4096 {
@@ -656,6 +658,7 @@ func TestLogTailRetainsBoundedLatestBytes(t *testing.T) {
 }
 
 func TestBoundedReaderReportsTerminalTruncation(t *testing.T) {
+	t.Parallel()
 	buffer := newBoundedBuffer(4)
 	if _, err := buffer.Write([]byte("abcdef")); err != nil {
 		t.Fatal(err)
@@ -674,6 +677,7 @@ func TestBoundedReaderReportsTerminalTruncation(t *testing.T) {
 }
 
 func TestBoundedReaderSpansFixedChunks(t *testing.T) {
+	t.Parallel()
 	limit := int64(2*boundedChunkSize + 3)
 	input := strings.Repeat("0123456789", 6000)
 	buffer := newBoundedBuffer(limit)

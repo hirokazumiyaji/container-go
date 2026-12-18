@@ -216,6 +216,7 @@ func TestAppleRunRejectsImplicitPostCreatePlatformMismatch(t *testing.T) {
 }
 
 func TestApplePinnedComparisonIgnoresTagOnlyWithDigest(t *testing.T) {
+	t.Parallel()
 	root := platformPinningRoot
 	cases := []struct {
 		name      string

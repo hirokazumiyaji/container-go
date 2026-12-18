@@ -72,6 +72,7 @@ func TestInspectInfoExposesParsedDockerMetadata(t *testing.T) {
 }
 
 func TestInspectInfoGetterCopies(t *testing.T) {
+	t.Parallel()
 	info := &InspectInfo{
 		networks:       []string{"appnet"},
 		networkAliases: map[string][]string{"appnet": {"alias-a"}},

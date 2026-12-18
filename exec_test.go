@@ -430,6 +430,7 @@ func (r *operationSpecificExecStderrRunner) Run(_ context.Context, args ...strin
 }
 
 func TestExecGenericErrorStderrIsNotDockerBackendEvidence(t *testing.T) {
+	t.Parallel()
 	runner := &operationSpecificExecStderrRunner{}
 	ctr := &Container{id: "myctr", sync: &lockPack{uid: dockerFixtureID}, runner: runner, eng: dockerEngine{}}
 
@@ -481,6 +482,7 @@ func (r *execVerificationRunner) Run(_ context.Context, args ...string) ([]byte,
 }
 
 func TestExecInspectFailureIsNotContainerAbsence(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		eng        engine
@@ -550,6 +552,7 @@ func TestExecInspectFailureIsNotContainerAbsence(t *testing.T) {
 }
 
 func TestExecInspectLivenessFailureStillClassifiesSystemDown(t *testing.T) {
+	t.Parallel()
 	execErr := &cli.CLIError{
 		Binary: "docker", Args: []string{"exec", "myctr", "query"}, ExitCode: 1,
 		Stderr: "Cannot connect to the Docker daemon",
@@ -578,6 +581,7 @@ func TestExecInspectLivenessFailureStillClassifiesSystemDown(t *testing.T) {
 }
 
 func TestExecMissingInspectOutputIsNotFound(t *testing.T) {
+	t.Parallel()
 	execErr := &cli.CLIError{
 		Binary: "container", Args: []string{"exec", "myctr", "query"}, ExitCode: 1,
 		Stderr: "Error: get failed: container myctr not found",
@@ -592,6 +596,7 @@ func TestExecMissingInspectOutputIsNotFound(t *testing.T) {
 }
 
 func TestExecStoppedTargetDoesNotBecomeNotFound(t *testing.T) {
+	t.Parallel()
 	const creation = "bbbbbbbbbbbbbbbb"
 	execErr := &cli.CLIError{
 		Binary: "container", Args: []string{"exec", "myctr", "query"}, ExitCode: 1,
@@ -634,6 +639,7 @@ func (r *joinedContextExecRunner) Run(_ context.Context, args ...string) ([]byte
 }
 
 func TestExecPrioritizesCallerContextOverCommandExit(t *testing.T) {
+	t.Parallel()
 	execErr := &cli.CLIError{
 		Binary: "docker", Args: []string{"exec", "myctr", "query"}, ExitCode: 7,
 		Stderr: "Error response from daemon: No such container: myctr",
@@ -664,6 +670,7 @@ func TestExecPrioritizesCallerContextOverCommandExit(t *testing.T) {
 }
 
 func TestExecReturnedContextCausePrioritizesCommandExit(t *testing.T) {
+	t.Parallel()
 	execErr := &cli.CLIError{
 		Binary: "docker", Args: []string{"exec", "myctr", "query"}, ExitCode: 7,
 		Stderr: "Error response from daemon: No such container: myctr",
@@ -705,6 +712,7 @@ func (r *cancelDuringInspectRunner) Run(_ context.Context, args ...string) ([]by
 }
 
 func TestExecCancellationDuringInspectOverridesConfirmedNotFound(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	execErr := &cli.CLIError{

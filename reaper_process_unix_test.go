@@ -50,6 +50,7 @@ func startReaperGroup(t *testing.T) (*exec.Cmd, int, <-chan error) {
 }
 
 func TestKillReaperProcessTerminatesProcessGroup(t *testing.T) {
+	t.Parallel()
 	cmd, child, exited := startReaperGroup(t)
 
 	killReaperProcess(cmd)
@@ -74,6 +75,7 @@ func TestKillReaperProcessTerminatesProcessGroup(t *testing.T) {
 // the numeric group must not be signaled. A group member that survived the
 // direct kill proves no group signal was issued.
 func TestKillReaperProcessRequiresStoppedBarrier(t *testing.T) {
+	t.Parallel()
 	cmd, child, exited := startReaperGroup(t)
 
 	killReaperProcessWithObserver(cmd, func(*os.Process) (bool, error) {

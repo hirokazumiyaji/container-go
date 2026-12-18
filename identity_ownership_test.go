@@ -21,6 +21,7 @@ func identityInfo(creation, uid string) *engineInfo {
 // wildcard: the helper promises fail-closed identity comparison, and a future
 // caller could otherwise delete or stop a container it never verified.
 func TestSameContainerIdentityRejectsMissingExpectedIdentity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		eng      engine

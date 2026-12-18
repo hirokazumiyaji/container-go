@@ -24,6 +24,7 @@ func (r *malformedDockerInspectRunner) Run(_ context.Context, args ...string) ([
 }
 
 func TestDockerTerminateDoesNotTreatMalformedMatchingInspectAsMissing(t *testing.T) {
+	t.Parallel()
 	r := &malformedDockerInspectRunner{}
 	ctr := &Container{id: "myctr", runner: r, eng: dockerEngine{}}
 
@@ -40,6 +41,7 @@ func TestDockerTerminateDoesNotTreatMalformedMatchingInspectAsMissing(t *testing
 }
 
 func TestDockerFailedCreateCleanupDoesNotSkipMalformedMatchingInspect(t *testing.T) {
+	t.Parallel()
 	r := &malformedDockerInspectRunner{}
 	cfg := &config{
 		name:     "myctr",

@@ -102,6 +102,7 @@ func TestWriteEnvFileUsesPrivatePermissions(t *testing.T) {
 }
 
 func TestWriteEnvFileCleansUpAfterLateRootCloseError(t *testing.T) {
+	t.Parallel()
 	if !envFileLocksSupported {
 		t.Skip("secure environment files are unsupported on this platform")
 	}

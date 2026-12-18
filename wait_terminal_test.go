@@ -38,8 +38,8 @@ exit 17
 		sync:   &lockPack{uid: testDockerUID},
 	}
 	err := wait.ForLog("ready").
-		WithStartupTimeout(5*time.Second).
-		WithPollInterval(time.Millisecond).
+		WithStartupTimeout(500*time.Millisecond).
+		WithPollInterval(20*time.Millisecond).
 		WaitUntilReady(context.Background(), waitTarget{c: ctr})
 	if err == nil {
 		t.Fatal("terminal logs --follow error unexpectedly satisfied the pattern")

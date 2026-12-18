@@ -9,6 +9,7 @@ import (
 )
 
 func TestImagesCompatibleRejectsForeignRegistry(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		req, act string
 	}{
@@ -27,6 +28,7 @@ func TestImagesCompatibleRejectsForeignRegistry(t *testing.T) {
 }
 
 func TestImagesCompatibleAcceptsHubShortForms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		req, act string
 	}{
@@ -44,6 +46,7 @@ func TestImagesCompatibleAcceptsHubShortForms(t *testing.T) {
 }
 
 func TestImagesCompatibleDigestRequiresBaseMatch(t *testing.T) {
+	t.Parallel()
 	if domain.ImagesCompatible("redis:7-alpine@sha256:abc", "evil.example/redis:7-alpine@sha256:abc") {
 		t.Error("different registry with same digest must not match")
 	}

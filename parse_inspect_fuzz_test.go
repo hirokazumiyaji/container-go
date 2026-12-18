@@ -52,6 +52,7 @@ var parseInspectFuzzSeeds = []struct {
 // Malformed shapes are seeded so the fuzz corpus exercises the strict
 // decoders' error paths rather than only valid inspect output.
 func TestParseInspectSeedCorpus(t *testing.T) {
+	t.Parallel()
 	for _, seed := range parseInspectFuzzSeeds {
 		t.Run(seed.name, func(t *testing.T) {
 			checkParseInspectInvariants(t, dockerEngine{}, []byte(seed.data))

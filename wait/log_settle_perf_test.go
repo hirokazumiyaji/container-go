@@ -49,6 +49,7 @@ func (s *liveStatusLogStream) Done() <-chan struct{} { return s.done }
 func (*liveStatusLogStream) TerminalError() error { return nil }
 
 func TestForLogLiveStreamMatchDoesNotWaitForSettle(t *testing.T) {
+	t.Parallel()
 	stream := newLiveStatusLogStream("ready\n")
 	fake := newFakeTarget()
 	fake.logs = stream

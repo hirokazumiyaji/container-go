@@ -68,6 +68,7 @@ func (*successfulExecTarget) ExecCommand(context.Context, []string) (int, error)
 }
 
 func TestEndpointLaunchErrorIsPermanentForPortAndHTTP(t *testing.T) {
+	t.Parallel()
 	launchErr := &exec.Error{Name: "container", Err: errors.New("backend binary not found")}
 	strategies := map[string]func(*stubWaitTarget) error{
 		"port": func(target *stubWaitTarget) error {
@@ -99,6 +100,7 @@ func TestEndpointLaunchErrorIsPermanentForPortAndHTTP(t *testing.T) {
 }
 
 func TestStateLaunchErrorIsPermanentAfterSuccessfulCheck(t *testing.T) {
+	t.Parallel()
 	launchErr := &exec.Error{Name: "container", Err: errors.New("backend binary not found")}
 	target := &successfulExecTarget{stubWaitTarget: &stubWaitTarget{
 		runningErrs: []error{launchErr},
@@ -117,6 +119,7 @@ func TestStateLaunchErrorIsPermanentAfterSuccessfulCheck(t *testing.T) {
 }
 
 func TestWaitRejectsInvalidConfigurationBeforeTargetCalls(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy Strategy
@@ -246,6 +249,7 @@ func TestWaitRejectsInvalidConfigurationBeforeTargetCalls(t *testing.T) {
 }
 
 func TestUndeclaredPortFailsFastAndRemainsMatchable(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []Strategy{
 		ForListeningPort("6379/tcp"),
 		ForExposedPort(),
@@ -269,6 +273,7 @@ func TestUndeclaredPortFailsFastAndRemainsMatchable(t *testing.T) {
 }
 
 func TestInvalidHTTPRequestFailsFast(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{endpoint: "%"}
 	started := time.Now()
 	err := ForHTTP("/").WithStartupTimeout(time.Second).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), target)
@@ -284,6 +289,7 @@ func TestInvalidHTTPRequestFailsFast(t *testing.T) {
 }
 
 func TestTimeoutRetainsLastErrorChain(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("temporary endpoint failure")
 	target := &stubWaitTarget{}
 	err := poll(
@@ -302,6 +308,7 @@ func TestTimeoutRetainsLastErrorChain(t *testing.T) {
 }
 
 func TestContainerNotFoundFromExecFailsFast(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{execErr: ErrContainerNotFound}
 	started := time.Now()
 	err := ForExec([]string{"false"}).WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target)
@@ -317,6 +324,7 @@ func TestContainerNotFoundFromExecFailsFast(t *testing.T) {
 }
 
 func TestContainerNotFoundFailsFastDuringWait(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{endpointErr: ErrContainerNotFound}
 	started := time.Now()
 	err := ForListeningPort("6379/tcp").WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target)
@@ -333,6 +341,7 @@ func TestContainerNotFoundFailsFastDuringWait(t *testing.T) {
 
 // nextReadyLogSettle is the priority pass used before idle/max timers.
 func TestLogSettlePrefersReadyEvidenceBeforeTerminal(t *testing.T) {
+	t.Parallel()
 	reads := make(chan logSettleRead, 1)
 	done := make(chan struct{})
 	wantErr := errors.New("terminal log diagnostic")
@@ -352,6 +361,7 @@ func TestLogSettlePrefersReadyEvidenceBeforeTerminal(t *testing.T) {
 }
 
 func TestForLogSkipsOversizedLineAndContinues(t *testing.T) {
+	t.Parallel()
 	oversized := strings.Repeat("x", maxLogLineSize+1)
 	target := &stubWaitTarget{logs: []io.ReadCloser{
 		io.NopCloser(strings.NewReader(oversized + "\nserver ready\n")),
@@ -369,6 +379,7 @@ func TestForLogSkipsOversizedLineAndContinues(t *testing.T) {
 }
 
 func TestForLogMatchesOversizedLineEdges(t *testing.T) {
+	t.Parallel()
 	prefixLine := "server ready" + strings.Repeat("x", maxLogLineSize+1) + "\n"
 	suffixLine := strings.Repeat("x", maxLogLineSize+1) + "server ready\n"
 	for name, line := range map[string]string{
@@ -392,6 +403,7 @@ func TestForLogMatchesOversizedLineEdges(t *testing.T) {
 }
 
 func TestForLogSkipsOversizedLineMiddle(t *testing.T) {
+	t.Parallel()
 	window := oversizedLogLineWindow
 	var body strings.Builder
 	body.WriteString(strings.Repeat("x", window))
@@ -423,6 +435,7 @@ func TestForLogSkipsOversizedLineMiddle(t *testing.T) {
 }
 
 func TestForLogOversizedRegexpRespectsWindowBoundaries(t *testing.T) {
+	t.Parallel()
 	window := oversizedLogLineWindow
 	// "ready" ends exactly at the inner edge of the retained prefix; it is
 	// not the end of the line, so ready$ must not match it.
@@ -455,6 +468,7 @@ func TestForLogOversizedRegexpRespectsWindowBoundaries(t *testing.T) {
 }
 
 func TestForLogMatchesOversizedLineRegexpEdges(t *testing.T) {
+	t.Parallel()
 	prefixLine := "server ready " + strings.Repeat("x", maxLogLineSize+1) + "\n"
 	suffixLine := strings.Repeat("x", maxLogLineSize+1) + "server ready\n"
 	for name, tc := range map[string]struct {
@@ -485,6 +499,7 @@ func TestForLogMatchesOversizedLineRegexpEdges(t *testing.T) {
 }
 
 func TestForLogPollIntervalReconnects(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{logs: []io.ReadCloser{
 		io.NopCloser(strings.NewReader("starting\n")),
 		io.NopCloser(strings.NewReader("ready\n")),
@@ -502,6 +517,7 @@ func TestForLogPollIntervalReconnects(t *testing.T) {
 }
 
 func TestForLogReconnectsAfterTransientStateProbeError(t *testing.T) {
+	t.Parallel()
 	stateErr := &cli.CLIError{
 		Binary:   "container",
 		Args:     []string{"inspect", "myctr"},
@@ -527,6 +543,7 @@ func TestForLogReconnectsAfterTransientStateProbeError(t *testing.T) {
 }
 
 func TestScanLogStreamBoundsReplayState(t *testing.T) {
+	t.Parallel()
 	const lineCount = 10_000
 	stream := io.NopCloser(strings.NewReader(strings.Repeat("history\n", lineCount)))
 	result := scanLogStream(
@@ -548,6 +565,7 @@ func TestScanLogStreamBoundsReplayState(t *testing.T) {
 }
 
 func TestScanLogStreamDeduplicatesReplayBeyondFingerprintWindow(t *testing.T) {
+	t.Parallel()
 	const lineCount = 10_000
 	history := "ready\n" + strings.Repeat("history\n", lineCount-1)
 	first := scanLogStream(
@@ -609,6 +627,7 @@ func (r *fragmentErrorReader) Read(p []byte) (int, error) {
 func (*fragmentErrorReader) Close() error { return nil }
 
 func TestScanLogStreamRollsBackTransientState(t *testing.T) {
+	t.Parallel()
 	baseline := scanLogStream(
 		context.Background(),
 		io.NopCloser(strings.NewReader("one\ntwo\n")),
@@ -652,6 +671,7 @@ func TestScanLogStreamRollsBackTransientState(t *testing.T) {
 }
 
 func TestScanLogStreamUsesScannerLineSemantics(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		input     string
 		wantFound bool
@@ -695,6 +715,7 @@ func TestScanLogStreamUsesScannerLineSemantics(t *testing.T) {
 }
 
 func TestForLogRegexpEndAnchorMatchesCRLF(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{logs: []io.ReadCloser{io.NopCloser(strings.NewReader("ready\r\n"))}}
 	err := ForLog("ready$").AsRegexp().WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target)
 	if err != nil {
@@ -703,6 +724,7 @@ func TestForLogRegexpEndAnchorMatchesCRLF(t *testing.T) {
 }
 
 func TestScanLogStreamTreatsFinalAndTerminatedReadyAsSameFingerprint(t *testing.T) {
+	t.Parallel()
 	first := scanLogStream(
 		context.Background(),
 		io.NopCloser(strings.NewReader("ready")),
@@ -741,6 +763,7 @@ func TestScanLogStreamTreatsFinalAndTerminatedReadyAsSameFingerprint(t *testing.
 }
 
 func TestForAllValidatesChildrenBeforeRunning(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{}
 	err := ForAll(
 		ForListeningPort("6379/tcp"),
@@ -770,6 +793,7 @@ func (r *terminalLogReader) Read(p []byte) (int, error) {
 func (r *terminalLogReader) Close() error { return nil }
 
 func TestForLogDoesNotAcceptTerminalCLIError(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", "myctr"},
@@ -800,6 +824,7 @@ func TestForLogDoesNotAcceptTerminalCLIError(t *testing.T) {
 }
 
 func TestForLogDeduplicatesReplayedHistoryAcrossReconnect(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{logs: []io.ReadCloser{
 		io.NopCloser(strings.NewReader("ready\n")),
 		io.NopCloser(strings.NewReader("ready\n")),
@@ -819,6 +844,7 @@ func TestForLogDeduplicatesReplayedHistoryAcrossReconnect(t *testing.T) {
 }
 
 func TestForLogDoesNotCommitTransientOccurrence(t *testing.T) {
+	t.Parallel()
 	transient := errors.New("transport interrupted")
 	target := &stubWaitTarget{logs: []io.ReadCloser{
 		&fragmentErrorReader{fragment: "ready", err: transient},
@@ -834,6 +860,7 @@ func TestForLogDoesNotCommitTransientOccurrence(t *testing.T) {
 }
 
 func TestForLogDeduplicatesFinalReadyWithReplayedTerminatedLine(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{logs: []io.ReadCloser{
 		io.NopCloser(strings.NewReader("ready")),
 		io.NopCloser(strings.NewReader("ready\n")),
@@ -856,6 +883,7 @@ type instantStrategy struct{}
 func (instantStrategy) WaitUntilReady(context.Context, Target) error { return nil }
 
 func TestCompositeNegativeTimeoutRemainsUnbounded(t *testing.T) {
+	t.Parallel()
 	for name, strategy := range map[string]Strategy{
 		"all": ForAll(instantStrategy{}).WithStartupTimeout(-time.Second),
 		"any": ForAny(instantStrategy{}).WithStartupTimeout(-time.Second),
@@ -872,6 +900,7 @@ func TestCompositeNegativeTimeoutRemainsUnbounded(t *testing.T) {
 }
 
 func TestValidateRecursesAndRejectsTypedNil(t *testing.T) {
+	t.Parallel()
 	var typedNil *LogStrategy
 	for name, strategy := range map[string]Strategy{
 		"typed nil leaf":  typedNil,
@@ -888,6 +917,7 @@ func TestValidateRecursesAndRejectsTypedNil(t *testing.T) {
 }
 
 func TestValidateWithPortsChecksDeclarationsRecursively(t *testing.T) {
+	t.Parallel()
 	if err := ValidateWithPorts(ForListeningPort("6379/tcp"), []string{"6379/tcp"}); err != nil {
 		t.Fatalf("declared TCP port: %v", err)
 	}
@@ -903,6 +933,7 @@ func TestValidateWithPortsChecksDeclarationsRecursively(t *testing.T) {
 }
 
 func TestCanonicalPortSpecNormalizesNumericText(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"80":        "80/tcp",
 		"080/tcp":   "80/tcp",
@@ -923,6 +954,7 @@ func TestCanonicalPortSpecNormalizesNumericText(t *testing.T) {
 }
 
 func TestValidateWithPortsMatchesCanonicalPortText(t *testing.T) {
+	t.Parallel()
 	if err := ValidateWithPorts(ForListeningPort("00080"), []string{"80/tcp"}); err != nil {
 		t.Fatalf("leading-zero strategy port: %v", err)
 	}

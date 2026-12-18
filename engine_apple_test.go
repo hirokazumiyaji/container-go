@@ -60,6 +60,7 @@ func TestAppleCapabilityValidationPrecedesCLI(t *testing.T) {
 }
 
 func TestAppleCheckConfigPlatform(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		platform string
@@ -127,6 +128,7 @@ func TestAppleCheckConfigUsesDefaultPlatformEnvironment(t *testing.T) {
 }
 
 func TestAppleCheckConfigContainerNames(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"ab",
 		"A1",
@@ -167,6 +169,7 @@ func TestAppleCheckConfigContainerNames(t *testing.T) {
 }
 
 func TestAppleCheckConfigNetworkNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"a", "default", "my-network_1.example"} {
 		cfg := appleCapabilityConfig(t, WithNetwork(name))
 		if err := (appleEngine{}).checkConfig(context.Background(), cfg); err != nil {
@@ -197,6 +200,7 @@ func TestAppleCheckConfigNetworkNames(t *testing.T) {
 }
 
 func TestAppleCheckConfigPorts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		opt  Option
@@ -261,6 +265,7 @@ func TestAppleCheckConfigPublishedPortCount(t *testing.T) {
 }
 
 func TestAppleCheckConfigMemory(t *testing.T) {
+	t.Parallel()
 	for _, size := range []string{"200M", "1G", "1T", "1P", "209715200"} {
 		cfg := appleCapabilityConfig(t, WithMemory(size))
 		if err := (appleEngine{}).checkConfig(context.Background(), cfg); err != nil {
@@ -328,6 +333,7 @@ func TestApplePullMissingIsDocumentedFallback(t *testing.T) {
 }
 
 func TestAppleLogsFollowResumeKeepsOrdinaryFollow(t *testing.T) {
+	t.Parallel()
 	e := appleEngine{}
 	// Apple Container truncates stdio.log at start, so the ordinary follow
 	// already resumes with only the new run and Apple has no --since.
@@ -343,6 +349,7 @@ func TestAppleLogsFollowResumeKeepsOrdinaryFollow(t *testing.T) {
 // Docker reports the equivalent capability errors as bare sentinels, so this
 // classification is intentionally Apple-specific.
 func TestAppleCheckConfigErrorsAreStructured(t *testing.T) {
+	t.Parallel()
 	t.Run("validation errors", func(t *testing.T) {
 		tests := []struct {
 			name   string

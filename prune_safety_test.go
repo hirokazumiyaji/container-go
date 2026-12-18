@@ -124,6 +124,7 @@ func (r *pruneSafetyRunner) callCount(subcommand string) int {
 }
 
 func TestApplePruneParsersCaptureIdentityMetadata(t *testing.T) {
+	t.Parallel()
 	const creation = "aaaaaaaaaaaaaaaa"
 	fixture := pruneFixture("shared", creation, string(StateStopped), "integration", true)
 	data := mustPruneJSON([]pruneFixtureContainer{fixture})
@@ -148,6 +149,7 @@ func TestApplePruneParsersCaptureIdentityMetadata(t *testing.T) {
 }
 
 func TestPruneAppleDoesNotDeleteReplacement(t *testing.T) {
+	t.Parallel()
 	const oldCreation = "aaaaaaaaaaaaaaaa"
 	const newCreation = "bbbbbbbbbbbbbbbb"
 	r := &pruneSafetyRunner{
@@ -169,6 +171,7 @@ func TestPruneAppleDoesNotDeleteReplacement(t *testing.T) {
 }
 
 func TestPruneAppleFailsClosedOnUnverifiedCandidate(t *testing.T) {
+	t.Parallel()
 	const listedCreation = "aaaaaaaaaaaaaaaa"
 	matching := func() pruneFixtureContainer {
 		return pruneFixture("shared", listedCreation, string(StateStopped), "", true)
@@ -281,6 +284,7 @@ func TestPruneAppleFailsClosedOnUnverifiedCandidate(t *testing.T) {
 }
 
 func TestPruneAppleDeletesOnlyWhenCandidateStillCurrent(t *testing.T) {
+	t.Parallel()
 	const creation = "aaaaaaaaaaaaaaaa"
 	r := &pruneSafetyRunner{
 		list:     []pruneFixtureContainer{pruneFixture("shared", creation, string(StateStopped), "", true)},
@@ -300,6 +304,7 @@ func TestPruneAppleDeletesOnlyWhenCandidateStillCurrent(t *testing.T) {
 }
 
 func TestPruneReuseGroupAppleUsesSameCandidateGuard(t *testing.T) {
+	t.Parallel()
 	const creation = "aaaaaaaaaaaaaaaa"
 	matching := func(state State) pruneFixtureContainer {
 		return pruneFixture("shared", creation, string(state), "integration", true)
@@ -418,6 +423,7 @@ func TestPruneReuseGroupAppleUsesSameCandidateGuard(t *testing.T) {
 }
 
 func TestPruneAppleReturnsInspectFailureWithoutDeleting(t *testing.T) {
+	t.Parallel()
 	const creation = "aaaaaaaaaaaaaaaa"
 	inspectErr := &cli.CLIError{Args: []string{"inspect", "shared"}, ExitCode: 1, Stderr: "daemon unavailable"}
 	r := &pruneSafetyRunner{
@@ -481,6 +487,7 @@ func (r *pruneLockScopeRunner) callSnapshot() []string {
 }
 
 func TestPruneAppleHoldsNameLockThroughInspectAndDelete(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Apple name locks are not used on Windows")
 	}
@@ -549,6 +556,7 @@ func TestPruneAppleHoldsNameLockThroughInspectAndDelete(t *testing.T) {
 // One decode of Apple's list output must supply both the IDs a prune run
 // addresses and the metadata it revalidates them with.
 func TestAppleParsePruneListedSelectsIDsAndMetadataInOneDecode(t *testing.T) {
+	t.Parallel()
 	stopped := pruneFixture("stopped", "aaaaaaaaaaaaaaaa", string(StateStopped), "group-a", true)
 	running := pruneFixture("running", "bbbbbbbbbbbbbbbb", string(StateRunning), "group-a", true)
 	otherGroup := pruneFixture("other", "cccccccccccccccc", string(StateStopped), "group-b", true)

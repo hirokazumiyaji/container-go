@@ -163,6 +163,7 @@ func TestReuseRecreatesStaleCreatedGeneration(t *testing.T) {
 }
 
 func TestReuseCreatedStaleDetectionRequiresFailureOrAge(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	fresh := &engineInfo{state: StateCreated, createdAt: now}
 	if reuseCreatedStale(fresh, now) {
@@ -210,6 +211,7 @@ func (r *dockerCreatedGroupPruneRunner) Run(_ context.Context, args ...string) (
 }
 
 func TestDockerPruneReuseGroupRemovesCreated(t *testing.T) {
+	t.Parallel()
 	id := strings.Repeat("c", 64)
 	r := &dockerCreatedGroupPruneRunner{}
 	removed, err := pruneReuseGroupWith(context.Background(), r, dockerEngine{}, "integration")
@@ -225,6 +227,7 @@ func TestDockerPruneReuseGroupRemovesCreated(t *testing.T) {
 }
 
 func TestPruneAppleRemovesCreatedManagedContainer(t *testing.T) {
+	t.Parallel()
 	const creation = "aaaaaaaaaaaaaaaa"
 	fixture := pruneFixture("created", creation, string(StateCreated), "", true)
 	r := &pruneSafetyRunner{

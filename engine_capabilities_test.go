@@ -12,6 +12,7 @@ import (
 // new backend must publish its own contract instead of editing shared
 // branches.
 func TestEngineCapabilitiesDeclareBackendContract(t *testing.T) {
+	t.Parallel()
 	wantDocker := engineCapabilities{
 		immutableID:          true,
 		defaultNetwork:       true,
@@ -38,6 +39,7 @@ func TestEngineCapabilitiesDeclareBackendContract(t *testing.T) {
 // methods, so dropping or adding a role must change this contract
 // deliberately.
 func TestOptionalEngineRolesAreDeclaredByType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		eng       engine
@@ -74,6 +76,7 @@ func TestOptionalEngineRolesAreDeclaredByType(t *testing.T) {
 // addressable target reports none: shared code branches on a nil engineTarget
 // instead of every backend supplying no-op implementations.
 func TestTargetScopeIsExpressedByType(t *testing.T) {
+	t.Parallel()
 	if target := (appleEngine{}).target(); target != nil {
 		t.Fatalf("apple target() = %T, want nil", target)
 	}
@@ -87,6 +90,7 @@ func TestTargetScopeIsExpressedByType(t *testing.T) {
 // prune without list metadata, would silently skip identity checks or delete
 // nothing.
 func TestEngineCapabilityInvariants(t *testing.T) {
+	t.Parallel()
 	for name, caps := range map[string]engineCapabilities{
 		"docker": (dockerEngine{}).capabilities(),
 		"apple":  (appleEngine{}).capabilities(),
@@ -106,6 +110,7 @@ func TestEngineCapabilityInvariants(t *testing.T) {
 // TestSharedCommandBuildersBuildBackendArgv keeps both engines on the shared
 // argv builders the DRY refactor introduced.
 func TestSharedCommandBuildersBuildBackendArgv(t *testing.T) {
+	t.Parallel()
 	execCfg := &execConfig{user: "1000", workdir: "/work"}
 	cases := []struct {
 		name string
@@ -136,6 +141,7 @@ func TestSharedCommandBuildersBuildBackendArgv(t *testing.T) {
 // TestBackendImageArgvKeepsSubcommandSpelling pins the parts of the pull and
 // image-inspect argv that intentionally differ between the backends.
 func TestBackendImageArgvKeepsSubcommandSpelling(t *testing.T) {
+	t.Parallel()
 	if got, want := (dockerEngine{}).pullImageArgs("redis:7", "linux/amd64"), []string{"pull", "--platform", "linux/amd64", "redis:7"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("docker pullImageArgs = %v, want %v", got, want)
 	}
@@ -161,6 +167,7 @@ type wrappedAppleEngine struct{ appleEngine }
 type wrappedDockerEngine struct{ dockerEngine }
 
 func TestTargetScopeHelpersKeepWrappedEngine(t *testing.T) {
+	t.Parallel()
 	wrapped := wrappedAppleEngine{}
 
 	host := "tcp://remote:2375"
@@ -192,6 +199,7 @@ func TestTargetScopeHelpersKeepWrappedEngine(t *testing.T) {
 }
 
 func TestConfiguredTargetPreservesDockerWrapperWithoutSettings(t *testing.T) {
+	t.Parallel()
 	wrapped := wrappedDockerEngine{}
 	configured := configuredTarget(wrapped, engineTargetOverride{})
 	if _, ok := configured.(wrappedDockerEngine); !ok {
@@ -208,6 +216,7 @@ func TestConfiguredTargetPreservesDockerWrapperWithoutSettings(t *testing.T) {
 }
 
 func TestConfiguredTargetAppliesDockerDaemonSettings(t *testing.T) {
+	t.Parallel()
 	host := "tcp://remote:2375"
 	contextName := "remote"
 	configured, ok := configuredTarget(dockerEngine{}, engineTargetOverride{host: &host, context: &contextName}).(dockerEngine)
@@ -237,6 +246,7 @@ func TestFrozenTargetSnapshotsDockerEnvironment(t *testing.T) {
 }
 
 func TestMaterializeRunPlatformUsesBackendDefault(t *testing.T) {
+	t.Parallel()
 	apple := &config{eng: appleEngine{}}
 	materializeRunPlatform(apple)
 	if apple.platform != appleHostPlatform() {

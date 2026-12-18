@@ -206,6 +206,7 @@ func TestWithReuseRetriesInspectAfterCreate(t *testing.T) {
 }
 
 func TestReuseTransientErrorIsNotClassifiedAsMissing(t *testing.T) {
+	t.Parallel()
 	// Keep this assertion close to the runner: a plain inspect error must
 	// remain retryable rather than being mistaken for a not-found result.
 	err := &cli.CLIError{Args: []string{"inspect", "myctr"}, ExitCode: 1, Stderr: "daemon temporarily unavailable"}

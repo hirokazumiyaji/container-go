@@ -83,6 +83,7 @@ func TestExec126ShortcutUsesSelectedCurrentBranch(t *testing.T) {
 }
 
 func TestFailedDockerTerminateDoesNotPromoteReplacementUID(t *testing.T) {
+	t.Parallel()
 	runner := &replacementDockerRunner{}
 	ctr := &Container{
 		id: "myctr", creation: strings.Repeat("a", 16), runner: runner, eng: dockerEngine{},
@@ -102,6 +103,7 @@ func TestFailedDockerTerminateDoesNotPromoteReplacementUID(t *testing.T) {
 }
 
 func TestExecVerificationDoesNotPromoteUnprovenDockerUID(t *testing.T) {
+	t.Parallel()
 	runner := &replacementDockerRunner{}
 	ctr := &Container{
 		id: "myctr", creation: strings.Repeat("a", 16), runner: runner, eng: dockerEngine{},
@@ -116,6 +118,7 @@ func TestExecVerificationDoesNotPromoteUnprovenDockerUID(t *testing.T) {
 }
 
 func TestInspectDetailJoinedWithSentinelIsOperationAbsence(t *testing.T) {
+	t.Parallel()
 	detail := newInspectTargetNotFound("myctr", "inspect output did not contain the requested target")
 	if !isNotFoundForOperation(dockerEngine{}, errors.Join(ErrContainerNotFound, detail), "inspect", "myctr") {
 		t.Fatal("matching inspect detail was not treated as corroborating absence")
@@ -131,6 +134,7 @@ func TestInspectDetailJoinedWithSentinelIsOperationAbsence(t *testing.T) {
 }
 
 func TestTerminateTreatsEmptyAndMismatchedInspectAsAbsent(t *testing.T) {
+	t.Parallel()
 	const appleOther = `[{"id":"other","configuration":{"id":"other","image":{"reference":"alpine"}},"status":{"state":"running"}}]`
 	cases := []struct {
 		name string
@@ -154,6 +158,7 @@ func TestTerminateTreatsEmptyAndMismatchedInspectAsAbsent(t *testing.T) {
 }
 
 func TestPruneDeleteNotFoundIsOperationAndTargetSpecific(t *testing.T) {
+	t.Parallel()
 	targetID := strings.Repeat("a", 64)
 	permission := &cli.CLIError{
 		Binary: "docker", Args: []string{"rm", "--force", targetID}, ExitCode: 1,
@@ -177,6 +182,7 @@ func TestPruneDeleteNotFoundIsOperationAndTargetSpecific(t *testing.T) {
 }
 
 func TestPruneDeleteHonorsSentinelWithoutCLIError(t *testing.T) {
+	t.Parallel()
 	targetID := strings.Repeat("a", 64)
 	r := &followupPruneRunner{deleteErr: ErrContainerNotFound}
 	removed, err := pruneListed(
@@ -212,6 +218,7 @@ func TestExecWorkloadStatuses126And127AreResults(t *testing.T) {
 }
 
 func TestBranchSelectionPrefersExactTargetOverTargetless(t *testing.T) {
+	t.Parallel()
 	targetless := &cli.CLIError{
 		Binary: "container", Args: []string{"rm", "--force"}, ExitCode: 1,
 		Stderr: "permission denied",
@@ -227,6 +234,7 @@ func TestBranchSelectionPrefersExactTargetOverTargetless(t *testing.T) {
 }
 
 func TestOperationAbsencePrefersExactTargetBranches(t *testing.T) {
+	t.Parallel()
 	targetlessAbsence := &cli.CLIError{
 		Binary: "container", Args: []string{"delete", "--force"}, ExitCode: 1,
 		Stderr: "Error: container with ID target not found",
@@ -241,6 +249,7 @@ func TestOperationAbsencePrefersExactTargetBranches(t *testing.T) {
 }
 
 func TestOperationSpecificAbsenceHonorsSentinelWithoutCLIError(t *testing.T) {
+	t.Parallel()
 	err := fmt.Errorf("wrapped: %w", ErrContainerNotFound)
 	if !isNotFoundForOperation(dockerEngine{}, err, "rm", "target") {
 		t.Fatal("operation-specific absence ignored ErrContainerNotFound sentinel")
@@ -248,6 +257,7 @@ func TestOperationSpecificAbsenceHonorsSentinelWithoutCLIError(t *testing.T) {
 }
 
 func TestContainerNotFoundSentinelDoesNotOverrideConflictingBranches(t *testing.T) {
+	t.Parallel()
 	conflicting := errors.Join(ErrContainerNotFound, errors.New("application failed"))
 	if isNotFoundForOperation(dockerEngine{}, conflicting, "rm", "target") ||
 		isNotFoundFor(dockerEngine{}, conflicting) {
@@ -270,6 +280,7 @@ func TestContainerNotFoundSentinelDoesNotOverrideConflictingBranches(t *testing.
 }
 
 func TestProbeStdoutAttachesToMatchingBranch(t *testing.T) {
+	t.Parallel()
 	wrongBranch := &cli.CLIError{
 		Binary: "container", Args: []string{"system", "status"}, ExitCode: 1,
 		Stderr: "container backend is not running",
@@ -306,6 +317,7 @@ func TestProbeStdoutAttachesToMatchingBranch(t *testing.T) {
 }
 
 func TestAppleParseInspectRejectsNullAndInvalidContainerEntries(t *testing.T) {
+	t.Parallel()
 	cases := [][]byte{
 		[]byte("null"),
 		[]byte("[null]"),
@@ -321,6 +333,7 @@ func TestAppleParseInspectRejectsNullAndInvalidContainerEntries(t *testing.T) {
 }
 
 func TestAppleEmptyArrayStillMeansTargetAbsence(t *testing.T) {
+	t.Parallel()
 	_, err := (appleEngine{}).parseInspect([]byte("[]"), "myctr")
 	if err == nil || !errors.Is(err, errInspectTargetNotFound) {
 		t.Fatalf("parseInspect([]) error = %v, want target absence", err)
@@ -328,6 +341,7 @@ func TestAppleEmptyArrayStillMeansTargetAbsence(t *testing.T) {
 }
 
 func TestDockerParseInspectRejectsNonCanonicalID(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"myctr", strings.Repeat("a", 63), strings.Repeat("A", 64)} {
 		data := []byte(fmt.Sprintf(`[{"Id":%q,"Name":"/myctr","State":{"Status":"running"},"Config":{},"NetworkSettings":{}}]`, id))
 		_, err := (dockerEngine{}).parseInspect(data, "myctr")

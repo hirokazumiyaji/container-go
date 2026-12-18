@@ -417,6 +417,7 @@ func TestRunFailurePreservesContainerWithMissingGeneration(t *testing.T) {
 }
 
 func TestRunFailureCleansUpAfterCancel(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	base.imagePresent = true
 	r := &failRunRunner{
@@ -515,6 +516,7 @@ func (w *reuseFailWrapper) Run(ctx context.Context, args ...string) ([]byte, []b
 }
 
 func TestCleanupFailedCreateSkipsDifferentGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := newTestRunner()
 	base.imagePresent = true
@@ -541,6 +543,7 @@ func TestCleanupFailedCreateSkipsDifferentGeneration(t *testing.T) {
 }
 
 func TestCleanupFailedCreateSkipsMissingGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := newTestRunner()
 	base.imagePresent = true
@@ -584,6 +587,7 @@ func TestCleanupFailedCreateSkipsMissingGeneration(t *testing.T) {
 }
 
 func TestCleanupFailedCreateReuseSkipsDifferentGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := newTestRunner()
 	base.imagePresent = true

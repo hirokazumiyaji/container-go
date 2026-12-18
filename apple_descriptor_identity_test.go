@@ -107,6 +107,7 @@ func (r *appleAddressRunner) state() (runImage string, inspectTargets, pullTarge
 }
 
 func TestAppleFixtureUsesImageResourceDescriptor(t *testing.T) {
+	t.Parallel()
 	lookup := (appleEngine{}).parseImageIdentity(appleImageFixture(t), "docker.io/library/redis:7-alpine", "")
 	if !lookup.found() {
 		t.Fatal("realistic Apple image fixture was reported absent")
@@ -328,6 +329,7 @@ func TestAppleIdentitylessAddressInspectIsUnavailableNotNotLocal(t *testing.T) {
 }
 
 func TestApplePrefixedIDIsNotAnImmutableRunReference(t *testing.T) {
+	t.Parallel()
 	prefixed := "sha256:" + appleImageID
 	data := []byte(fmt.Sprintf(`[{"id":%q,"reference":%q,"descriptor":{"digest":%q}}]`, prefixed, prefixed, prefixed))
 	lookup := (appleEngine{}).parseImageIdentity(data, prefixed, "")
@@ -340,6 +342,7 @@ func TestApplePrefixedIDIsNotAnImmutableRunReference(t *testing.T) {
 }
 
 func TestAppleUnprefixedIDRequiresMatchingDescriptor(t *testing.T) {
+	t.Parallel()
 	digest := "sha256:" + appleImageID
 	data := []byte(fmt.Sprintf(`[{"id":%q,"configuration":{"name":"redis:7-alpine","descriptor":{"digest":%q}},"variants":[]}]`, appleImageID, digest))
 	lookup := (appleEngine{}).parseImageIdentity(data, appleImageID, "")
@@ -356,6 +359,7 @@ func TestAppleUnprefixedIDRequiresMatchingDescriptor(t *testing.T) {
 }
 
 func TestApplePrefixedIDWithoutDescriptorFailsClosed(t *testing.T) {
+	t.Parallel()
 	prefixed := "sha256:" + appleImageID
 	data := []byte(fmt.Sprintf(`[{"id":%q,"configuration":{"name":"redis:7-alpine"},"variants":[]}]`, prefixed))
 	lookup := (appleEngine{}).parseImageIdentity(data, "redis:7-alpine", "")
@@ -368,6 +372,7 @@ func TestApplePrefixedIDWithoutDescriptorFailsClosed(t *testing.T) {
 }
 
 func TestDockerImageIDRequiresMatchingVerifiedID(t *testing.T) {
+	t.Parallel()
 	requested := "sha256:" + appleImageID
 	data := []byte(fmt.Sprintf(`[{"Id":"sha256:%064x","RepoDigests":["docker.io/library/redis@sha256:%064x"]}]`, 4, 5))
 	lookup := (dockerEngine{}).parseImageIdentity(data, requested, "")
@@ -383,6 +388,7 @@ func TestDockerImageIDRequiresMatchingVerifiedID(t *testing.T) {
 }
 
 func TestBareDigestIdentityRequiresProvenanceOrVerifiedID(t *testing.T) {
+	t.Parallel()
 	digest := "sha256:4444444444444444444444444444444444444444444444444444444444444444"
 	bare := imageIdentity{reference: digest, digest: digest, pinned: true}
 	repository := imageIdentity{reference: "redis:7-alpine@" + digest, digest: digest, pinned: true}

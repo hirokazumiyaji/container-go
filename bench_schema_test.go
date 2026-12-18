@@ -13,6 +13,7 @@ import (
 )
 
 func TestBenchmarkDocumentationMatchesScenarioPolicy(t *testing.T) {
+	t.Parallel()
 	data := readRepositoryFile(t, filepath.Join("docs", "benchmarks.md"))
 	rows := parseBenchmarkRows(t, data)
 	keys := bench.ScenarioPolicyKeys()
@@ -91,6 +92,7 @@ func TestBenchmarkDocumentationMatchesScenarioPolicy(t *testing.T) {
 }
 
 func TestBenchmarkBaselineProvenanceIsComplete(t *testing.T) {
+	t.Parallel()
 	data := readRepositoryFile(t, filepath.Join("testdata", "benchmark-baseline.json"))
 	var baseline bench.BaselineProvenance
 	if err := json.Unmarshal(data, &baseline); err != nil {
@@ -102,6 +104,7 @@ func TestBenchmarkBaselineProvenanceIsComplete(t *testing.T) {
 }
 
 func TestBenchmarkDocumentationMatchesBaselineFixture(t *testing.T) {
+	t.Parallel()
 	docs := parseBenchmarkRows(t, readRepositoryFile(t, filepath.Join("docs", "benchmarks.md")))
 	var baseline bench.BaselineProvenance
 	if err := json.Unmarshal(readRepositoryFile(t, filepath.Join("testdata", "benchmark-baseline.json")), &baseline); err != nil {

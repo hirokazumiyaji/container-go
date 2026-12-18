@@ -31,6 +31,7 @@ func (r *freshMetadataRunner) Run(_ context.Context, args ...string) ([]byte, []
 }
 
 func TestRefreshesIncompleteEndpointMetadata(t *testing.T) {
+	t.Parallel()
 	runner := &freshMetadataRunner{}
 	ctr := &Container{id: "meta", creation: "0123456789abcdef", runner: runner, eng: appleEngine{}, exposed: []portSpec{{Port: 6379, Proto: "tcp"}}}
 	if _, err := ctr.ContainerIP(context.Background()); err == nil {
@@ -70,6 +71,7 @@ func (r *freshDockerPortRunner) Run(_ context.Context, args ...string) ([]byte, 
 }
 
 func TestRefreshesIncompletePublishedPortMetadata(t *testing.T) {
+	t.Parallel()
 	runner := &freshDockerPortRunner{}
 	ctr := &Container{
 		id:      strings.Repeat("b", 64),
@@ -110,6 +112,7 @@ func (r *freshDockerPruneRunner) Run(_ context.Context, args ...string) ([]byte,
 }
 
 func TestDockerPruneDoesNotForceDeleteRunningCandidate(t *testing.T) {
+	t.Parallel()
 	runner := &freshDockerPruneRunner{}
 	removed, err := pruneWith(context.Background(), runner, dockerEngine{})
 	if err != nil {
@@ -143,6 +146,7 @@ func (r *freshDockerGroupRunner) Run(_ context.Context, args ...string) ([]byte,
 }
 
 func TestDockerPruneReuseGroupAllowsRunningMember(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("c", 64)
 	runner := &freshDockerGroupRunner{uid: uid}
 	removed, err := pruneReuseGroupWith(context.Background(), runner, dockerEngine{}, "integration")

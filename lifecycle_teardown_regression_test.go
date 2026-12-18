@@ -12,6 +12,7 @@ import (
 )
 
 func TestWithAttachOutputRejectsTypedNilWriter(t *testing.T) {
+	t.Parallel()
 	var buf *bytes.Buffer
 	err := WithAttachOutput(buf)(newConfig())
 	var valErr *ValidationError
@@ -656,6 +657,7 @@ func TestStartReattachesWhileStopDrainsWedgedStream(t *testing.T) {
 }
 
 func TestHeldAttachedDoneClosesAfterInternalCompletion(t *testing.T) {
+	t.Parallel()
 	done := make(chan struct{})
 	streamDone := make(chan struct{})
 	returned := make(chan struct{})

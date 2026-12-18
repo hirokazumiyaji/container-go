@@ -81,6 +81,7 @@ func TestImageResolutionSeparatesQueryBudgets(t *testing.T) {
 }
 
 func TestDockerMetadataSeparatesQueryBudgets(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"network", "version"} {
 		t.Run(kind, func(t *testing.T) {
 			cache := newDockerMetadataCache(time.Minute)
@@ -122,6 +123,7 @@ func TestDockerMetadataSeparatesQueryBudgets(t *testing.T) {
 }
 
 func TestDockerMetadataHonorsLongQueryBudget(t *testing.T) {
+	t.Parallel()
 	cache := newDockerMetadataCache(time.Minute)
 	runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 		deadline, _ := ctx.Deadline()
@@ -227,6 +229,7 @@ func TestReuseEnsureSeparatesQueryBudgets(t *testing.T) {
 }
 
 func TestDockerMetadataRejectsExpiredSuccessfulQuery(t *testing.T) {
+	t.Parallel()
 	for _, cache := range []*dockerMetadataCache{nil, newDockerMetadataCache(time.Minute)} {
 		runner := timeoutTestRunner(func(ctx context.Context, _ ...string) ([]byte, []byte, error) {
 			<-ctx.Done()
@@ -240,6 +243,7 @@ func TestDockerMetadataRejectsExpiredSuccessfulQuery(t *testing.T) {
 }
 
 func TestInspectQueryRetryPreservesTerminalErrorPriority(t *testing.T) {
+	t.Parallel()
 	for name, err := range map[string]error{
 		"stopped backend":     errors.Join(ErrSystemNotRunning, context.DeadlineExceeded),
 		"caller cancellation": errors.Join(context.Canceled, context.DeadlineExceeded),

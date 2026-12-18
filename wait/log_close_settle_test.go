@@ -56,6 +56,7 @@ func (s *blockingLogStream) release() {
 }
 
 func TestForLogReturnsWhenCloseDoesNotUnblockRead(t *testing.T) {
+	t.Parallel()
 	stream := newBlockingLogStream("")
 	t.Cleanup(stream.release)
 	target := newFakeTarget()
@@ -73,6 +74,7 @@ func TestForLogReturnsWhenCloseDoesNotUnblockRead(t *testing.T) {
 }
 
 func TestForLogPreservesMatchWhenSettleHitsDeadline(t *testing.T) {
+	t.Parallel()
 	stream := newBlockingLogStream("ready\n")
 	t.Cleanup(stream.release)
 	target := newFakeTarget()
@@ -137,6 +139,7 @@ func (t *cancelThenMatchTarget) FollowLogs(ctx context.Context) (io.ReadCloser, 
 }
 
 func TestForLogRejectsMatchFirstObservedAfterCancel(t *testing.T) {
+	t.Parallel()
 	target := &cancelThenMatchTarget{fakeTarget: newFakeTarget()}
 	err := ForLog("ready").WithStartupTimeout(40*time.Millisecond).WaitUntilReady(context.Background(), target)
 	if err == nil {
@@ -148,6 +151,7 @@ func TestForLogRejectsMatchFirstObservedAfterCancel(t *testing.T) {
 }
 
 func TestNonContextCauseDropsDeadlineButKeepsCLIFailure(t *testing.T) {
+	t.Parallel()
 	if cause := nonContextCause(context.DeadlineExceeded); cause != nil {
 		t.Fatalf("deadline-only cause = %v, want nil", cause)
 	}

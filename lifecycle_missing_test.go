@@ -117,6 +117,7 @@ func dockerMissingFixtureStderr(t *testing.T, operation, target string) string {
 }
 
 func TestLifecycleCommandTargetExtraction(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		command string
 		args    []string
@@ -147,6 +148,7 @@ func TestLifecycleCommandTargetExtraction(t *testing.T) {
 }
 
 func TestAppleLifecycleMissingForms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		operation string

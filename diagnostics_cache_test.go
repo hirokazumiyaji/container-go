@@ -8,6 +8,7 @@ import (
 )
 
 func TestContainerDiagnosticRedactorIsCachedWithoutExtraValues(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{
 		id:        "container-identity",
 		exposed:   []portSpec{{Port: 6379, Proto: "tcp"}},

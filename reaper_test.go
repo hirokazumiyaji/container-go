@@ -234,6 +234,7 @@ func TestReaperSIGKILLDoesNotStageInspectSecrets(t *testing.T) {
 }
 
 func TestReaperSpawnFailuresResetOnEstablishedChildWrite(t *testing.T) {
+	t.Parallel()
 	requirePOSIXShell(t)
 	clock := &fakeReaperClock{now: time.Unix(100, 0)}
 	r := newReaper("unused", "delete")
@@ -326,15 +327,13 @@ func TestReaperGuardsDeleteByCreation(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	r.closeStdin()
-	waitForLogLines(t, logPath, "delete --force "+guarded)
-	// Stale generation must not be deleted; poll briefly to confirm absence.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		data, _ := os.ReadFile(logPath)
-		if strings.Contains(string(data), "delete --force "+stale) {
-			t.Fatal("stale generation was deleted; want guard to skip it")
-		}
-		time.Sleep(50 * time.Millisecond)
+	waitForReaperTestExit(t, r)
+	data, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(data), "delete --force "+guarded) {
+		t.Fatalf("reaper log = %q, want the matching generation deleted", data)
+	}
+	if strings.Contains(string(data), "delete --force "+stale) {
+		t.Fatal("stale generation was deleted; want guard to skip it")
 	}
 }
 
@@ -363,14 +362,13 @@ func TestReaperRejectsLabelValueContainingAssociation(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	r.closeStdin()
-	waitForLogLines(t, logPath, "inspect ctr")
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		data, _ := os.ReadFile(logPath)
-		if strings.Contains(string(data), "delete --force ctr") {
-			t.Fatalf("reaper deleted on label value collision: %q", data)
-		}
-		time.Sleep(50 * time.Millisecond)
+	waitForReaperTestExit(t, r)
+	data, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(data), "inspect ctr") {
+		t.Fatalf("reaper log = %q, want the generation inspected", data)
+	}
+	if strings.Contains(string(data), "delete --force ctr") {
+		t.Fatalf("reaper deleted on label value collision: %q", data)
 	}
 }
 
@@ -551,7 +549,7 @@ func TestReaperSharedEntryIsNotDeletedOnEOF(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.closeStdin()
-	time.Sleep(250 * time.Millisecond)
+	waitForReaperTestExit(t, r)
 	if data, _ := os.ReadFile(logPath); strings.Contains(string(data), "delete --force shared") {
 		t.Fatalf("shared entry was deleted: %q", data)
 	}
@@ -599,6 +597,7 @@ func (*failingReaperStdin) Close() error { return nil }
 // pipe then respawns with only the remaining targets instead of resurrecting
 // a container the caller already deleted.
 func TestReaperUnregisterRemovesEntryWhenRemovalWriteFails(t *testing.T) {
+	t.Parallel()
 	r := newReaper("unused", "delete")
 	r.entries = []reaperEntry{{id: "removed"}, {id: "retained"}}
 	stdin := &failingReaperStdin{}

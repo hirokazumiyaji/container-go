@@ -474,6 +474,7 @@ func TestReuseCreateRechecksContainerAfterFilesCopy(t *testing.T) {
 }
 
 func TestReuseEnsuredObservationRejectsDifferentGeneration(t *testing.T) {
+	t.Parallel()
 	for _, backend := range reuseBackendFixtures() {
 		t.Run(backend.name, func(t *testing.T) {
 			spec := backend.runningSpec()

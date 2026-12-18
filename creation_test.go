@@ -54,6 +54,7 @@ func (g *genRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, er
 }
 
 func TestTerminateRefusesReplacedContainer(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	base.imagePresent = true
 	oldCreation := "aaaaaaaaaaaaaaaa"
@@ -72,6 +73,7 @@ func TestTerminateRefusesReplacedContainer(t *testing.T) {
 }
 
 func TestTerminateDeletesSameGeneration(t *testing.T) {
+	t.Parallel()
 	base := newTestRunner()
 	creation := "cccccccccccccccc"
 	g := &genRunner{fakeRunner: base, inspectJSON: creationInspectJSON("myctr", creation)}

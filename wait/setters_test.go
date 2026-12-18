@@ -11,6 +11,7 @@ import (
 )
 
 func TestStrategySetters(t *testing.T) {
+	t.Parallel()
 	t.Run("HTTP WithPort/WithMethod", func(t *testing.T) {
 		s := ForHTTP("/health").WithPort("8080/tcp").WithMethod(http.MethodPost)
 		if s.port != "8080/tcp" || !s.portSet || s.method != http.MethodPost {
@@ -84,6 +85,7 @@ func TestStrategySetters(t *testing.T) {
 }
 
 func TestForHTTPWithHeadersAndBasicAuth(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Tenant") != "acme" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -115,6 +117,7 @@ func TestForHTTPWithHeadersAndBasicAuth(t *testing.T) {
 }
 
 func TestForHTTPWithCustomClient(t *testing.T) {
+	t.Parallel()
 	var hits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
@@ -137,6 +140,7 @@ func TestForHTTPWithCustomClient(t *testing.T) {
 }
 
 func TestForHTTPWithTLSAndCustomClientUsesHTTPS(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil {
 			t.Error("expected TLS request")

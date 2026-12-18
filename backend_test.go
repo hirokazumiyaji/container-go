@@ -9,6 +9,7 @@ import (
 )
 
 func TestDetectEngineForDefaultsByOS(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		goos, env string
 		want      string
@@ -43,6 +44,7 @@ func TestDetectEngineForDefaultsByOS(t *testing.T) {
 }
 
 func TestValidateBackendEnvPreservesValidSelections(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"", "apple", "docker"} {
 		if err := validateBackendEnv(value); err != nil {
 			t.Errorf("validateBackendEnv(%q): %v", value, err)
@@ -74,6 +76,7 @@ func TestRunSelectsBackendFromEnv(t *testing.T) {
 }
 
 func TestDefaultRunnerBinaryFollowsEngine(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	applyEngineBinary(cfg)

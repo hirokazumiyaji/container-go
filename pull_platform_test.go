@@ -31,6 +31,7 @@ func TestEnsureImagePassesPlatformToPull(t *testing.T) {
 }
 
 func TestEnsureImagePassesPlatformToInspect(t *testing.T) {
+	t.Parallel()
 	f := newDockerTestRunner()
 	f.imagePresent = true
 	cfg := &config{runner: f, eng: dockerEngine{}, pullPolicy: PullNever, platform: "linux/amd64", name: "myctr"}
@@ -257,6 +258,7 @@ func TestDockerKeepsGenericVariantPlatforms(t *testing.T) {
 }
 
 func TestAppleParseImageIdentityPlatform(t *testing.T) {
+	t.Parallel()
 	data := []byte(fmt.Sprintf(`[{"configuration":{"descriptor":{"digest":%q}},"variants":[{"digest":%q,"platform":{"os":"linux","architecture":"arm64"}}]}]`, testImageIdentityOld, testImageIdentityNew))
 	for _, tc := range []struct {
 		platform  string
@@ -279,6 +281,7 @@ func TestAppleParseImageIdentityPlatform(t *testing.T) {
 }
 
 func TestApplePlatformVariantMatchingNormalizesAliases(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		actual    string
@@ -309,6 +312,7 @@ func TestApplePlatformVariantMatchingNormalizesAliases(t *testing.T) {
 }
 
 func TestAppleParseImageIdentityVariantMismatch(t *testing.T) {
+	t.Parallel()
 	// Variant-less image must not satisfy a variant-pinned request.
 	data := []byte(fmt.Sprintf(`[{"configuration":{"descriptor":{"digest":%q}},"variants":[{"digest":%q,"platform":{"os":"linux","architecture":"arm"}}]}]`, testImageIdentityOld, testImageIdentityNew))
 	lookup := (appleEngine{}).parseImageIdentity(data, "", "linux/arm/v7")
@@ -326,6 +330,7 @@ func TestAppleParseImageIdentityVariantMismatch(t *testing.T) {
 }
 
 func TestAppleBareArmelSelectorDefaultsToV6(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		selector  string
@@ -366,6 +371,7 @@ func TestAppleBareArmelSelectorDefaultsToV6(t *testing.T) {
 }
 
 func TestAppleParseImageIdentityNotLocalReasons(t *testing.T) {
+	t.Parallel()
 	// An old ID-only record proves local content but not an addressable
 	// platform variant.
 	idOnly := []byte(fmt.Sprintf(`[{"id":%q,"configuration":{"name":"redis:7-alpine"}}]`, strings.Repeat("a", 64)))
@@ -390,6 +396,7 @@ func TestAppleParseImageIdentityNotLocalReasons(t *testing.T) {
 }
 
 func TestImageExistsRejectsUnreadableInspectOutput(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{appleEngine{}, dockerEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			runner := &contextRaceRunner{stdout: []byte("{not json")}
@@ -408,6 +415,7 @@ func TestImageExistsRejectsUnreadableInspectOutput(t *testing.T) {
 // maps to imageExists. A known-different identity still proves the reference
 // is present; an unreadable payload and a not-local variant do not.
 func TestImageExistsReportsAvailabilityStates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		eng      engine
@@ -467,6 +475,7 @@ func TestImageExistsReportsAvailabilityStates(t *testing.T) {
 }
 
 func TestAppleParseImageIdentityRejectsNullInspectEntry(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{`null`, `[null]`} {
 		lookup := (appleEngine{}).parseImageIdentity([]byte(data), "redis:7-alpine", "")
 		if lookup.availability != imageUnreadable {

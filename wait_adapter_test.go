@@ -23,6 +23,7 @@ func (f waitRunnerFunc) Run(ctx context.Context, args ...string) ([]byte, []byte
 }
 
 func TestWaitTargetBackendStatePolicy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		engine engine
@@ -67,6 +68,7 @@ func TestWaitTargetBackendStatePolicy(t *testing.T) {
 }
 
 func TestWaitTargetReportsUndeclaredDefaultPort(t *testing.T) {
+	t.Parallel()
 	target := waitTarget{c: &Container{}}
 	_, err := target.Endpoint(context.Background(), "")
 	if err == nil {
@@ -78,6 +80,7 @@ func TestWaitTargetReportsUndeclaredDefaultPort(t *testing.T) {
 }
 
 func TestWaitUndeclaredPortErrorRemainsMatchable(t *testing.T) {
+	t.Parallel()
 	target := waitTarget{c: &Container{}}
 	err := wait.ForListeningPort("6379/tcp").
 		WithStartupTimeout(time.Second).
@@ -248,6 +251,7 @@ func newDockerWaitTarget(runner cli.Runner) waitTarget {
 }
 
 func TestWaitTargetContainerPortStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		port string
@@ -331,6 +335,7 @@ func TestWaitTargetContainerPortStatus(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusUsesDeclaredContainerPort(t *testing.T) {
+	t.Parallel()
 	// The published host port (18081) is listening, but the declared
 	// container port (8081) is not. Checking the host port here would
 	// reintroduce exactly the proxy false positive this check prevents.
@@ -357,6 +362,7 @@ func TestWaitTargetContainerPortStatusUsesDeclaredContainerPort(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusSkipsApple(t *testing.T) {
+	t.Parallel()
 	failIfCalled := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
 		t.Fatal("Apple Container must not run a container-side listen check")
 		return nil, nil, nil
@@ -373,6 +379,7 @@ func TestWaitTargetContainerPortStatusSkipsApple(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusPropagatesExecError(t *testing.T) {
+	t.Parallel()
 	execErr := errors.New("temporary exec failure")
 	f := &execRunner{fakeRunner: newTestRunner(), execErr: execErr}
 	target := newDockerWaitTarget(f)
@@ -387,6 +394,7 @@ func TestWaitTargetContainerPortStatusPropagatesExecError(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusFallsBackWhenCheckUnavailable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		execErr error
@@ -426,6 +434,7 @@ func TestWaitTargetContainerPortStatusFallsBackWhenCheckUnavailable(t *testing.T
 }
 
 func TestWaitTargetContainerPortStatusKeepsContextErrorRetryable(t *testing.T) {
+	t.Parallel()
 	f := &execRunner{fakeRunner: newTestRunner()}
 	target := newDockerWaitTarget(f)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -454,6 +463,7 @@ func (t fixedEndpointWaitTarget) State(context.Context) (wait.State, error) {
 }
 
 func TestWaitTargetHostOnlyFallbackWhenCatIsMissing(t *testing.T) {
+	t.Parallel()
 	var lc net.ListenConfig
 	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -483,6 +493,7 @@ func TestWaitTargetHostOnlyFallbackWhenCatIsMissing(t *testing.T) {
 }
 
 func TestWaitTargetClassifiesContainerNotFound(t *testing.T) {
+	t.Parallel()
 	inspectErr := &cli.CLIError{Args: []string{"inspect", "myctr"}, ExitCode: 1, Stderr: `container not found: "myctr"`}
 	runner := waitRunnerFunc(func(_ context.Context, args ...string) ([]byte, []byte, error) {
 		if len(args) > 0 && args[0] == "system" {
@@ -502,6 +513,7 @@ func TestWaitTargetClassifiesContainerNotFound(t *testing.T) {
 }
 
 func TestWaitTargetReturnsUnknownWithInspectError(t *testing.T) {
+	t.Parallel()
 	inspectErr := errors.New("temporary inspect failure")
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
 		return nil, nil, inspectErr
@@ -521,6 +533,7 @@ func TestWaitTargetReturnsUnknownWithInspectError(t *testing.T) {
 // reuse window does not let the final lifecycle check miss a container that
 // stopped while a successful readiness check was running.
 func TestWaitTargetFinalProbeDetectsStopDuringCheck(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -560,6 +573,7 @@ func (t stateDelegatingWaitTarget) State(ctx context.Context) (wait.State, error
 // a struct that only delegates State does not reintroduce a cached final
 // lifecycle observation.
 func TestWrappedWaitTargetKeepsFreshFinalState(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -624,6 +638,7 @@ func TestWaitFailureLogTailUsesImmutableTarget(t *testing.T) {
 }
 
 func TestWaitFailureLogTailReturnsNoLogsWithoutVerifiedTarget(t *testing.T) {
+	t.Parallel()
 	runner := &waitFailureTailRunner{dockerRunner: &dockerRunner{fakeRunner: newTestRunner()}}
 	ctr := &Container{id: "replacement", runner: runner, eng: dockerEngine{}}
 
@@ -643,6 +658,7 @@ func TestWaitFailureLogTailReturnsNoLogsWithoutVerifiedTarget(t *testing.T) {
 }
 
 func TestWaitTargetHealthReadsLifecycleSnapshot(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	responses := []string{
 		`[{"Id":"` + validUID + `","Name":"/myctr","State":{"Status":"running","Health":{"Status":"starting"}}}]`,
@@ -691,6 +707,7 @@ func TestWaitTargetHealthReadsLifecycleSnapshot(t *testing.T) {
 }
 
 func TestWaitTargetHealthRejectsAppleBeforeInspect(t *testing.T) {
+	t.Parallel()
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
 		inspects++
@@ -735,6 +752,7 @@ func TestRunRejectsHealthcheckOnAppleBeforeBackendCalls(t *testing.T) {
 }
 
 func TestWaitTargetMissingHealthcheckIsConfigurationError(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -762,6 +780,7 @@ func TestWaitTargetMissingHealthcheckIsConfigurationError(t *testing.T) {
 }
 
 func TestWaitTargetHealthReinspectingStaleSnapshot(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -818,6 +837,7 @@ func TestWaitTargetHealthReinspectingStaleSnapshot(t *testing.T) {
 }
 
 func TestWaitTargetHealthFreshInspectUsesQueryTimeout(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	queryTimeout := 25 * time.Millisecond
 	runner := waitRunnerFunc(func(ctx context.Context, _ ...string) ([]byte, []byte, error) {
@@ -846,6 +866,7 @@ func TestWaitTargetHealthFreshInspectUsesQueryTimeout(t *testing.T) {
 }
 
 func TestWaitTargetHealthInspectRateStaysAtLifecycleCadence(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -871,6 +892,7 @@ func TestWaitTargetHealthInspectRateStaysAtLifecycleCadence(t *testing.T) {
 }
 
 func TestWaitTargetExecCommandOutput(t *testing.T) {
+	t.Parallel()
 	f := &execRunner{fakeRunner: newTestRunner(), execStdout: "PONG\n"}
 	target := newDockerWaitTarget(f)
 
@@ -890,6 +912,7 @@ func TestWaitTargetExecCommandOutput(t *testing.T) {
 }
 
 func TestWaitTargetExecCommandOutputIsBounded(t *testing.T) {
+	t.Parallel()
 	f := &execRunner{fakeRunner: newTestRunner(), execStdout: strings.Repeat("x", waitExecOutputLimit*2)}
 	target := newDockerWaitTarget(f)
 
@@ -903,6 +926,7 @@ func TestWaitTargetExecCommandOutputIsBounded(t *testing.T) {
 }
 
 func TestForExecOutputMatcherWithWaitTarget(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	runner := waitRunnerFunc(func(_ context.Context, args ...string) ([]byte, []byte, error) {
 		if len(args) > 0 && args[0] == "exec" {
@@ -925,6 +949,7 @@ func TestForExecOutputMatcherWithWaitTarget(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusLoopbackListeners(t *testing.T) {
+	t.Parallel()
 	const (
 		loopbackIPv4 = "0100007F"
 		loopbackIPv6 = "00000000000000000000000001000000"
@@ -996,6 +1021,7 @@ func TestWaitTargetContainerPortStatusLoopbackListeners(t *testing.T) {
 }
 
 func TestWaitTargetContainerPortStatusIgnoresExecStderr(t *testing.T) {
+	t.Parallel()
 	stderr := procNetHeader + procNetLine(6379, "0A")
 	f := &execRunner{
 		fakeRunner: newTestRunner(),
@@ -1019,6 +1045,7 @@ func TestWaitTargetContainerPortStatusIgnoresExecStderr(t *testing.T) {
 }
 
 func TestProcNetLoopbackAddress(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		field string
 		want  bool
@@ -1048,6 +1075,7 @@ func TestProcNetLoopbackAddress(t *testing.T) {
 // forms exceed the bounded window. Registering it would make every log-tail
 // redaction fail instead of protecting the output.
 func TestWaitStrategyDiagnosticValuesFitStreamWindow(t *testing.T) {
+	t.Parallel()
 	huge := strings.Repeat("h", cli.MaxStreamOverlap+1)
 	for name, strategy := range map[string]wait.Strategy{
 		"http header":  wait.ForHTTP("/health").WithHeader("X-Oversized", huge),
@@ -1076,6 +1104,7 @@ func TestWaitStrategyDiagnosticValuesFitStreamWindow(t *testing.T) {
 // strategy still contribute its diagnostic values, so the validation error
 // that quotes them is redacted by the caller's error boundary.
 func TestWithWaitStrategyRecordsSecretsBeforeValidation(t *testing.T) {
+	t.Parallel()
 	const secret = "wait-query-117"
 	cfg := newConfig()
 	err := WithWaitStrategy(wait.ForHTTP("/health?token=" + secret + "&mode=bad value"))(cfg)
@@ -1098,6 +1127,7 @@ func TestWithWaitStrategyRecordsSecretsBeforeValidation(t *testing.T) {
 }
 
 func TestWaitTargetExitStatus(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	tests := []struct {
 		name     string
@@ -1149,6 +1179,7 @@ func TestWaitTargetExitStatus(t *testing.T) {
 }
 
 func TestWaitTargetExitStatusPropagatesInspectError(t *testing.T) {
+	t.Parallel()
 	inspectErr := errors.New("temporary inspect failure")
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
 		return nil, nil, inspectErr
@@ -1163,6 +1194,7 @@ func TestWaitTargetExitStatusPropagatesInspectError(t *testing.T) {
 }
 
 func TestForExitWithWaitTarget(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	tests := []struct {
 		name     string
@@ -1244,6 +1276,7 @@ func TestWaitTargetExecOptionsOutputIsBounded(t *testing.T) {
 }
 
 func TestWaitTargetExecOptionsRejectInvalidValues(t *testing.T) {
+	t.Parallel()
 	f := &execRunner{fakeRunner: newTestRunner()}
 	target := newDockerWaitTarget(f)
 

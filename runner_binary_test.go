@@ -24,6 +24,7 @@ func (m *mockRunner) Run(ctx context.Context, args ...string) ([]byte, []byte, e
 }
 
 func TestWithRunnerValidation(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	err := WithRunner(nil)(cfg)
 	if err == nil {
@@ -36,6 +37,7 @@ func TestWithRunnerValidation(t *testing.T) {
 }
 
 func TestWithRunnerInjected(t *testing.T) {
+	t.Parallel()
 	r := &mockRunner{}
 	cfg := newConfig()
 	if err := WithRunner(r)(cfg); err != nil {
@@ -47,6 +49,7 @@ func TestWithRunnerInjected(t *testing.T) {
 }
 
 func TestWithBinaryValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		path string
@@ -72,6 +75,7 @@ func TestWithBinaryValidation(t *testing.T) {
 }
 
 func TestWithBinaryOverridesDefaultEngineBinary(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	if err := WithBinary("/custom/bin/docker")(cfg); err != nil {
@@ -88,6 +92,7 @@ func TestWithBinaryOverridesDefaultEngineBinary(t *testing.T) {
 }
 
 func TestWithBinaryCombinedWithWithRunner(t *testing.T) {
+	t.Parallel()
 	// Case 1: WithRunner before WithBinary. The configured binary belongs to
 	// the operation, so the caller-owned runner must not be rewritten: it may
 	// be shared with concurrent operations.
@@ -206,6 +211,7 @@ func TestPullWithCustomRunner(t *testing.T) {
 }
 
 func TestPrunePublicOptionValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Nil option
@@ -238,6 +244,7 @@ func TestPrunePublicOptionValidation(t *testing.T) {
 }
 
 func TestPruneWithCustomRunner(t *testing.T) {
+	t.Parallel()
 	r := &mockRunner{
 		runFn: func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 			// Answer the list call in the shape the detected backend parses:
@@ -262,6 +269,7 @@ func TestPruneWithCustomRunner(t *testing.T) {
 }
 
 func TestPruneReuseGroupOptionsValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Nil option
@@ -294,6 +302,7 @@ func TestPruneReuseGroupOptionsValidation(t *testing.T) {
 }
 
 func TestPruneReuseGroupWithCustomRunner(t *testing.T) {
+	t.Parallel()
 	r := &mockRunner{
 		runFn: func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 			// See TestPruneWithCustomRunner: the list shape differs per backend.
@@ -351,6 +360,7 @@ func TestPullAndPruneOrderIndependence(t *testing.T) {
 // errors its own CLI produced, silently degrading not-found, absence and
 // conflict detection.
 func TestConfiguredBinaryKeepsBackendIdentity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		binary string
@@ -382,6 +392,7 @@ func TestConfiguredBinaryKeepsBackendIdentity(t *testing.T) {
 }
 
 func TestUnconfiguredEnginesKeepDefaultBinary(t *testing.T) {
+	t.Parallel()
 	if got := (dockerEngine{}).binary(); got != "docker" {
 		t.Fatalf("docker binary = %q, want docker", got)
 	}
@@ -400,6 +411,7 @@ func TestUnconfiguredEnginesKeepDefaultBinary(t *testing.T) {
 // backend's CLI, which is what Run does for its default runner. Leaving it
 // empty would make ExecRunner fall back to "container" on every backend.
 func TestEffectiveRunnerAppliesEngineBinary(t *testing.T) {
+	t.Parallel()
 	inherited := effectiveRunner(&ExecRunner{}, "", dockerEngine{})
 	er, ok := inherited.(*ExecRunner)
 	if !ok {
@@ -419,6 +431,7 @@ func TestEffectiveRunnerAppliesEngineBinary(t *testing.T) {
 // then panics when the runner is used, so every runner option has to reject it
 // by value.
 func TestRunnerOptionsRejectTypedNil(t *testing.T) {
+	t.Parallel()
 	var typedNil *ExecRunner
 	options := []struct {
 		name string
@@ -442,6 +455,7 @@ func TestRunnerOptionsRejectTypedNil(t *testing.T) {
 }
 
 func TestTypeAliasesUsable(t *testing.T) {
+	t.Parallel()
 	var _ Runner = &ExecRunner{}
 	var _ ExternalRunner = &ExecRunner{}
 	var _ Streamer = &ExecRunner{}
@@ -452,6 +466,7 @@ func TestTypeAliasesUsable(t *testing.T) {
 // own runner is left untouched: the library supports concurrent callers sharing
 // one runner.
 func TestRunStampsEngineIdentity(t *testing.T) {
+	t.Parallel()
 	configured := &ExecRunner{Binary: "/opt/docker-wrapper"}
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
@@ -477,6 +492,7 @@ func TestRunStampsEngineIdentity(t *testing.T) {
 // here would be a data race and would leak one operation's binary into the
 // next.
 func TestRunnerBinaryOptionsDoNotMutateSharedExecRunner(t *testing.T) {
+	t.Parallel()
 	shared := &ExecRunner{Binary: "docker"}
 
 	cfg := newConfig()
@@ -522,6 +538,7 @@ func TestRunnerBinaryOptionsDoNotMutateSharedExecRunner(t *testing.T) {
 
 // effectiveRunner resolves the per-operation binary on a copy as well.
 func TestEffectiveRunnerLeavesCallerRunnerUntouched(t *testing.T) {
+	t.Parallel()
 	shared := &ExecRunner{Binary: "docker", Env: []string{"DOCKER_HOST=tcp://daemon:2375"}}
 
 	resolved := effectiveRunner(shared, "/opt/docker-wrapper", dockerEngine{})
@@ -543,6 +560,7 @@ func TestEffectiveRunnerLeavesCallerRunnerUntouched(t *testing.T) {
 // Concurrent operations share one runner. Applying binary options in parallel
 // must not write to that shared value; run this test with -race.
 func TestSharedRunnerBinaryOptionsConcurrent(t *testing.T) {
+	t.Parallel()
 	shared := &ExecRunner{Binary: "docker"}
 	const workers = 16
 	var wg sync.WaitGroup

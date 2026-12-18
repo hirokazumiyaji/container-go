@@ -95,6 +95,7 @@ func TestClientPruneRedactsDockerTargetDiagnostics(t *testing.T) {
 }
 
 func TestClientPruneReuseGroupRedactsAppleInspectDiagnostics(t *testing.T) {
+	t.Parallel()
 	const group = "private-apple-prune-group"
 	f := newTestRunner()
 	r := &pruneDiagnosticRunner{fakeRunner: f, listOperation: "ls", list: fmt.Sprintf(`[{"id":"private-apple-candidate","configuration":{"labels":{%q:"true",%q:"true",%q:"0123456789abcdef",%q:%q}},"status":{"state":"stopped"}}]`, managedLabel, reuseLabel, creationLabel, reuseGroupLabel, group)}
@@ -136,6 +137,7 @@ func (r canceledPruneDiagnosticRunner) Run(_ context.Context, args ...string) ([
 	return nil, nil, errors.Join(fmt.Errorf("docker %s %s: %w", strings.Join(args, " "), r.group, context.Canceled), &cli.CLIError{Binary: "docker", Args: args, Stderr: "failure at private-cancel-daemon"})
 }
 func TestPruneCancellationRedactsDiagnosticContext(t *testing.T) {
+	t.Parallel()
 	const group = "cancel-secret-group"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -154,6 +156,7 @@ type envPruneDiagnosticRunner struct {
 
 func (r envPruneDiagnosticRunner) ExternalEnv() []string { return r.env }
 func TestPruneRedactsResolvedAndRunnerTargets(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"resolved", "runner"} {
 		t.Run(source, func(t *testing.T) {
 			const host = "private-resolved-daemon"
@@ -181,6 +184,7 @@ func TestPruneRedactsResolvedAndRunnerTargets(t *testing.T) {
 }
 
 func TestPruneAppleListAndDeleteRedaction(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"ls", "delete"} {
 		t.Run(op, func(t *testing.T) {
 			const group = "private-apple-prune-group"
@@ -199,6 +203,7 @@ func TestPruneAppleListAndDeleteRedaction(t *testing.T) {
 }
 
 func TestPruneKeepsDefaultContextDiagnosticText(t *testing.T) {
+	t.Parallel()
 	f := newTestRunner()
 	f.binary = "docker"
 	f.failPrefix = "ps"
@@ -229,6 +234,7 @@ func TestDockerLocalTargetDiagnosticsStayReadable(t *testing.T) {
 }
 
 func TestDockerGenericHostnameDoesNotCorruptDiagnostics(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"docker", "db"} {
 		t.Run(host, func(t *testing.T) {
 			raw := "tcp://" + host + ":2375"
@@ -317,6 +323,7 @@ func TestPruneContextResolutionUsesQueryAndOverallBudgets(t *testing.T) {
 }
 
 func TestDockerLocalTargetCredentialsAreRedacted(t *testing.T) {
+	t.Parallel()
 	const raw = "tcp://private-local-token@localhost:2375"
 	cfg := &config{eng: dockerEngine{host: raw, explicitHost: true}, dockerHost: new(string)}
 	*cfg.dockerHost = raw
@@ -374,6 +381,7 @@ func TestPackagePruneTargetResolutionSharesOverallBudget(t *testing.T) {
 }
 
 func TestExplicitLocalDockerEndpointIsRedacted(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"unix:///home/alice/acme-widgets/docker.sock", "tcp://127.0.0.1:12345"} {
 		cfg := &config{dockerHost: &raw, eng: dockerEngine{host: raw, explicitHost: true}}
 		if got := cfg.diagnosticRedactor().Text("endpoint " + raw); strings.Contains(got, raw) {
@@ -383,6 +391,7 @@ func TestExplicitLocalDockerEndpointIsRedacted(t *testing.T) {
 }
 
 func TestShortDockerHostnameIsBoundaryRedacted(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"finance1", "db"} {
 		raw := "tcp://" + host + ":2375"
 		cfg := &config{eng: dockerEngine{host: raw, explicitHost: true}}
@@ -571,6 +580,7 @@ func TestPruneDiagnosticRedactorIncludesLabelValues(t *testing.T) {
 }
 
 func TestDockerBinaryHostnameRemainsReadable(t *testing.T) {
+	t.Parallel()
 	de := newDockerEngine("tcp://docker:2375", "", "", "")
 	err := cli.WithRedactor(&cli.CLIError{Binary: "docker", Args: []string{"ps"}, Stderr: "daemon docker tcp://docker:2375 failed"}, pruneDiagnosticRedactor(de, nil, "", nil))
 	var commandErr *cli.CLIError
@@ -711,6 +721,7 @@ func TestContainerDiagnosticsIncludeDockerTargetBoundaryValues(t *testing.T) {
 }
 
 func TestWaitQueryValuesAreBoundaryRedacted(t *testing.T) {
+	t.Parallel()
 	cfg := &config{eng: appleEngine{}}
 	if err := WithWaitStrategy(wait.ForHTTP("/healthz?mode=standalone&verbose=1&token=q7v9"))(cfg); err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ func writeStub(t *testing.T, script string) string {
 }
 
 func TestCLIErrorRetainsUnkeyedFieldLayout(t *testing.T) {
+	t.Parallel()
 	err := CLIError{"docker", []string{"version"}, 1, "failed"}
 	if err.Binary != "docker" || err.ExitCode != 1 || err.Stderr != "failed" {
 		t.Fatalf("CLIError = %#v, want the historical four-field layout", err)
@@ -157,6 +158,7 @@ func TestExecRunnerPreservesLargeFailureOutput(t *testing.T) {
 }
 
 func TestExecRunnerPreservesLaunchErrorAndCancellation(t *testing.T) {
+	t.Parallel()
 	r := &ExecRunner{Binary: filepath.Join(t.TempDir(), "missing-cli")}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -277,6 +279,7 @@ func TestExecRunnerPreservesOutputOnContextCancellation(t *testing.T) {
 }
 
 func TestCommandErrorPreservesExitStatusWhenContextExpires(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), "sh", "-c", "exit 7")
 	rawErr := cmd.Run()
 	if rawErr == nil {
@@ -505,6 +508,7 @@ exit 3
 }
 
 func TestCLIErrorIncludesBinaryName(t *testing.T) {
+	t.Parallel()
 	err := &CLIError{Binary: "docker", Args: []string{"run", "--detach"}, ExitCode: 125, Stderr: "conflict"}
 	got := err.Error()
 	if !strings.HasPrefix(got, "docker run --detach:") {
@@ -513,6 +517,7 @@ func TestCLIErrorIncludesBinaryName(t *testing.T) {
 }
 
 func TestCLIErrorDefaultsBinaryToContainer(t *testing.T) {
+	t.Parallel()
 	err := &CLIError{Args: []string{"inspect", "x"}, ExitCode: 1}
 	if !strings.HasPrefix(err.Error(), "container inspect x:") {
 		t.Errorf("Error() = %q", err.Error())
@@ -520,6 +525,7 @@ func TestCLIErrorDefaultsBinaryToContainer(t *testing.T) {
 }
 
 func TestExecRunnerDefaultsToContainerBinary(t *testing.T) {
+	t.Parallel()
 	r := &ExecRunner{}
 	if got := r.binary(); got != "container" {
 		t.Errorf("binary() = %q, want %q", got, "container")
@@ -546,6 +552,7 @@ func TestExecRunnerAppliesCustomEnv(t *testing.T) {
 }
 
 func TestMergeEnvReplacesMatchingKeys(t *testing.T) {
+	t.Parallel()
 	base := []string{"FOO=1", "BAR=2", "BAZ=3"}
 	overrides := []string{"BAR=override", "NEW=value"}
 	got := MergeEnv(base, overrides)
@@ -571,6 +578,7 @@ func TestMergeEnvReplacesMatchingKeys(t *testing.T) {
 }
 
 func TestMergeEnvBareKeyRemovesInheritedEntry(t *testing.T) {
+	t.Parallel()
 	base := []string{"DOCKER_HOST=tcp://daemon-a:2375", "KEEP=1"}
 
 	got := MergeEnv(base, []string{"DOCKER_HOST"})
@@ -594,6 +602,7 @@ func TestMergeEnvBareKeyRemovesInheritedEntry(t *testing.T) {
 }
 
 func TestMergeEnvDeduplicatesAndSkipsMalformedOverrides(t *testing.T) {
+	t.Parallel()
 	base := []string{"FOO=1", "BAR=2"}
 	overrides := []string{"BAR=first", "MALFORMED", "=EMPTY", "BAR=second", "NEW=value"}
 
@@ -646,6 +655,7 @@ var appleProbe = Probe{
 }
 
 func TestClassifyReturnsSystemNotRunningWhenStatusProbeFails(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "XPC connection error"}
 	r := &fakeRunner{results: map[string]fakeResult{
 		"system status": {err: &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}},
@@ -672,6 +682,7 @@ func TestClassifyReturnsSystemNotRunningWhenStatusProbeFails(t *testing.T) {
 }
 
 func TestClassifyPreservesOriginalAndProbeErrorChains(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "permission denied"}
 	probeErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -691,6 +702,7 @@ func TestClassifyPreservesOriginalAndProbeErrorChains(t *testing.T) {
 }
 
 func TestClassifyPreservesCLIAndDeliveryErrors(t *testing.T) {
+	t.Parallel()
 	original := &CLIError{Args: []string{"exec"}, ExitCode: 7, Stderr: "XPC connection error"}
 	writerErr := errors.New("sink failed")
 	joined := errors.Join(original, &OutputError{Stream: "stdout", Err: writerErr})
@@ -710,6 +722,7 @@ func TestClassifyPreservesCLIAndDeliveryErrors(t *testing.T) {
 }
 
 func TestClassifyUsesProbeSpecificHint(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "cannot connect"}
 	probeArgs := []string{"version", "--format", "{{.Server.Version}}"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -730,6 +743,7 @@ func TestClassifyUsesProbeSpecificHint(t *testing.T) {
 }
 
 func TestClassifyKeepsOriginalErrorWhenSystemIsRunning(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"inspect", "x"}, ExitCode: 1, Stderr: "not found"}
 	r := &fakeRunner{results: map[string]fakeResult{
 		"system status": {stdout: "apiserver is running"},
@@ -745,6 +759,7 @@ func TestClassifyKeepsOriginalErrorWhenSystemIsRunning(t *testing.T) {
 }
 
 func TestClassifyPreservesNonLivenessOriginalAndProbeErrors(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "permission denied: image config rejected"}
 	probeErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -765,6 +780,7 @@ func TestClassifyPreservesNonLivenessOriginalAndProbeErrors(t *testing.T) {
 }
 
 func TestClassifyDoesNotCallAmbiguousMissingDaemonDown(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run", "--name", "ctr"}, ExitCode: 1, Stderr: "container not found: ctr"}
 	probeErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -786,6 +802,7 @@ func TestClassifyDoesNotCallAmbiguousMissingDaemonDown(t *testing.T) {
 }
 
 func TestClassifyUsesProbePredicateAndPreservesChains(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"inspect", "ctr"}, ExitCode: 1, Stderr: "command failed"}
 	probeErr := &CLIError{Args: []string{"version"}, ExitCode: 1, Stderr: "transport unavailable"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -806,6 +823,7 @@ func TestClassifyUsesProbePredicateAndPreservesChains(t *testing.T) {
 }
 
 func TestClassifyExplicitProbePredicateOverridesBroadOriginalConfigurationText(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "configuration changed while the command was running"}
 	probeErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -828,6 +846,7 @@ func TestClassifyExplicitProbePredicateOverridesBroadOriginalConfigurationText(t
 // diagnostics that drive that decision must come from the stderr the CLI
 // actually wrote.
 func TestProbeClassificationIgnoresCallerSuppliedArgv(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"tls", "proxy", "certificate", "x509", "ssh", "config", "credential"} {
 		t.Run(name, func(t *testing.T) {
 			orig := &CLIError{
@@ -858,6 +877,7 @@ func TestProbeClassificationIgnoresCallerSuppliedArgv(t *testing.T) {
 // Excluding argv must not exclude real transport diagnostics that reach the
 // same predicates through stderr, joined branches, or captured probe output.
 func TestProbeConfigurationDetectionSurvivesArgvExclusion(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  error
@@ -910,6 +930,7 @@ func TestProbeConfigurationDetectionSurvivesArgvExclusion(t *testing.T) {
 // Wrapper-authored text is library or instrumentation output, not caller
 // argv, so it stays in the collected diagnostics.
 func TestDiagnosticTextKeepsWrapperAndJoinedWording(t *testing.T) {
+	t.Parallel()
 	cliErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "status failed"}
 	text := diagnosticText(fmt.Errorf("runner: %w", errors.Join(
 		fmt.Errorf("probe instrumentation: %w", errors.New("cannot connect to backend")),
@@ -924,6 +945,7 @@ func TestDiagnosticTextKeepsWrapperAndJoinedWording(t *testing.T) {
 }
 
 func TestDefaultProbeUnavailableInspectsCompleteJoinedError(t *testing.T) {
+	t.Parallel()
 	cliErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "status failed"}
 	joined := errors.Join(
 		fmt.Errorf("probe instrumentation: %w", errors.New("cannot connect to the container backend")),
@@ -940,6 +962,7 @@ func TestDefaultProbeUnavailableInspectsCompleteJoinedError(t *testing.T) {
 }
 
 func TestClassifyRejectsProbeConfigurationBeforeExplicitPredicate(t *testing.T) {
+	t.Parallel()
 	diagnostics := []string{
 		"error during connect: x509: certificate signed by unknown authority",
 		"error during connect: tls: failed to verify certificate",
@@ -973,6 +996,7 @@ func TestClassifyRejectsProbeConfigurationBeforeExplicitPredicate(t *testing.T) 
 }
 
 func TestClassifyJoinedProbeConfigurationVetoesJoinedLivenessText(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "command failed"}
 	cliProbeErr := &CLIError{
 		Args: []string{"version"}, ExitCode: 1,
@@ -997,6 +1021,7 @@ func TestClassifyJoinedProbeConfigurationVetoesJoinedLivenessText(t *testing.T) 
 }
 
 func TestClassifyExplicitProbePredicateDoesNotOverrideDefinitiveOriginalFailure(t *testing.T) {
+	t.Parallel()
 	cases := []string{
 		"permission denied while opening the backend endpoint",
 		"invalid context: production does not exist",
@@ -1024,6 +1049,7 @@ func TestClassifyExplicitProbePredicateDoesNotOverrideDefinitiveOriginalFailure(
 }
 
 func TestClassifyPassesThroughNil(t *testing.T) {
+	t.Parallel()
 	if err := Classify(context.Background(), &fakeRunner{}, nil, appleProbe); err != nil {
 		t.Fatalf("Classify(nil) = %v, want nil", err)
 	}
@@ -1063,6 +1089,7 @@ func (r *joinedProbeRunner) Run(_ context.Context, _ ...string) ([]byte, []byte,
 }
 
 func TestClassifyDoesNotProbeKnownOperationTimeout(t *testing.T) {
+	t.Parallel()
 	original := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "command timed out"}
 	operationErr := errors.Join(original, context.DeadlineExceeded)
 	runner := &recordingProbeRunner{err: &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}}
@@ -1085,6 +1112,7 @@ func (timeoutTestError) Error() string { return "typed timeout" }
 func (timeoutTestError) Timeout() bool { return true }
 
 func TestIsOperationTimeoutErrorUsesStructuredEvidence(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  error
@@ -1117,6 +1145,7 @@ func TestIsOperationTimeoutErrorUsesStructuredEvidence(t *testing.T) {
 }
 
 func TestClassifyJoinedProbeConfigurationVetoesLiveness(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "command failed"}
 	liveness := &CLIError{
 		Args: []string{"version"}, ExitCode: 1,
@@ -1139,13 +1168,16 @@ func TestClassifyJoinedProbeConfigurationVetoesLiveness(t *testing.T) {
 }
 
 func TestClassifyProbeTimeoutPreservesExplicitDeadline(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	r := &hangingProbeRunner{
 		started:         make(chan struct{}),
 		afterContextErr: errors.New("transport stopped"),
 	}
+	probe := appleProbe
+	probe.Timeout = 200 * time.Millisecond
 	start := time.Now()
-	err := Classify(context.Background(), r, orig, appleProbe)
+	err := Classify(context.Background(), r, orig, probe)
 	elapsed := time.Since(start)
 	if !errors.Is(err, ErrSystemNotRunning) {
 		t.Fatalf("error = %v, want ErrSystemNotRunning", err)
@@ -1176,13 +1208,16 @@ func (r *definiteErrorAtProbeDeadlineRunner) Run(ctx context.Context, _ ...strin
 }
 
 func TestClassifyDoesNotTreatExpiredProbeContextAsReturnedTimeout(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	probeErr := &CLIError{
 		Args: []string{"system", "status"}, ExitCode: 1,
 		Stderr: "permission denied: configuration cannot be loaded",
 	}
+	probe := appleProbe
+	probe.Timeout = 200 * time.Millisecond
 	start := time.Now()
-	got := Classify(context.Background(), &definiteErrorAtProbeDeadlineRunner{err: probeErr}, orig, appleProbe)
+	got := Classify(context.Background(), &definiteErrorAtProbeDeadlineRunner{err: probeErr}, orig, probe)
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("Classify took %v, want finite probe timeout", elapsed)
 	}
@@ -1195,6 +1230,7 @@ func TestClassifyDoesNotTreatExpiredProbeContextAsReturnedTimeout(t *testing.T) 
 }
 
 func TestClassifyReturnedTimeoutRequiresOnlyTimeoutOrCommandExitCauses(t *testing.T) {
+	t.Parallel()
 	causes := []struct {
 		name  string
 		cause error
@@ -1238,6 +1274,7 @@ func TestClassifyReturnedTimeoutRequiresOnlyTimeoutOrCommandExitCauses(t *testin
 }
 
 func TestClassifyJoinedCLIErrorAndDeadlineUsesTimeoutLiveness(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "command failed"}
 	probeErr := &CLIError{
 		Args: []string{"system", "status"}, ExitCode: 1, Stderr: "probe command timed out",
@@ -1259,6 +1296,7 @@ func TestClassifyJoinedCLIErrorAndDeadlineUsesTimeoutLiveness(t *testing.T) {
 }
 
 func TestClassifyJoinedCLIErrorAndDeadlineStillVetoesNonLiveness(t *testing.T) {
+	t.Parallel()
 	diagnostics := []string{
 		"permission denied while opening the endpoint",
 		"invalid configuration for current context",
@@ -1290,6 +1328,7 @@ func TestClassifyJoinedCLIErrorAndDeadlineStillVetoesNonLiveness(t *testing.T) {
 }
 
 func TestClassifyTimeoutTextVetoesConfigurationAndPermission(t *testing.T) {
+	t.Parallel()
 	diagnostics := []string{
 		"failed to load config",
 		"permission denied",
@@ -1318,6 +1357,7 @@ func TestClassifyTimeoutTextVetoesConfigurationAndPermission(t *testing.T) {
 }
 
 func TestClassifyPreservesCallerCancellationDuringPredicate(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	probeErr := &CLIError{
 		Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error",
@@ -1345,6 +1385,7 @@ func TestClassifyPreservesCallerCancellationDuringPredicate(t *testing.T) {
 }
 
 func TestClassifyRespectsCallerCancel(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	r := &hangingProbeRunner{started: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1373,6 +1414,7 @@ func (r *successfulCancelingProbeRunner) Run(context.Context, ...string) ([]byte
 }
 
 func TestClassifyCallerCancellationAfterSuccessfulProbeWins(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	ctx, cancel := context.WithCancel(context.Background())
 	got := Classify(ctx, &successfulCancelingProbeRunner{cancel: cancel}, orig, appleProbe)
@@ -1385,6 +1427,7 @@ func TestClassifyCallerCancellationAfterSuccessfulProbeWins(t *testing.T) {
 }
 
 func TestClassifyPreservesOriginalWhenParentCancelsDuringProbe(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "boom"}
 	r := &hangingProbeRunner{started: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1406,6 +1449,7 @@ func TestClassifyPreservesOriginalWhenParentCancelsDuringProbe(t *testing.T) {
 }
 
 func TestClassifyDoesNotAddSystemDownAfterPredicateCancellation(t *testing.T) {
+	t.Parallel()
 	orig := &CLIError{Args: []string{"run"}, ExitCode: 1, Stderr: "command failed"}
 	probeErr := &CLIError{Args: []string{"system", "status"}, ExitCode: 1, Stderr: "XPC connection error"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1434,6 +1478,7 @@ func TestClassifyDoesNotAddSystemDownAfterPredicateCancellation(t *testing.T) {
 }
 
 func TestIsCommandExit(t *testing.T) {
+	t.Parallel()
 	if !IsCommandExit(&CLIError{Args: []string{"exec"}, ExitCode: 1}) {
 		t.Error("CLIError should be a command exit")
 	}
@@ -1467,6 +1512,7 @@ func TestExecRunnerCLIErrorReportsIdentity(t *testing.T) {
 // Without an identity the executable names the backend, which is the
 // historical behaviour for a runner that runs the backend's own CLI.
 func TestExecRunnerIdentityDefaultsToBinary(t *testing.T) {
+	t.Parallel()
 	if got := (&ExecRunner{Binary: "/usr/local/bin/docker"}).identity(); got != "/usr/local/bin/docker" {
 		t.Fatalf("identity = %q, want the executable", got)
 	}
@@ -1476,6 +1522,7 @@ func TestExecRunnerIdentityDefaultsToBinary(t *testing.T) {
 }
 
 func TestCollectNonCLIThroughNestedWrappers(t *testing.T) {
+	t.Parallel()
 	cliErr := &CLIError{Binary: "docker", Args: []string{"inspect", "missing"}, ExitCode: 1}
 	veto := errors.New("TLS certificate rejected")
 	err := fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", errors.Join(cliErr, veto)))
@@ -1486,6 +1533,7 @@ func TestCollectNonCLIThroughNestedWrappers(t *testing.T) {
 }
 
 func TestClassificationBranchesDeduplicateStdoutWrappers(t *testing.T) {
+	t.Parallel()
 	failure := &CLIError{Binary: "docker", Args: []string{"inspect", "missing"}, ExitCode: 1}
 	branches := ClassificationBranches(errors.Join(failure, WithStdout(failure, "diagnostic")), "docker")
 	if len(branches) != 1 || branches[0].Stdout != "diagnostic" {
@@ -1494,6 +1542,7 @@ func TestClassificationBranchesDeduplicateStdoutWrappers(t *testing.T) {
 }
 
 func TestClassificationBranchesRecognizeRedactedCLILeaf(t *testing.T) {
+	t.Parallel()
 	failure := &CLIError{Binary: "docker", Args: []string{"inspect", "missing"}, ExitCode: 1, Stderr: "Error: No such container: missing"}
 	safe := WithRedactor(failure, NewRedactor("private-target"))
 	if branches := CollectNonCLIErrorBranches(safe); len(branches) != 0 {
@@ -1505,6 +1554,7 @@ func TestClassificationBranchesRecognizeRedactedCLILeaf(t *testing.T) {
 }
 
 func TestClassificationBranchesPreserveRedactedJoin(t *testing.T) {
+	t.Parallel()
 	first := &CLIError{Binary: "docker", Args: []string{"inspect", "missing"}, ExitCode: 1, Stderr: "No such container: missing"}
 	second := &CLIError{Binary: "docker", Args: []string{"inspect", "private-target"}, ExitCode: 1, Stderr: "permission denied private-target"}
 	veto := errors.New("TLS certificate verification failed private-target")
@@ -1533,6 +1583,7 @@ func TestClassificationBranchesPreserveRedactedJoin(t *testing.T) {
 }
 
 func TestProbeRelevantErrorMatchesRedactedOperation(t *testing.T) {
+	t.Parallel()
 	probe := Probe{Binary: "docker", Args: []string{"inspect", "private-target"}}
 	unrelated := &CLIError{Binary: "docker", Args: []string{"run"}, ExitCode: 1}
 	failure := &CLIError{Binary: "docker", Args: probe.Args, ExitCode: 1, Stderr: "private-target failed"}
@@ -1559,6 +1610,7 @@ func TestProbeRelevantErrorMatchesRedactedOperation(t *testing.T) {
 }
 
 func TestCommandErrorPreservesWaitDelayContext(t *testing.T) {
+	t.Parallel()
 	err := commandError(context.Background(), "backend-wrapper", "docker", []string{"inspect", "target"}, nil, []byte(strings.Repeat("secret-fragment", maxStderr)), exec.ErrWaitDelay)
 	if !errors.Is(err, exec.ErrWaitDelay) || err.Error() != "backend-wrapper inspect target: "+exec.ErrWaitDelay.Error() {
 		t.Fatalf("error = %v, want safe command context and WaitDelay only", err)
@@ -1566,6 +1618,7 @@ func TestCommandErrorPreservesWaitDelayContext(t *testing.T) {
 }
 
 func TestCommandErrorCancellationRaceDoesNotDuplicateDiagnostic(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), "sh", "-c", "exit 7")
 	exitErr := cmd.Run()
 	ctx, cancel := context.WithCancel(context.Background())

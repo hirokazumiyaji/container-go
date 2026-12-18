@@ -151,6 +151,7 @@ func waitContractFactories() []waitContractFactory {
 }
 
 func TestBuiltInWaitContextErrorMatrix(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		strategy   time.Duration
@@ -284,6 +285,7 @@ func (r *waitContractStartedErrorReadCloser) Read([]byte) (int, error) {
 func (*waitContractStartedErrorReadCloser) Close() error { return nil }
 
 func TestWaitErrorRetainsLastTransientCause(t *testing.T) {
+	t.Parallel()
 	factories := []waitContractFactory{
 		{
 			name: "listening-port",
@@ -436,6 +438,7 @@ func (t *waitDiagnosticTarget) ExecCommand(context.Context, []string) (int, erro
 }
 
 func TestCallerTerminationDoesNotOutliveDiagnosticProbe(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		make    func() Strategy

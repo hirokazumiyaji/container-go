@@ -20,6 +20,7 @@ func flagValues(args []string, flag string) []string {
 }
 
 func TestWithDNSValidation(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithDNS("1.1.1.1", "2001:4860:4860::8888")(cfg); err != nil {
 		t.Fatalf("WithDNS: %v", err)
@@ -48,6 +49,7 @@ func TestWithDNSValidation(t *testing.T) {
 }
 
 func TestWithStopSignalValidation(t *testing.T) {
+	t.Parallel()
 	for _, signal := range []string{
 		"SIGTERM", "TERM", "SIGKILL", "KILL", "SIGUSR1", "9", "34", "64",
 		"SIGRTMIN", "SIGRTMIN+3", "RTMIN+15", "SIGRTMAX-1", "RTMAX-14", "RTMAX",
@@ -99,6 +101,7 @@ func TestRunOptionValidationPrecedesCLI(t *testing.T) {
 // Both engines receive the shared run flags; only Docker accepts a
 // stop signal, which Apple rejects during its capability check.
 func TestRunOptionArgvBuilders(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []struct {
 		name string
 		eng  engine

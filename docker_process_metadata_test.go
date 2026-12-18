@@ -210,6 +210,7 @@ func TestPackageReuseAttachSharesDockerMetadata(t *testing.T) {
 }
 
 func TestDockerDefaultNetworkUsesInspectPlatform(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		platform string
 		want     string
@@ -469,6 +470,7 @@ func TestDockerContextLookupKeepsValueFromCancellationIgnoringRunner(t *testing.
 }
 
 func TestDockerContextCacheKeyIncludesEnvironmentAndBinary(t *testing.T) {
+	t.Parallel()
 	base := &cli.ExecRunner{Binary: "/bin/docker", Identity: "docker", Env: []string{"DOCKER_HOST=tcp://daemon-a:2375"}}
 	key := dockerContextCacheKey(base, "ctx")
 	for name, other := range map[string]*cli.ExecRunner{

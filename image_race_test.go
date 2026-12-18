@@ -11,6 +11,7 @@ import (
 // that promotion so -race can observe the write if Image still reads the field
 // directly.
 func TestContainerImageRaceFreeAcrossIdentityRemember(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{id: "myctr", runner: newTestRunner(), eng: appleEngine{}}
 	info := &engineInfo{image: "redis:7-alpine", labels: map[string]string{}}
 
@@ -42,6 +43,7 @@ func TestContainerImageRaceFreeAcrossIdentityRemember(t *testing.T) {
 // Shared copies the handle's image identity too, so it must take the same lock
 // as an identity promotion.
 func TestSharedImageRaceFreeAcrossIdentityRemember(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{id: "myctr", runner: newTestRunner(), eng: appleEngine{}}
 	info := &engineInfo{image: "redis:7-alpine", labels: map[string]string{}}
 

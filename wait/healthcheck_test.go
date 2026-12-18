@@ -41,6 +41,7 @@ func (t *healthSequenceTarget) callCount() int {
 }
 
 func TestForHealthcheckWaitsForHealthy(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthStarting, HealthStarting, HealthHealthy)
 
 	err := ForHealthcheck().
@@ -56,6 +57,7 @@ func TestForHealthcheckWaitsForHealthy(t *testing.T) {
 }
 
 func TestForHealthcheckDefaultPollDetectsHealthy(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthStarting, HealthHealthy)
 
 	err := ForHealthcheck().
@@ -67,6 +69,7 @@ func TestForHealthcheckDefaultPollDetectsHealthy(t *testing.T) {
 }
 
 func TestForHealthcheckFailsWhenUnhealthy(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthStarting, HealthUnhealthy)
 
 	start := time.Now()
@@ -92,6 +95,7 @@ func TestForHealthcheckFailsWhenUnhealthy(t *testing.T) {
 }
 
 func TestForHealthcheckWithFailOnUnhealthyFalseWaitsForRecovery(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthStarting, HealthUnhealthy, HealthUnhealthy, HealthHealthy)
 
 	err := ForHealthcheck().
@@ -108,6 +112,7 @@ func TestForHealthcheckWithFailOnUnhealthyFalseWaitsForRecovery(t *testing.T) {
 }
 
 func TestForHealthcheckWithFailOnUnhealthyFalseTimesOut(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthUnhealthy)
 
 	start := time.Now()
@@ -131,6 +136,7 @@ func TestForHealthcheckWithFailOnUnhealthyFalseTimesOut(t *testing.T) {
 }
 
 func TestForHealthcheckWithFailOnUnhealthyTrueFailsImmediately(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthUnhealthy)
 
 	err := ForHealthcheck().
@@ -150,6 +156,7 @@ func TestForHealthcheckWithFailOnUnhealthyTrueFailsImmediately(t *testing.T) {
 }
 
 func TestForHealthcheckRejectsMissingHealthcheck(t *testing.T) {
+	t.Parallel()
 	target := newHealthSequenceTarget(HealthNone)
 
 	err := ForHealthcheck().
@@ -174,6 +181,7 @@ func TestForHealthcheckRejectsMissingHealthcheck(t *testing.T) {
 }
 
 func TestForHealthcheckRejectsUnsupportedTargetBeforeTargetCalls(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 
 	err := ForHealthcheck().
@@ -191,6 +199,7 @@ func TestForHealthcheckRejectsUnsupportedTargetBeforeTargetCalls(t *testing.T) {
 }
 
 func TestRequiresHealthcheck(t *testing.T) {
+	t.Parallel()
 	healthcheck := ForHealthcheck()
 	if !RequiresHealthcheck(healthcheck) {
 		t.Error("RequiresHealthcheck(ForHealthcheck()) = false")

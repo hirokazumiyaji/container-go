@@ -23,6 +23,7 @@ func httpTargetFor(server *httptest.Server) *fakeTarget {
 }
 
 func TestForHTTPWithStatusCode(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if hits.Add(1) < 2 {
@@ -47,6 +48,7 @@ func TestForHTTPWithStatusCode(t *testing.T) {
 }
 
 func TestForHTTPWithStatusCodeRejectsOtherStatus(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -69,6 +71,7 @@ func TestForHTTPWithStatusCodeRejectsOtherStatus(t *testing.T) {
 }
 
 func TestForHTTPStatusSettersReplaceEachOther(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -102,6 +105,7 @@ func TestForHTTPStatusSettersReplaceEachOther(t *testing.T) {
 }
 
 func TestForHTTPWithStatusCodeValidation(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{-1, 0, 99, 600} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			err := ForHTTP("/").
@@ -120,6 +124,7 @@ func TestForHTTPWithStatusCodeValidation(t *testing.T) {
 }
 
 func TestForHTTPWithBody(t *testing.T) {
+	t.Parallel()
 	payload := []byte(`{"ready":true}`)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +165,7 @@ func TestForHTTPWithBody(t *testing.T) {
 }
 
 func TestForHTTPWithBodySetter(t *testing.T) {
+	t.Parallel()
 	strategy := ForHTTP("/").WithBody([]byte("payload"))
 	if !strategy.bodySet || string(strategy.body) != "payload" {
 		t.Fatalf("body = %q set = %v", strategy.body, strategy.bodySet)
@@ -178,6 +184,7 @@ func TestForHTTPWithBodySetter(t *testing.T) {
 }
 
 func TestForHTTPWithBodyClonesCallerSlice(t *testing.T) {
+	t.Parallel()
 	body := []byte("payload")
 	strategy := ForHTTP("/").WithBody(body)
 	body[0] = 'X'
@@ -187,6 +194,7 @@ func TestForHTTPWithBodyClonesCallerSlice(t *testing.T) {
 }
 
 func TestForHTTPWithBodyValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		body []byte

@@ -21,6 +21,7 @@ func (r *appleVariantsDefaultRunner) Run(ctx context.Context, args ...string) ([
 }
 
 func TestEmptyPlatformSelectorIsUnconstrainedBeforeVariantMatching(t *testing.T) {
+	t.Parallel()
 	if !platformSelectorMatches("", "malformed/platform/metadata/extra") {
 		t.Fatal("empty platform selector was constrained by malformed actual metadata")
 	}

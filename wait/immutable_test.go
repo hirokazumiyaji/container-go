@@ -12,6 +12,7 @@ import (
 // Builders return a derived strategy. They must not touch the receiver so a
 // base strategy can be shared by parallel callers.
 func TestStrategyBuildersDoNotMutateReceiver(t *testing.T) {
+	t.Parallel()
 	t.Run("HTTP", func(t *testing.T) {
 		base := ForHTTP("/health")
 		derived := base.WithPort("8080/tcp").
@@ -117,6 +118,7 @@ func TestStrategyBuildersDoNotMutateReceiver(t *testing.T) {
 // The header map is part of the value: a derived strategy must not alias the
 // caller's map or another derived strategy's map.
 func TestHTTPWithHeadersCopiesMap(t *testing.T) {
+	t.Parallel()
 	caller := map[string]string{"X-Tenant": "acme"}
 	base := ForHTTP("/health")
 	derived := base.WithHeaders(caller)
@@ -139,6 +141,7 @@ func TestHTTPWithHeadersCopiesMap(t *testing.T) {
 // The command slice belongs to the strategy: mutating the caller's slice must
 // not reconfigure the strategy.
 func TestForExecCopiesCommand(t *testing.T) {
+	t.Parallel()
 	cmd := []string{"probe", "--flag"}
 	strategy := ForExec(cmd)
 	cmd[0] = "mutated"
@@ -151,6 +154,7 @@ func TestForExecCopiesCommand(t *testing.T) {
 // The composite owns its child slice: replacing an element of the caller's
 // slice must not change the composite.
 func TestForAllAndForAnyCopyStrategySlice(t *testing.T) {
+	t.Parallel()
 	original := ForHTTP("/health")
 	strategies := []Strategy{original}
 
@@ -170,6 +174,7 @@ func TestForAllAndForAnyCopyStrategySlice(t *testing.T) {
 // returned copies this raced on the strategy fields and on the header map,
 // which could panic with "concurrent map writes".
 func TestStrategyBuildersConcurrent(t *testing.T) {
+	t.Parallel()
 	httpBase := ForHTTP("/health")
 	execBase := ForExec([]string{"probe"})
 	logBase := ForLog("ready")
@@ -229,6 +234,7 @@ func TestStrategyBuildersConcurrent(t *testing.T) {
 // New builders added for issue #343 follow the same copy-on-write contract as
 // the original strategies.
 func TestNewStrategyBuildersDoNotMutateReceiver(t *testing.T) {
+	t.Parallel()
 	t.Run("Func", func(t *testing.T) {
 		base := ForFunc(func(context.Context, Target) error { return nil })
 		derived := base.WithStartupTimeout(time.Second).
@@ -306,6 +312,7 @@ func TestNewStrategyBuildersDoNotMutateReceiver(t *testing.T) {
 }
 
 func TestNewStrategyBuildersConcurrent(t *testing.T) {
+	t.Parallel()
 	funcBase := ForFunc(func(context.Context, Target) error { return nil })
 	sqlBase := ForSQL("5432/tcp", fakeSQLDriverName, func(string, int) string { return "dsn" })
 	execBase := ForExec([]string{"probe"})

@@ -12,6 +12,7 @@ import (
 )
 
 func TestForHTTPResponseMatcherAcceptsBody(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"UP"}`)
 	}))
@@ -33,6 +34,7 @@ func TestForHTTPResponseMatcherAcceptsBody(t *testing.T) {
 }
 
 func TestForHTTPResponseMatcherRetriesRejectedBody(t *testing.T) {
+	t.Parallel()
 	var probes atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if probes.Add(1) == 1 {
@@ -95,6 +97,7 @@ func newResponseClient(bodySize int, status int, bodies *[]*responseBody) *http.
 }
 
 func TestForHTTPResponseMatcherReadIsBounded(t *testing.T) {
+	t.Parallel()
 	const bodySize = 8 << 20
 	var bodies []*responseBody
 	client := newResponseClient(bodySize, http.StatusOK, &bodies)
@@ -130,6 +133,7 @@ func TestForHTTPResponseMatcherReadIsBounded(t *testing.T) {
 }
 
 func TestForHTTPResponseMatcherSkipsRejectedStatus(t *testing.T) {
+	t.Parallel()
 	const bodySize = 8 << 20
 	var bodies []*responseBody
 	client := newResponseClient(bodySize, http.StatusServiceUnavailable, &bodies)
@@ -166,6 +170,7 @@ func TestForHTTPResponseMatcherSkipsRejectedStatus(t *testing.T) {
 }
 
 func TestForHTTPResponseMatcherAcceptsPrefixWithoutWaitingForRemainder(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "UP")
 		w.(http.Flusher).Flush()

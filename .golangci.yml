@@ -10,6 +10,7 @@ linters:
     - errorlint
     - exhaustive
     - fatcontext
+    - gocyclo
     - gocritic
     - nilerr
     - nilnesserr
@@ -30,6 +31,12 @@ linters:
       # A switch that names a default case deliberately handles the unlisted
       # values; this only reports switches that silently fall through.
       default-signifies-exhaustive: true
+    gocyclo:
+      # Ratchet: this equals the highest cyclomatic complexity remaining in
+      # the tree (createEnvFileContext at 66 after splitting
+      # cleanupEnvFileAt and (*Container).execute). Lower it as the remaining
+      # outliers are split; new or edited functions must not exceed it.
+      min-complexity: 66
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -38,3 +45,4 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+          - gocyclo

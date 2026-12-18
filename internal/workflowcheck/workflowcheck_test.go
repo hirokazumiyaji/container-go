@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -463,6 +464,30 @@ func TestGolangciBuildTagsMatchMakefileCommand(t *testing.T) {
 	if tags := golangciBuildTags(t); !slices.Contains(tags, tag) {
 		t.Errorf(".golangci.yml: run.build-tags = %v, want it to contain %q from the Makefile VET_INTEGRATION command",
 			tags, tag)
+	}
+}
+
+// gocyclo is a ratchet pinned to the highest remaining cyclomatic complexity
+// (createEnvFileContext at 66 after splitting cleanupEnvFileAt and execute).
+const wantGocycloMinComplexity = 66
+
+func TestGolangciEnablesGocycloRatchet(t *testing.T) {
+	text := strings.Join(readLines(t, filepath.Join(workflowDir, "..", "..", ".golangci.yml")), "\n")
+	enable := regexp.MustCompile(`(?m)^linters:\n(?:.*\n)*?  enable:\n((?:    - \S+\n)+)`).FindStringSubmatch(text)
+	if enable == nil || !strings.Contains(enable[1], "- gocyclo\n") {
+		t.Error(".golangci.yml: gocyclo is not enabled in linters.enable")
+	}
+	match := regexp.MustCompile(`(?m)^    gocyclo:\n(?:      #.*\n)*      min-complexity: (\d+)\s*$`).FindStringSubmatch(text)
+	if match == nil {
+		t.Fatal(".golangci.yml: gocyclo min-complexity is not configured under linters.settings.gocyclo")
+	}
+	threshold, err := strconv.Atoi(match[1])
+	if err != nil {
+		t.Fatalf(".golangci.yml: gocyclo min-complexity %q is not an integer: %v", match[1], err)
+	}
+	if threshold != wantGocycloMinComplexity {
+		t.Errorf(".golangci.yml: gocyclo min-complexity = %d, want pinned ratchet %d; update both only when the highest remaining complexity drops",
+			threshold, wantGocycloMinComplexity)
 	}
 }
 

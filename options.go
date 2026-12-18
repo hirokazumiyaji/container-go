@@ -20,8 +20,36 @@ import (
 // Option configures Run.
 type Option func(*config) error
 
-// Runner executes one backend CLI invocation.
+// Runner executes one backend CLI invocation. A runner that implements only
+// Run remains valid: ExecTo and LogsTo fall back to buffering its returned
+// output, while WithExecStdin rejects it with ErrUnsupportedCapability.
+// FollowLogs and the follow-log methods require Streamer, and
+// CopyFileFromContainer rejects a runner without WriterRunner with
+// ErrCopyFileFromContainerUnsupported. Implement WriterRunner and StdinRunner
+// directly (or embed ExecRunner) to add streaming output and stdin support.
 type Runner = cli.Runner
+
+// WriterRunner is the optional streaming extension of Runner. RunTo writes
+// directly to the supplied sinks, so a caller can keep a fixed-size view
+// without first materializing the complete CLI output. The returned
+// RunnerOutputStats reports the bytes written to each stream and truncation;
+// a sink failure must be returned from RunTo, joined with any terminal CLI
+// error, even when the child exits successfully. ExecRunner implements this
+// interface, and a custom runner can either implement it directly or embed
+// ExecRunner to inherit it.
+type WriterRunner = cli.WriterRunner
+
+// StdinRunner is the optional stdin extension of Runner. RunWithStdin follows
+// the WriterRunner output contract and additionally feeds stdin to the child.
+// A non-EOF failure from the caller's reader is returned with the command
+// result even when the implementation reports only a terminal command error;
+// the library observes reads from the reader it supplies.
+// ExecRunner implements this interface, and a custom runner can either
+// implement it directly or embed ExecRunner to inherit it. A runner that
+// cannot own the child's standard input must not implement this interface;
+// WithExecStdin rejects a runner without this capability with
+// ErrUnsupportedCapability before the backend is invoked.
+type StdinRunner = cli.StdinRunner
 
 // ExecRunner executes backend CLI commands as child processes.
 type ExecRunner = cli.ExecRunner

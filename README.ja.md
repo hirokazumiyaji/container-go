@@ -238,8 +238,8 @@ stdout と stderr に同じ比較可能な writer 値（通常は同じポイン
 `WithExecStdin(r)` は `r` を exec した process の stdin へ接続し、`exec -i` を付与します。
 `psql`、`mysql`、`redis-cli --pipe` へ一時ファイルなしで dump を流し込めます。
 nil または typed-nil の reader は `*ValidationError` で拒否します。runner は
-`ExecRunner`(およびそれを embed する wrapper)が実装する任意の stdin capability を
-満たす必要があり、満たさない場合は backend を起動する前に
+`StdinRunner` を直接実装するか、`ExecRunner` を embed して継承する必要があり、
+満たさない場合は backend を起動する前に
 `ErrUnsupportedCapability` を返します。
 command の終了時または context 取消時は child の stdin pipe を閉じ、
 `io.Closer` を実装する reader も閉じ、その copy を短い猶予だけ待ちます。
@@ -248,6 +248,19 @@ command の終了時または context 取消時は child の stdin pipe を閉�
 Closable でない reader の Read を中断できないため、EOF に達するか `Close` で
 pending Read が解除される入力を渡してください。blocked な reader は read が
 戻るまで copy goroutine だけを残し、child は terminate され reap されます。
+カスタム runner は任意の `WriterRunner` と `StdinRunner` 拡張を実装できます。
+これらは `RunTo` と `RunWithStdin` を宣言し、その戻り値の `RunnerOutputStats` は
+stream ごとのバイト数と truncation を表します。これは combined 出力を表す
+`OutputStats` とは別の型です。`Runner` だけを
+実装する runner も buffered 操作では引き続き動作し、`ExecTo` と `LogsTo` は
+`Run` の戻り値をバッファする fallback を使います。`WithExecStdin` は
+`ErrUnsupportedCapability` を返します。`FollowLogs` とその他の follow-log
+method は `Streamer` を要求し、実装しない場合は失敗します。
+`CopyFileFromContainer` は `WriterRunner` を実装しない runner に対して
+`ErrCopyFileFromContainerUnsupported` で fail closed します。
+`ExecRunner` を embed するとすべての任意 capability を継承します。ライブラリは
+渡した stdin reader の read を観測するため、カスタム `StdinRunner` が command の
+終端 error だけを返しても非 EOF の reader failure は保持されます。
 bounded reader は `Truncated() bool` を提供し、保持したデータを返した後の
 terminal read error が `ErrOutputTruncated` になります。backend の
 infrastructure、cancellation、launch、missing-container エラー時も
@@ -1527,10 +1540,11 @@ reuse 系の option を含みます。
 `LogsWithOptions`、`OutputStats`、`TruncationReporter`、`Streamer`、
 `ErrOutputTruncated`。詳細は「出力の契約」を参照してください。
 
-**Runner と CLI 注入** — `Runner`、`ExecRunner`、`ExternalRunner`、
-`WithRunner`、`WithBinary`、`WithRunTimeout`、`WithProbeTimeout`、
-`WithDockerHost`、`WithDockerConfig`、`WithAttachOutput`、
-`WithReuseAttachTimeout`、`WithReusePollInterval`。
+**Runner と CLI 注入** — `Runner`、`WriterRunner`、`StdinRunner`、
+`RunnerOutputStats`、`ExecRunner`、`ExternalRunner`、`WithRunner`、
+`WithBinary`、`WithRunTimeout`、`WithProbeTimeout`、`WithDockerHost`、
+`WithDockerConfig`、`WithAttachOutput`、`WithReuseAttachTimeout`、
+`WithReusePollInterval`。
 
 **Inspect** — `InspectInfo` と、それが返す `PortBinding`。
 

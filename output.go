@@ -31,6 +31,14 @@ type OutputStats struct {
 	Truncated bool
 }
 
+// RunnerOutputStats describes the per-stream output observed by
+// WriterRunner.RunTo and StdinRunner.RunWithStdin. The counts include bytes
+// that a caller-supplied writer subsequently discarded, and Truncated reports
+// whether either stream was truncated by a caller-supplied writer. It is
+// distinct from OutputStats, which reports the combined streaming result of
+// ExecTo and LogsTo.
+type RunnerOutputStats = cli.OutputStats
+
 const boundedChunkSize = 32 * 1024
 
 // boundedBuffer retains the first limit bytes while allowing writers to

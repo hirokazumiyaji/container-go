@@ -80,7 +80,7 @@ func isCopyOutTarRejection(err error) bool {
 // terminating the stream after it rejected the archive, rather than by the
 // backend CLI failing on its own.
 func copyOutAbortArtifact(err error) bool {
-	return cli.IsOutputError(err) || errors.Is(err, context.Canceled)
+	return cli.IsOutputError(err) || errors.Is(err, context.Canceled) || errors.Is(err, io.ErrClosedPipe)
 }
 
 // extractCopyFileFromTar writes the single regular-file entry of a tar stream

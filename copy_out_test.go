@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -233,6 +234,45 @@ func TestCopyFileFromContainerRejectsExtraTarEntry(t *testing.T) {
 	}
 	if errors.Is(err, ErrCopyFileFromContainerTooLarge) {
 		t.Fatalf("error = %v, want an unexpected-entry error", err)
+	}
+	if after := copyStagingEntryCount(t, root); after != before {
+		t.Errorf("staging entries = %d, want %d after extra-entry rejection", after, before)
+	}
+}
+
+func TestCopyFileFromContainerRejectsExtraTarEntryWithPlainClosedPipeRunner(t *testing.T) {
+	skipIfCopyFileOpenUnsupported(t)
+	root := copyStagingTestRoot(t)
+	before := copyStagingEntryCount(t, root)
+
+	archive := tarTestArchive(t,
+		tarTestEntry{header: tar.Header{Name: "first", Typeflag: tar.TypeReg}, body: []byte("first")},
+		tarTestEntry{header: tar.Header{Name: "second", Typeflag: tar.TypeReg}, body: []byte("second")},
+	)
+	runner := &streamingCopyOutRunner{
+		cpRunner: &cpRunner{fakeRunner: newTestRunner()},
+		stream: func(_ context.Context, w io.Writer) error {
+			// Return the pipe's raw io.ErrClosedPipe rather than wrapping it
+			// in cli.OutputError like the built-in writer helpers do.
+			_, err := w.Write(archive)
+			return err
+		},
+	}
+	ctr := runCopyDockerTestContainer(t, runner)
+
+	rc, err := ctr.CopyFileFromContainer(context.Background(), "/out/file")
+	if rc != nil {
+		_ = rc.Close()
+		t.Fatal("multi-entry archive returned a reader")
+	}
+	if err == nil {
+		t.Fatal("multi-entry archive was accepted")
+	}
+	if errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("error = %v, want the extra-entry rejection, not the pipe close", err)
+	}
+	if !strings.Contains(err.Error(), "unexpected extra archive entry") {
+		t.Fatalf("error = %v, want an unexpected-extra-entry rejection", err)
 	}
 	if after := copyStagingEntryCount(t, root); after != before {
 		t.Errorf("staging entries = %d, want %d after extra-entry rejection", after, before)

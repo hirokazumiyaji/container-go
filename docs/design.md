@@ -1418,7 +1418,15 @@ and cancellation paths.
   liveness probe reports that the Apple Container service or Docker
   daemon is unavailable. The original CLI error and probe error stay
   in the error chain; permission, configuration, and caller
-  cancellation failures are not relabeled.
+  cancellation failures are not relabeled. A Docker failure that is
+  itself a daemon response or a definitive not-found such as
+  `Error response from daemon: No such container: ...` proves the
+  daemon answered, so the probe is skipped; daemon-response text that
+  matches the Docker daemon-down liveness diagnostics (for example
+  `Docker Desktop is unable to start` or `connection refused`) is not
+  treated as proof of reachability. Probe results are cached per
+  target for one second, so repeated failures in a wait loop do not
+  spawn a probe for every attempt.
 - `ErrContainerNotFound`: a classified CLI-reported missing-container
   failure, or an inspect response that contains no entry matching the
   requested ID or name. Malformed inspect output is a decode error rather

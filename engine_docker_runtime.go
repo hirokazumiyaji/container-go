@@ -105,12 +105,71 @@ func (dockerEngine) probe() cli.Probe {
 	// version --format reaches the daemon without the heavy info
 	// collection; only reachability matters for ErrSystemNotRunning.
 	return cli.Probe{
-		Args:          []string{"version", "--format", "{{.Server.Version}}"},
-		Hint:          "start the Docker daemon",
-		Binary:        "docker",
-		Operation:     "version",
-		IsUnavailable: dockerProbeUnavailable,
+		Args:           []string{"version", "--format", "{{.Server.Version}}"},
+		Hint:           "start the Docker daemon",
+		Binary:         "docker",
+		Operation:      "version",
+		IsUnavailable:  dockerProbeUnavailable,
+		DaemonAnswered: dockerProbeAnswered,
 	}
+}
+
+// dockerProbeAnswered reports whether a Docker failure proves the daemon
+// answered: either the CLI wrapped an API error ("Error response from
+// daemon:") or the message is Docker's definitive object-not-found wording.
+// A daemon response that itself describes daemon-down state (Docker Desktop
+// startup failure, connection refused, and the rest of the liveness
+// diagnostics) is not proof of reachability. When the daemon answered, the
+// probe would only spawn a redundant CLI process.
+func dockerProbeAnswered(err error) bool {
+	if err == nil || isContextError(err) {
+		return false
+	}
+	for _, branch := range backendCLIErrorBranches(err, "docker") {
+		allowGenericError := genericErrorWrapperAllowed(branch.ctx.err)
+		for _, raw := range splitCLIErrorLines(branch.stderr) {
+			if payload, ok := dockerDaemonResponsePayload(raw); ok {
+				if !dockerProbeLivenessText(payload) {
+					return true
+				}
+				continue
+			}
+			line := strings.ToLower(trimCLIErrorWrapper(raw, branch.ctx.err, allowGenericError))
+			if dockerDefinitiveNotFoundLine(line) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func dockerDaemonResponsePayload(raw string) (string, bool) {
+	line := strings.ToLower(strings.Trim(raw, "\x00 \t\r\n"))
+	for {
+		switch {
+		case strings.HasPrefix(line, "error response from daemon:"):
+			return strings.TrimSpace(strings.TrimPrefix(line, "error response from daemon:")), true
+		case strings.HasPrefix(line, "docker: "):
+			line = strings.TrimSpace(strings.TrimPrefix(line, "docker: "))
+		case strings.HasPrefix(line, "error: "):
+			line = strings.TrimSpace(strings.TrimPrefix(line, "error: "))
+		default:
+			return "", false
+		}
+	}
+}
+
+func dockerDefinitiveNotFoundLine(line string) bool {
+	for _, prefix := range []string{
+		"no such container",
+		"no such object",
+		"no such image",
+	} {
+		if line == prefix || strings.HasPrefix(line, prefix+":") {
+			return true
+		}
+	}
+	return false
 }
 
 func dockerProbeUnavailable(err error) bool {

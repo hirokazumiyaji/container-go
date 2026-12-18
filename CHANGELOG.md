@@ -99,6 +99,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ForListeningPort` and `ForExposedPort`: the parser allocates nothing per line,
   returns at the first match, and no longer relies on a 1MiB capture that could
   truncate the IPv6 table behind a large IPv4 connection table.
+- Skip the Docker liveness probe when the failed command already carries a
+  daemon response or a definitive not-found diagnostic (while still probing
+  daemon-down responses), and cache probe results per target for one second so
+  repeated failures in a wait loop no longer spawn a probe for every attempt
+  (#467).
 
 ### Added
 

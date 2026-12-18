@@ -903,7 +903,25 @@ func classifyErrorWithProbe(ctx context.Context, r cli.Runner, err error, eng en
 	if probeTimeout > 0 {
 		probe.Timeout = probeTimeout
 	}
+	probe.Target = probeTargetCacheKey(eng, r)
 	return cli.Classify(ctx, r, err, probe)
+}
+
+// probeTargetCacheKey identifies the daemon target and backend CLI a probe
+// result belongs to. Repeated failures against the same target share the
+// short-lived probe result; another target or runner never reads it. An empty
+// result disables caching because a runner without a stable identity must not
+// share an entry with a different runner value.
+func probeTargetCacheKey(eng engine, runner cli.Runner) string {
+	key := eng.name() + "\x00" + eng.targetID()
+	if er, ok := runner.(*cli.ExecRunner); ok {
+		return key + "\x00exec\x00" + er.Binary + "\x00" + er.Identity + "\x00" + strings.Join(er.Env, "\x00")
+	}
+	value := reflect.ValueOf(runner)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return ""
+	}
+	return key + fmt.Sprintf("\x00%T\x00%x", runner, value.Pointer())
 }
 
 func classifyErrorFor(ctx context.Context, r cli.Runner, err error, eng engine, operation string, targets ...string) error {
@@ -952,6 +970,7 @@ func classifyErrorForWithProbe(ctx context.Context, r cli.Runner, err error, eng
 	if probeTimeout > 0 {
 		probe.Timeout = probeTimeout
 	}
+	probe.Target = probeTargetCacheKey(eng, r)
 	classified := cli.Classify(ctx, r, selected, probe)
 	if classified == nil {
 		return err

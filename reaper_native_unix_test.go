@@ -36,6 +36,81 @@ func TestNativeReaperDeletesAppleGenerationUnderNameLock(t *testing.T) {
 	}
 }
 
+// A pending Apple create waits between inspect attempts. That wait must not
+// hold the shared bucket lock, because unrelated names hash to the same
+// bucket; the next attempt reacquires the lock before inspecting and deleting.
+func TestNativeReaperPendingRetryReleasesNameLock(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("subprocess timing; the lock path is not shared memory")
+	}
+	cfg, logPath := nativeReaperBackend(t, "delete")
+	cfg.pendingAttempts = 2
+	cfg.lockTimeout = 5 * time.Second
+	name := nativeReaperName("pending-unlock")
+	creation := strings.Repeat("b", 16)
+	lockPath, err := reaperNameLockPath(name)
+	if err != nil {
+		t.Fatalf("reaperNameLockPath: %v", err)
+	}
+	t.Setenv(testNativeReaperInspectJSON, fmt.Sprintf(
+		`[{"id":%q,"configuration":{"labels":{%q:%q}}}]`, name, creationLabel, creation))
+	counter := filepath.Join(t.TempDir(), "inspect-count")
+	t.Setenv(testNativeReaperInspectCounter, counter)
+	t.Setenv(testNativeReaperInspectFailCount, "1")
+
+	held, err := openVerifiedLockFile(lockPath)
+	if err != nil {
+		t.Fatalf("openVerifiedLockFile: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = flockFile(int(held.Fd()), lockUnlock)
+		_ = held.Close()
+	})
+
+	entry := "P\t" + name + "\t" + creation + "\t" + lockPath + "\n"
+	var stderr strings.Builder
+	codes := make(chan int, 1)
+	go func() {
+		codes <- runNativeReaper(cfg, strings.NewReader(entry), &stderr)
+	}()
+
+	// Wait for the first (failing) inspect, then acquire the bucket lock
+	// while the reaper is in its retry sleep.
+	waitForTestPath(t, logPath+".inspect")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := flockFile(int(held.Fd()), lockExclusiveNonBlocking)
+		if err == nil {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("name lock stayed held across the pending retry wait: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if count := len(readNativeReaperLog(t, logPath+".inspect")); count != 1 {
+		t.Fatalf("acquired the name lock after %d inspections, want 1; the retry held it too long", count)
+	}
+	if err := flockFile(int(held.Fd()), lockUnlock); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+
+	select {
+	case code := <-codes:
+		if code != 0 {
+			t.Fatalf("runNativeReaper = %d; stderr: %s", code, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("native reaper did not finish after the pending retry")
+	}
+	if got := readNativeReaperLog(t, logPath); len(got) != 1 || got[0] != "--force "+name {
+		t.Fatalf("deleted %v, want %q after the retry", got, "--force "+name)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+}
+
 func TestNativeReaperLockTimeoutSkipsOnlyOneEntry(t *testing.T) {
 	cfg, logPath := nativeReaperBackend(t, "delete")
 	cfg.lockTimeout = 300 * time.Millisecond

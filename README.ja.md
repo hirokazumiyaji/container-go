@@ -1519,7 +1519,7 @@ reuse 系の option を含みます。
 `ErrImageIdentityMismatch`、`ErrImageIdentityNotLocal`、`ErrImageNotFound`、
 `ErrPullNeverUnsupported`、`ErrContainerNotStopped`、`ErrExitCodeUnavailable`、
 `ErrPortNotExposed`、`ErrEndpointUnreachable`、`ErrNoReachableHost`、
-`ErrNetworkMismatch`、`ErrEnvFileUnsupported`、`ErrOutputDelivery`、
+`ErrNetworkMismatch`、`ErrOutputDelivery`、
 `ErrLogStreamSetup`、`ErrCopySourceUnsupported`、`ErrCopySourceChanged`、
 `ErrCopySourceTooLarge`、`ErrCopySourceTooManyEntries`、`ErrCopySourceTooDeep`、
 `ErrCopySourceMetadataTooLarge`、`ErrCopyFileNotRegular`、

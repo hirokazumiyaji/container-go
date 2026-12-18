@@ -15,8 +15,8 @@ func TestOptionsRejectFlagLikeAndControlValues(t *testing.T) {
 	}{
 		{"user leading dash", WithUser("--privileged")},
 		{"user newline", WithUser("root\n--privileged")},
-		{"workdir leading dash", WithWorkingDir("-w")},
-		{"workdir relative", WithWorkingDir("relative/dir")},
+		{"workdir leading dash", WithWorkDir("-w")},
+		{"workdir relative", WithWorkDir("relative/dir")},
 		{"network leading dash", WithNetwork("--publish-socket")},
 		{"network invalid chars", WithNetwork("net work")},
 		{"platform leading dash", WithPlatform("-linux")},

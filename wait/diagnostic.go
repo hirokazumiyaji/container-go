@@ -10,20 +10,12 @@ import (
 )
 
 // DiagnosticContext is an optional interface implemented by readiness
-// strategies that have values which may be echoed by a container backend or
-// its logs. It is deliberately separate from Strategy so existing custom
-// strategies remain source-compatible.
+// strategies that have caller-provided values which may be echoed by a
+// container backend or its logs. DiagnosticValues collects these values for
+// redaction. It is deliberately separate from Strategy so custom strategies
+// that do not implement it remain source-compatible.
 type DiagnosticContext interface {
 	DiagnosticValues() []string
-}
-
-// DiagnosticProvider is the original name for DiagnosticContext.
-type DiagnosticProvider = DiagnosticContext
-
-// DiagnosticSecretProvider is accepted as an alternative spelling for
-// custom strategies. The built-in strategies implement both interfaces.
-type DiagnosticSecretProvider interface {
-	DiagnosticSecrets() []string
 }
 
 // DiagnosticValues returns a snapshot of all caller-provided values that can
@@ -47,12 +39,8 @@ func DiagnosticValues(strategy Strategy) []string {
 		if isNilStrategy(s) {
 			return
 		}
-		if provider, ok := s.(DiagnosticProvider); ok {
+		if provider, ok := s.(DiagnosticContext); ok {
 			for _, value := range provider.DiagnosticValues() {
-				add(value)
-			}
-		} else if provider, ok := s.(DiagnosticSecretProvider); ok {
-			for _, value := range provider.DiagnosticSecrets() {
 				add(value)
 			}
 		}

@@ -28,7 +28,7 @@ func testByteSize(t *testing.T, size string) domain.ByteSize {
 func TestReuseConfigurationCompatibility(t *testing.T) {
 	options := map[string]Option{
 		"memory": WithMemory("512M"), "user": WithUser("1000"),
-		"workdir": WithWorkingDir("/app"), "entrypoint": WithEntrypoint("/bin/app"),
+		"workdir": WithWorkDir("/app"), "entrypoint": WithEntrypoint("/bin/app"),
 		"cmd":       WithCmd("serve", "--quiet"),
 		"mount":     WithMounts(Mount{Type: MountVolume, Source: "data", Target: "/data"}),
 		"labels":    WithLabels(map[string]string{"team": "backend"}),
@@ -132,7 +132,7 @@ func TestReuseFlightKeyIncludesConfiguration(t *testing.T) {
 	base.name = "shared"
 	for name, option := range map[string]Option{
 		"memory": WithMemory("512M"), "user": WithUser("1000"),
-		"workdir": WithWorkingDir("/app"), "entrypoint": WithEntrypoint("/app"),
+		"workdir": WithWorkDir("/app"), "entrypoint": WithEntrypoint("/app"),
 		"cmd": WithCmd("serve"), "labels": WithLabels(map[string]string{"team": "backend"}),
 		"mount":    WithMounts(Mount{Type: MountVolume, Source: "data", Target: "/data"}),
 		"platform": WithPlatform("linux/arm64"), "network": WithNetwork("test"),

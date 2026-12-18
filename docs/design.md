@@ -352,7 +352,7 @@ changelog section.
   `SIGRTMIN+3` or `SIGRTMAX-1`; lowercase, unknown, out-of-range, and
   flag-shaped values are rejected. Apple Container has no run-time
   stop-signal flag and rejects it with `ErrUnsupportedCapability`.
-- `WithUser(u string)` / `WithWorkingDir(dir string)`: process user
+- `WithUser(u string)` / `WithWorkDir(dir string)`: process user
   and working directory.
 - `WithNetwork(name string)`: attach to an existing named network; when
   omitted, Docker keeps its daemon-selected default (`bridge` on Linux,
@@ -1461,9 +1461,6 @@ and cancellation paths.
   not let `container run` perform an implicit fetch
 - `ErrImageIdentityMismatch`: inspect returned an identity for a
   different image; the mutable-tag fallback is not used
-- `ErrEnvFileUnsupported`: retained for API compatibility; secure env
-  files are now available on every supported platform, so it is no longer
-  returned
 - `ErrCopyFileNotRegular`: a Docker copy-out destination is not a regular
   file
 - `ErrCopyFileFromContainerUnsupported`: the selected backend or host

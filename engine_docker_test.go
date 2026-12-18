@@ -156,7 +156,7 @@ func TestDockerRejectsOneCharacterVolumeNameBeforeBackend(t *testing.T) {
 func TestDockerRunArgsCarryCommonFlags(t *testing.T) {
 	cfg := dockerTestConfig(t,
 		WithCPUs(2), WithMemory("512M"), WithUser("nobody"),
-		WithWorkingDir("/work"), WithEntrypoint("/entry.sh"),
+		WithWorkDir("/work"), WithEntrypoint("/entry.sh"),
 		WithLabels(map[string]string{"team": "core"}))
 
 	joined := strings.Join(dockerEngine{}.runArgs(cfg, "redis:7-alpine", "/tmp/envfile"), " ")

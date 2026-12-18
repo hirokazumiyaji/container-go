@@ -33,7 +33,7 @@ func assertCommandArgumentValidationError(t *testing.T, err error, option string
 	}
 }
 
-func TestRunRejectsControlCharactersAndInvalidUTF8InWorkingDirectory(t *testing.T) {
+func TestRunRejectsControlCharactersAndInvalidUTF8InWorkDir(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		dir  string
@@ -46,8 +46,8 @@ func TestRunRejectsControlCharactersAndInvalidUTF8InWorkingDirectory(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTestRunner()
 			_, err := Run(context.Background(), "redis:7-alpine",
-				WithName("myctr"), WithWorkingDir(tc.dir), withRunner(f), withEngine(appleEngine{}))
-			assertOptionValidationError(t, err, "WithWorkingDir")
+				WithName("myctr"), WithWorkDir(tc.dir), withRunner(f), withEngine(appleEngine{}))
+			assertOptionValidationError(t, err, "WithWorkDir")
 			if len(f.calls) != 0 {
 				t.Fatalf("backend was called despite invalid working directory: %v", f.calls)
 			}

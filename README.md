@@ -20,9 +20,6 @@ The root library checkout requires Go 1.26 or later. The nested
 `bench/` module used by `make bench-integration` requires Go 1.26 or
 later. The `v0.3.0` module requires Go 1.26 or later.
 
-The code examples are standalone files and are compile-checked by the
-repository's documentation test.
-
 The current checkout still has these deliberate constraints:
 
 - Every supported platform uses the Go-native watchdog reaper: the library
@@ -60,37 +57,6 @@ The current checkout still has these deliberate constraints:
   `docker build` directly.
 
 The sections below describe these constraints in context.
-
-```go
-package docexample
-
-import (
-    "context"
-    "testing"
-
-    container "github.com/hirokazumiyaji/container-go"
-    "github.com/hirokazumiyaji/container-go/wait"
-)
-
-func TestRedis(t *testing.T) {
-    ctx := context.Background()
-
-    ctr, err := container.Run(ctx, "redis:7-alpine",
-        container.WithExposedPorts("6379/tcp"),
-        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
-    )
-    container.Cleanup(t, ctr) // nil-safe; removes the container at test end
-    if err != nil {
-        t.Fatal(err)
-    }
-
-    endpoint, err := ctr.Endpoint(ctx, "6379/tcp") // e.g. "192.168.64.3:6379"
-    if err != nil {
-        t.Fatal(err)
-    }
-    _ = endpoint // connect your client to endpoint
-}
-```
 
 ## Backends
 
@@ -174,6 +140,42 @@ go get github.com/hirokazumiyaji/container-go@v0.3.0
 This installs the released API from `v0.3.0`. This checkout may contain
 changes after that tag; pin the module version as above for reproducible
 builds.
+
+## Quickstart
+
+The code examples are standalone files and are compile-checked by the
+repository's documentation test.
+
+```go
+package docexample
+
+import (
+    "context"
+    "testing"
+
+    container "github.com/hirokazumiyaji/container-go"
+    "github.com/hirokazumiyaji/container-go/wait"
+)
+
+func TestRedis(t *testing.T) {
+    ctx := context.Background()
+
+    ctr, err := container.Run(ctx, "redis:7-alpine",
+        container.WithExposedPorts("6379/tcp"),
+        container.WithWaitStrategy(wait.ForListeningPort("6379/tcp")),
+    )
+    container.Cleanup(t, ctr) // nil-safe; removes the container at test end
+    if err != nil {
+        t.Fatal(err)
+    }
+
+    endpoint, err := ctr.Endpoint(ctx, "6379/tcp") // e.g. "192.168.64.3:6379"
+    if err != nil {
+        t.Fatal(err)
+    }
+    _ = endpoint // connect your client to endpoint
+}
+```
 
 ## API stability
 

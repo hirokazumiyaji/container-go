@@ -202,7 +202,7 @@ func genericErrorWrapperAllowed(cliErr *cli.CLIError) bool {
 		return false
 	}
 	switch operation {
-	case "inspect", "image inspect", "logs":
+	case "inspect", "image inspect", "logs", "network inspect", "network rm", "network remove":
 		return true
 	default:
 		return false

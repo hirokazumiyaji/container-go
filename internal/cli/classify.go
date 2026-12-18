@@ -143,6 +143,12 @@ func CommandOperation(args []string) string {
 		}
 		return "image"
 	}
+	if args[0] == "network" {
+		if len(args) > 1 {
+			return "network " + args[1]
+		}
+		return "network"
+	}
 	return args[0]
 }
 

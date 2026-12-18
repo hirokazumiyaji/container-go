@@ -17,6 +17,7 @@ func TestPublicErrorTypesDoNotExposeAsRedacted(t *testing.T) {
 		reflect.TypeOf(ValidationError{}),
 		reflect.TypeOf(ExecTerminationError{}),
 		reflect.TypeOf(CleanupError{}),
+		reflect.TypeOf(NetworkCleanupError{}),
 		reflect.TypeOf(CLIError{}),
 		reflect.TypeOf(SystemNotRunningError{}),
 		reflect.TypeOf(wait.ConfigError{}),

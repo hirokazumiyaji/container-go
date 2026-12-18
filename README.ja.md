@@ -34,8 +34,11 @@ Go 1.26 以降が必要です。`v0.3.0` モジュールにも Go 1.26 以降が
   `Cleanup`、`TerminateContainer`、`Prune`、および rollback 経路に依存します。
   Windows では `WithEnv` と `WithExecEnv` が現在のログオンだけに許可した DACL で
   環境ファイルを書き、Docker の copy-out には Go 1.26 以降が必要です。
-- network の作成とライフサイクル管理はスコープ外です。`WithNetwork` は既存の
-  network へ接続します。volume の作成とライフサイクル管理もスコープ外で、
+- network の作成とライフサイクル管理は Docker 専用です。`Client.NewNetwork`
+  が管理ラベル付きの user-defined network を作成し、`Network.Remove(ctx)`
+  が削除します。Apple Container では CLI を呼ばずに
+  `ErrUnsupportedCapability` を返します。`WithNetwork` はどちらの backend でも
+  既存 network へ接続します。volume の作成とライフサイクル管理はスコープ外で、
   `WithMounts` は bind、名前付き volume、tmpfs の mount を受け付けます。
   ライブラリが匿名 volume を作ることはありません。
 - remote Docker daemon に対する bind mount は `ErrUnsupportedCapability` で
@@ -415,16 +418,48 @@ endpoint、Host、lifecycle、reuse の inspect はその ID を対象にしま�
 endpoint の読み取りは後述の短い TTL の dynamic snapshot を共有し、
 lifecycle と reuse の確認では更新します。
 
-並列テストで同じ論理名を使いたい場合は、テストごとに user-defined
-network を作成し（`docker network create` など）、`t.Cleanup` で削除した
-うえで、その `WithNetwork` と `WithNetworkAliases("db")` を渡します。
+並列テストで同じ論理名を使いたい場合は、テストごとに
+`client.NewNetwork(ctx, name, WithNetworkLabels(...))` で user-defined
+network を作成し、`t.Cleanup(func() { _ = network.Remove(ctx) })` を登録した
+うえで、`WithNetwork(name)` と `WithNetworkAliases("db")` を渡します。
 各コンテナは自分の network 内だけで `db` として解決され、他のテストや
 container 名と衝突しません。network alias には明示的な user-defined
 network が必要です。Docker の default bridge、`host`、`none`、`nat` は
 alias を解決しないため、`Run` は backend 呼び出し前に `*ConfigError` で
 拒否します。alias は reuse の互換性判定にも含まれるため、alias を持たない
-既存コンテナへは attach しません。ライブラリは既存 network へ接続するだけで、
-network の作成・削除は行いません。
+既存コンテナへは attach しません。`WithNetwork` は従来どおり既存 network へ
+接続するためにも使えます。
+
+`Client.NewNetwork` は network を Client の backend と target に固定し、
+library の managed・session・creation label と `WithNetworkLabels` の値を
+付与します。`Network.ID()` は Docker の immutable network ID で、
+`Network.Remove(ctx)` はその ID を削除するため、同名の置換 network を古い
+handle が削除することはありません。削除は冪等で、endpoint が接続中の
+network は `ErrNetworkInUse` に一致する error で失敗します。network 名は
+`WithNetwork` と同じ grammar を使い、`bridge`、`nat`、`host`、`none`、
+`default` の組み込み名は拒否します。作成に失敗した場合は、その呼び出しの
+managed と creation label が一致する network だけを cleanup します。cleanup
+に失敗した場合は `*NetworkCleanupError`（`ErrCleanupFailed` に一致）として
+返します。
+
+Docker の `Prune` は停止済みコンテナを削除した後、endpoint が接続していない
+管理対象 network も回収します。network の候補は、残っているコンテナ
+（まだ endpoint が接続されていない created コンテナを含む）が参照している場合と、
+作成から既定の 10 分の最小 prune 経過時間に達していない場合（`Client.NewNetwork`
+から最初のコンテナ接続までの間を保護する）はスキップします。network の sweep は `WithPruneOlderThan`、
+`WithPruneLabel`、`WithPruneDryRun` に従い、fresh な `network inspect` で
+managed と creation label を検証し、削除した network ID を返り値に追加します。
+いずれかの network の inspect・コンテナ参照クエリ・削除が失敗した場合、その
+network は残し、error を収集して削除済み ID と一緒に連結して返しながら残りの
+候補を確認します。全体の prune context が終了したときだけ sweep を止めます。
+watchdog reaper は `Client.NewNetwork` が作成した network を専用の
+`network rm` 登録で追跡し、作成中は creation label 付きの名前、作成完了後は
+Docker の immutable network ID を使います。コンテナ reaper が接続中コンテナを
+削除している間は、network reaper が `network rm` を reap 予算内で再試行します。
+Apple Container にはこの library
+での `container network` lifecycle 実装がないため、
+`Client.NewNetwork` は `ErrUnsupportedCapability` を返し、Apple の Prune は
+network sweep を行いません。
 
 `DOCKER_HOST` と Docker context の両方を host reachability と endpoint host の
 解決に使います。
@@ -1135,6 +1170,20 @@ lock のない name-addressed Docker entry（name lock を持たないホスト�
 name lookup なしで ID により削除されます。backend が解析可能な ID を返さない
 場合は、name と generation の経路が削除対象として残ります。
 
+`Client.NewNetwork` が作成した Docker network は、コンテナの `rm` ではなく
+`network rm` を実行する専用の reaper 登録を使います。作成前に network 名と
+creation generation を pre-register し、作成成功後はその記録を immutable
+network ID に置き換えます。generation entry は `network inspect` で creation label を検証し、
+inspect が返した immutable ID で削除します。network の reaper entry は
+`Network.Remove` または `Prune` の sweep が削除したときにも unregister されます。
+コンテナと network の reaper 子プロセスは EOF で同時に起動するため、network の
+子プロセスは Docker が active endpoints を返す間、container の削除が終わるか
+reap 予算が尽きるまで `network rm` を再試行します。再試行は worker slot を解放して
+後続パスでバックオフしながら行い、immutable ID 単位で network ごとに重複を
+排除するため、使用中の network が無関係な entry を枯渇させません。
+Apple Container は network 作成に対応しないため、network の reaper entry を
+持ちません。
+
 reaper の spawn failure は retry 上限後に一度だけ標準 logger へ出て、reaper
 log にも複製されます。delete failure は reaper が無視します。reaper の報告
 （budget 切れの未開始件数、lock timeout、lock failure）は
@@ -1169,11 +1218,12 @@ recursive delete を実行しないでください。該当 run に確実に帰�
 `CONTAINERGO_KEEP=1` はプロセス全体の診断用フラグです。`Cleanup` と
 `TerminateContainer` による自動削除、reaper 登録を省略し、作成失敗、
 `WithFiles` コピー失敗、wait strategy 失敗時の自動 rollback を抑制して、
-調査のためにコンテナを残します。明示的な `Container.Terminate` は抑制
-されず、`Prune` や `PruneReuseGroup` は引き続きコンテナを削除できます。
-`WithReuse` の置換ルールも変わらないため、条件に一致した stopped または
-stale created な reuse container は削除・再作成されます。この変数を
-グローバルな削除ロックとして扱わないでください。
+調査のためにコンテナを残します。明示的な `Container.Terminate` と
+`Network.Remove` は抑制されず、`Prune` や `PruneReuseGroup` は引き続き
+コンテナと管理対象 network を削除できます。`WithReuse` の置換ルールも
+変わらないため、条件に一致した stopped または stale created な reuse
+container は削除・再作成されます。この変数をグローバルな削除ロックとして
+扱わないでください。
 
 `container.Prune(ctx)` は、現在の backend の filter が選ぶ、本 library が
 作成したコンテナを削除します。Apple は managed コンテナのうち stopped と
@@ -1182,6 +1232,14 @@ created 状態を選びます。この filter は running 状態を選びませ�
 では、各 candidate は削除前に安定した名前単位 lock の下で再 inspect され、
 世代、session、管理対象ラベル、および stopped または created 状態が
 再確認されます。
+Docker では、コンテナの削除後に管理対象 network を一覧し、fresh な inspect で
+managed と creation label を検証し、endpoint が接続しておらず、残っているどの
+コンテナからも参照されていない network を immutable ID で削除します。10 分の
+最小 prune 経過時間より新しい network も残します。network の sweep は `WithPruneOlderThan`、
+`WithPruneLabel`、`WithPruneDryRun` に従い、削除した network ID をコンテナ ID と
+合わせて返します。per-network の失敗は該当 network だけをスキップし、残りの候補を
+確認したうえで削除済み ID と連結して返します。Apple Container には管理対象 network の lifecycle がなく、
+network sweep を行いません。
 
 package レベルの `Prune` は backend 中立の `PruneOption` だけを受け付け、
 Docker target の option を持ちません。特定の Docker daemon や context を
@@ -1236,13 +1294,16 @@ daemon で掃除するとき、並行して動く job が最近停止したコ�
 まま残ったコンテナは停止するまで削除されません。
 
 `container.WithPruneLabel(key, value)` は `Prune` と `PruneReuseGroup` の
-対象を、その label を持つコンテナに限定します。value が空でない場合は完全一致、
+対象を、その label を持つコンテナに限定し、`Prune` の Docker network sweep
+もその label を持つ network に限定します。value が空でない場合は完全一致、
 空の場合は key の存在だけを要求します。複数回指定した場合はすべての label を
-要求します。Docker は `ps` の filter として適用し、検証した candidate でも
+要求します。Docker は `ps` と `network ls` の filter として適用し、検証した candidate でも
 再確認します。Apple Container は list した candidate を client-side で
-filter します。`container.WithPruneDryRun()` は ownership、state、age、label の
-同じ検証を行い、実際に削除する ID を削除せずに返します。reaper の状態も
-変更しません。
+filter します。`container.WithPruneDryRun()` はコンテナと network に
+ownership、state、age、label、最小 prune 経過時間、残存コンテナ参照の同じ検証を行い、
+実際に削除する ID を削除せずに返します。reaper の状態も
+変更しません。同じ pass で削除対象に選ばれたコンテナは network の候補を
+ブロックしないため、dry-run の ID は実際の prune の ID と一致します。
 
 ### remote daemon と非対応 host の cleanup
 
@@ -1280,7 +1341,8 @@ func pruneAndRun(m *testing.M) int {
 ```
 
 `Prune` は本 library が作成した停止済みと created コンテナだけを、session に
-関係なく削除します。running は対象外です。共有 daemon や
+関係なく削除します。running は対象外です。Docker では上記の通り管理対象
+network も回収します。共有 daemon や
 remote daemon では、suite 前の掃除に age filter を残して他の job が
 最近停止したコンテナを保護し、suite 後に通常の `Prune` を使うのは
 その job 専用の daemon のときだけにしてください。これらの呼び出しは、
@@ -1562,6 +1624,11 @@ reuse 系の option を含みます。
 `WithPruneLabel`、`WithPruneParallelism`、`WithPruneTimeout`、
 `WithPruneOlderThan`、`WithPruneDryRun`。
 
+**Network** — `Network` と `Name`、`ID`、`Labels`、`Remove`、
+`Client.NewNetwork`、`NetworkOption`、`WithNetworkLabels`。network の作成と
+削除は Docker 専用で、Apple では `ErrUnsupportedCapability` を返します。
+作成失敗後の cleanup 失敗は `*NetworkCleanupError` で返します。
+
 **Mount** — `Mount`、`MountType`、`WithMounts`、およびコンストラクタ
 `BindMount`、`TmpfsMount`、`VolumeMount`。
 
@@ -1590,7 +1657,8 @@ reuse 系の option を含みます。
 `ErrImageIdentityMismatch`、`ErrImageIdentityNotLocal`、`ErrImageNotFound`、
 `ErrPullNeverUnsupported`、`ErrContainerNotStopped`、`ErrExitCodeUnavailable`、
 `ErrPortNotExposed`、`ErrEndpointUnreachable`、`ErrNoReachableHost`、
-`ErrNetworkMismatch`、`ErrOutputDelivery`、
+`ErrNetworkMismatch`、`ErrNetworkInUse`、`ErrOutputDelivery`、
+`NetworkCleanupError`、
 `ErrLogStreamSetup`、`ErrCopySourceUnsupported`、`ErrCopySourceChanged`、
 `ErrCopySourceTooLarge`、`ErrCopySourceTooManyEntries`、`ErrCopySourceTooDeep`、
 `ErrCopySourceMetadataTooLarge`、`ErrCopyFileNotRegular`、
@@ -1709,7 +1777,7 @@ func UsingMountsAndCopy(ctx context.Context, dir string) error {
 | Dockerfile からの build | スコープ外（`container build` / `docker build` を直接使用） |
 | Ryuk reaper container | ローカルの watchdog reaper process で代替。ただし上記の制限がある |
 | random host port mapping | Apple はコンテナ IP へ直接接続。Docker はランダム loopback port へ自動公開 |
-| network / volume の作成と lifecycle 管理 | 当面スコープ外。`WithNetwork` は既存 network へ接続し、`WithMounts` は bind、名前付き volume、tmpfs の mount を受け取ります。remote Docker daemon への bind mount は `ErrUnsupportedCapability` で拒否し、ローカル Docker では Windows の host path を受け付けます。 |
+| network / volume の作成と lifecycle 管理 | network は Docker で `Client.NewNetwork` と `Network.Remove` により作成・削除できます（管理 label、`Prune`、reaper による回収）。Apple では network の作成・削除で `ErrUnsupportedCapability` を返します。`WithNetwork` は既存 network へ接続し、`WithMounts` は bind、名前付き volume、tmpfs の mount を受け取ります。volume の lifecycle 管理は引き続きスコープ外です。remote Docker daemon への bind mount は `ErrUnsupportedCapability` で拒否し、ローカル Docker では Windows の host path を受け付けます。 |
 | `GenericContainerRequest.Reuse` | `WithReuse` + `WithName`: process 間 get-or-create。再 wait 必須、Cleanup / reaper は所有しない |
 
 ## 開発

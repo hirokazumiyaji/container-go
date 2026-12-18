@@ -330,6 +330,48 @@ type engineNetworkCompat interface {
 	checkReuseNetworkCompat(info *engineInfo, cfg *config) error
 }
 
+// engineNetworkInfo is the backend-neutral view of one inspected
+// user-defined network.
+type engineNetworkInfo struct {
+	id        string
+	name      string
+	labels    map[string]string
+	createdAt time.Time
+	// attachedContainers is the number of endpoints currently attached to
+	// the network. Non-zero means removal cannot succeed and prune must
+	// leave the network in place.
+	attachedContainers int
+}
+
+// engineNetworks is the optional role for backends that can create and
+// remove user-defined networks. A backend without it rejects network
+// creation with ErrUnsupportedCapability. Docker implements it; Apple
+// Container does not.
+type engineNetworks interface {
+	// networkCreateArgs builds the argv that creates one labelled network.
+	networkCreateArgs(name string, labels map[string]string) []string
+	// parseNetworkID extracts the immutable network ID from create output.
+	parseNetworkID(stdout []byte) string
+	// networkInspectArgs builds the argv that inspects one network.
+	networkInspectArgs(target string) []string
+	// parseNetworkInspect decodes one network inspect response.
+	parseNetworkInspect(data []byte, target string) (*engineNetworkInfo, error)
+	// networkListArgs lists managed network identifiers for prune.
+	networkListArgs() []string
+	// networkContainerReferencesArgs lists containers that reference the
+	// network. Docker's network inspect Containers map omits created
+	// containers, so prune queries the container list before deletion.
+	networkContainerReferencesArgs(name string) []string
+	// networkRemoveArgs builds the argv that removes one verified network.
+	networkRemoveArgs(id string) []string
+	// networkMissing reports whether a failed network command means the
+	// target network is absent.
+	networkMissing(err error) bool
+	// networkInUse reports whether a failed network remove means endpoints
+	// are still attached.
+	networkInUse(err error) bool
+}
+
 // engine encapsulates what differs between container backends: how CLI
 // argv vectors are built and how inspect output is read. Process
 // execution, waiting, validation, and cleanup are shared. A backend may

@@ -38,10 +38,13 @@ The current checkout still has these deliberate constraints:
   paths. On Windows, `WithEnv` and `WithExecEnv` write the secret env file
   under a current-logon-only DACL, and Docker copy-out requires Go 1.26 or
   newer.
-- Network creation and lifecycle management are out of scope;
-  `WithNetwork` attaches an existing network. Volume creation and lifecycle
-  management are also out of scope; `WithMounts` accepts bind, named-volume,
-  and tmpfs mounts, and the library never creates anonymous volumes.
+- Network creation and lifecycle management are Docker-only: `Client.NewNetwork`
+  creates a labelled user-defined network and `Network.Remove(ctx)` deletes it.
+  Apple Container returns `ErrUnsupportedCapability` before invoking its CLI;
+  `WithNetwork` attaches an existing network on either backend. Volume creation
+  and lifecycle management are out of scope; `WithMounts` accepts bind,
+  named-volume, and tmpfs mounts, and the library never creates anonymous
+  volumes.
 - A bind mount against a remote Docker daemon is rejected with
   `ErrUnsupportedCapability`: the daemon resolves the source path on its own
   host, so a client path cannot be validated. Windows host paths are
@@ -441,17 +444,50 @@ and reuse operations inspect that ID. Endpoint reads can share the short-lived
 dynamic snapshot described below; lifecycle and reuse checks refresh it.
 
 For parallel tests that need the same logical name on separate networks,
-create a user-defined network per test (for example with `docker network
-create`), remove it in `t.Cleanup`, and pass `WithNetworkAliases("db")`
-with that `WithNetwork`. Each container then resolves as `db` inside its
-own network without colliding with other tests or with container names.
-Network aliases require an explicitly selected user-defined network:
-Docker's default bridge, `host`, `none`, and `nat` networks do not
+create a user-defined network per test with
+`client.NewNetwork(ctx, name, WithNetworkLabels(...))`, register
+`t.Cleanup(func() { _ = network.Remove(ctx) })`, and pass `WithNetwork(name)`
+and `WithNetworkAliases("db")` to the containers. Each container then resolves
+as `db` inside its own network without colliding with other tests or with
+container names. Network aliases require an explicitly selected user-defined
+network: Docker's default bridge, `host`, `none`, and `nat` networks do not
 resolve them, so `Run` rejects those combinations with a `*ConfigError`
 before any backend call. The aliases are part of the reuse compatibility
 check, so a reused container that does not carry them is not adopted.
-The library attaches to existing networks; it does not create or delete
-them.
+`WithNetwork` still attaches to existing networks; the creation and removal
+API is an addition, not a replacement.
+
+`Client.NewNetwork` pins the network to the Client's backend and target and
+applies the library's managed, session, and creation labels plus any
+`WithNetworkLabels` values. `Network.ID()` is Docker's immutable network ID,
+which is what `Network.Remove(ctx)` deletes, so a same-name replacement is
+never removed by a stale handle. Removal is idempotent, and a network with
+attached endpoints fails with an error matching `ErrNetworkInUse`. Network
+names use the same grammar as `WithNetwork`; built-in names (`bridge`, `nat`,
+`host`, `none`, and `default`) are rejected. Failed creates clean up only a
+network carrying this call's managed and creation labels; a cleanup failure is
+reported as `*NetworkCleanupError` (matching `ErrCleanupFailed`).
+
+On Docker, `Prune` also reclaims managed networks that have no attached
+endpoints after it has removed eligible containers. Network candidates are
+skipped when any remaining container still references them (including a
+created container whose network endpoint is not attached yet) and when they
+are younger than the default 10-minute minimum prune age, which protects a
+network between `Client.NewNetwork` and its first container attach. The
+network sweep honors `WithPruneOlderThan`, `WithPruneLabel`, and
+`WithPruneDryRun`, verifies the managed and creation labels from fresh
+`network inspect`, and appends removed network IDs to the returned slice. A
+per-network inspect, container-reference, or remove failure leaves that
+network in place; the sweep continues checking remaining candidates, stops
+only when the overall prune context ends, and returns collected errors joined
+with the removed IDs. The
+watchdog reaper tracks a network created by `Client.NewNetwork` under its own
+`network rm` registration, using the creation-labelled name while creation is
+in flight and Docker's immutable network ID after it completes; `network rm`
+retries while attached endpoints are still being removed by the container
+reaper. Apple Container has no `container network` lifecycle implementation in
+this library; `Client.NewNetwork` returns `ErrUnsupportedCapability` and the
+Apple prune path performs no network sweep.
 
 Both `DOCKER_HOST` and Docker contexts are honored for host reachability;
 endpoint hosts resolve to the detected remote endpoint.
@@ -1294,6 +1330,21 @@ an Apple name delete always requires the lock. Docker ID entries are deleted
 by ID without a name lookup. If a backend returns no parseable ID, the
 name-and-generation path remains the deletion target.
 
+Managed Docker networks created by `Client.NewNetwork` use a separate reaper
+registration that runs `network rm` instead of container `rm`. The network name
+and creation generation are pre-registered before create; after success the
+reaper replaces that record with the immutable network ID. A generation entry
+inspects with `network inspect`, verifies the creation label, and deletes by
+the inspected immutable ID; the network reaper is also unregistered when
+`Network.Remove` or a successful `Prune` sweep deletes the network. Because
+the container and network reaper children start together at EOF, the network
+child retries `network rm` while Docker reports active endpoints until the
+container child finishes or the overall reap budget expires. Retries happen on
+later passes with backoff after releasing the worker slot, and are deduplicated
+per network by immutable ID so an in-use network cannot starve unrelated
+entries. Apple Container has no network reaper entries because network creation
+is unsupported.
+
 Repeated reaper spawn failures are logged once after the retry limit through
 the standard logger and mirrored to the reaper log; delete failures are
 ignored by the reaper. Reports from the watchdog (budget expiry with the
@@ -1321,11 +1372,11 @@ back to the defaults. The unprefixed `REAPER_BUDGET_SECONDS` and
 automatic deletion by `Cleanup` and `TerminateContainer`, skips reaper
 registration, and suppresses automatic rollback on failed creates, `WithFiles`
 copies, and wait strategy failures, leaving containers in place for
-inspection. It does not suppress explicit `Container.Terminate`, and `Prune`
-or `PruneReuseGroup` can still delete containers. `WithReuse` also keeps its
-reuse replacement behavior, so a matching stopped or stale created reuse
-container can still be deleted and recreated. Treat the variable as a
-debugging aid, not a global deletion lock.
+inspection. It does not suppress explicit `Container.Terminate` or
+`Network.Remove`, and `Prune` or `PruneReuseGroup` can still delete containers
+and managed networks. `WithReuse` also keeps its reuse replacement behavior, so
+a matching stopped or stale created reuse container can still be deleted and
+recreated. Treat the variable as a debugging aid, not a global deletion lock.
 
 `container.Prune(ctx)` removes containers this library created that are
 selected by the active backend's filter. Apple selects managed containers
@@ -1333,7 +1384,15 @@ in the stopped and created states. Docker selects managed containers in the
 exited, dead, and created states. The filter does not select running
 containers. On Apple, each candidate is re-inspected and re-verified
 (generation, session, managed label, and stopped or created state) under the
-stable per-name lock before deletion.
+stable per-name lock before deletion. On Docker, after the container pass,
+`Prune` also removes managed networks with no attached endpoints or remaining
+container references, re-verifying their managed and creation labels from a
+fresh inspect and retaining networks newer than the 10-minute minimum prune
+age. The network pass uses the same `WithPruneOlderThan`, `WithPruneLabel`,
+and `WithPruneDryRun` selection rules and returns network IDs alongside
+container IDs. Apple has no managed network lifecycle and performs no network
+sweep. Per-network failures skip only the affected network and are returned
+joined with the removed IDs while remaining candidates are still checked.
 
 Package-level `Prune` intentionally takes only backend-neutral
 `PruneOption` values and has no Docker target options. To prune a specific
@@ -1390,13 +1449,17 @@ stopped and created managed containers, so a running leftover is not removed
 until it stops.
 
 `container.WithPruneLabel(key, value)` limits `Prune` and `PruneReuseGroup` to
-containers carrying the label. A non-empty value requires an exact match; an
-empty value requires only that the key is present. Repeated options require
-every label. Docker applies the filter in its `ps` query and rechecks it on the
-verified candidate; Apple Container filters the listed candidates client-side.
-`container.WithPruneDryRun()` performs the same ownership, state, age, and
-label checks and returns the IDs a real prune would remove, without deleting
-them or touching reaper state.
+containers carrying the label, and limits the Docker network sweep in `Prune`
+to networks carrying it. A non-empty value requires an exact match; an empty
+value requires only that the key is present. Repeated options require every
+label. Docker applies the filter in its `ps` and `network ls` queries and
+rechecks it on the verified candidate; Apple Container filters the listed
+containers client-side. `container.WithPruneDryRun()` performs the same
+ownership, state, age, label, minimum-age, and remaining-container-reference checks
+for containers and networks and returns the IDs a real prune would remove,
+without deleting them or touching reaper state. Containers selected for
+removal by the same pass do not block network candidates, so dry-run IDs match
+a real prune.
 
 ### Remote-daemon and unsupported-host cleanup
 
@@ -1435,7 +1498,8 @@ func pruneAndRun(m *testing.M) int {
 ```
 
 `Prune` removes only stopped and created managed containers, from any session;
-running containers are left alone. On a shared or remote daemon, keep
+running containers are left alone. On Docker it also reclaims managed networks
+as described above. On a shared or remote daemon, keep
 the age filter for the pre-suite sweep so another job's recently stopped
 containers survive, and use plain `Prune` after the suite only when the
 daemon is dedicated to this job. The same calls work against a remote
@@ -1757,6 +1821,11 @@ caller owns, `AttachedDone` reports when the stream finished, and
 `WithPruneLabel`, `WithPruneParallelism`, `WithPruneTimeout`,
 `WithPruneOlderThan`, and `WithPruneDryRun`.
 
+**Networks** — `Network` with `Name`, `ID`, `Labels`, and `Remove`;
+`Client.NewNetwork`, `NetworkOption`, and `WithNetworkLabels`. Network
+creation and removal are Docker-only; Apple returns `ErrUnsupportedCapability`.
+Failed-create cleanup failures are reported as `*NetworkCleanupError`.
+
 **Mounts** — `Mount`, `MountType`, `WithMounts`, and the constructors
 `BindMount`, `TmpfsMount`, and `VolumeMount`.
 
@@ -1785,7 +1854,8 @@ caller owns, `AttachedDone` reports when the stream finished, and
 `ErrImageIdentityMismatch`, `ErrImageIdentityNotLocal`, `ErrImageNotFound`,
 `ErrPullNeverUnsupported`, `ErrContainerNotStopped`, `ErrExitCodeUnavailable`,
 `ErrPortNotExposed`, `ErrEndpointUnreachable`, `ErrNoReachableHost`,
-`ErrNetworkMismatch`, `ErrOutputDelivery`,
+`ErrNetworkMismatch`, `ErrNetworkInUse`, `ErrOutputDelivery`,
+`NetworkCleanupError`,
 `ErrLogStreamSetup`, `ErrCopySourceUnsupported`, `ErrCopySourceChanged`,
 `ErrCopySourceTooLarge`, `ErrCopySourceTooManyEntries`, `ErrCopySourceTooDeep`,
 `ErrCopySourceMetadataTooLarge`, `ErrCopyFileNotRegular`,
@@ -1904,7 +1974,7 @@ Not supported (Apple Container has no equivalent, or out of scope):
 | Building from a Dockerfile | Out of scope (use `container build` / `docker build` yourself) |
 | Ryuk reaper container | Replaced by the local watchdog reaper process, with the limitations described above |
 | Random host port mapping | Apple backend connects to the container IP directly; Docker backend auto-publishes to random loopback ports |
-| Network/volume creation and lifecycle management | Out of scope for now; `WithNetwork` attaches an existing network and `WithMounts` accepts bind, named-volume, and tmpfs mounts. A bind mount against a remote Docker daemon is rejected with `ErrUnsupportedCapability`; Windows host paths are accepted for local Docker. |
+| Network/volume creation and lifecycle management | Docker supports user-defined networks through `Client.NewNetwork` and `Network.Remove` (managed labels, `Prune`, and reaper reclaim); Apple returns `ErrUnsupportedCapability` for network creation/removal. `WithNetwork` still attaches an existing network, and `WithMounts` accepts bind, named-volume, and tmpfs mounts. Volume lifecycle management remains out of scope. A bind mount against a remote Docker daemon is rejected with `ErrUnsupportedCapability`; Windows host paths are accepted for local Docker. |
 | `GenericContainerRequest.Reuse` | `WithReuse` + `WithName`: cross-process get-or-create with mandatory re-wait and no Cleanup/reaper ownership |
 
 ## Development

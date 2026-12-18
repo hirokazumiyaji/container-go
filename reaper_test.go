@@ -109,6 +109,19 @@ func TestReaperAcceptsDockerIDAndVolumeFlag(t *testing.T) {
 	waitForLogLines(t, logPath, "rm --force --volumes "+uid)
 }
 
+func TestReaperAcceptsNetworkSubcommand(t *testing.T) {
+	bin, logPath := writeReaperStub(t)
+	uid := strings.Repeat("cd", 32)
+	r := newReaper(bin, dockerNetworkReaperSubcommand)
+
+	if err := r.register(uid, ""); err != nil {
+		t.Fatalf("register network ID: %v", err)
+	}
+	r.closeStdin()
+
+	waitForLogLines(t, logPath, "network rm "+uid)
+}
+
 func TestReaperRejectsInvalidID(t *testing.T) {
 	bin, _ := writeReaperStub(t)
 	r := newReaper(bin, "delete")

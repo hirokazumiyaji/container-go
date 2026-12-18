@@ -368,6 +368,17 @@ changelog section.
   and `none` are rejected with `*ConfigError`, and Apple returns
   `ErrUnsupportedCapability`. Aliases are DNS labels and participate in
   reuse compatibility.
+- `Client.NewNetwork(ctx, name, opts...)` / `Network.Remove(ctx)`:
+  Docker-only creation and removal of user-defined networks. The network
+  carries the library's managed, session, and creation labels plus optional
+  `WithNetworkLabels` values. `Network` exposes `Name`, `ID`, `Labels`, and
+  `Remove`; removal deletes Docker's immutable network ID, is idempotent for
+  an already-absent network, and reports `ErrNetworkInUse` while endpoints
+  remain attached. Names use the shared network grammar and reject the
+  built-in names. A failed-create cleanup failure is reported as
+  `*NetworkCleanupError` (matching `ErrCleanupFailed`). Apple Container returns
+  `ErrUnsupportedCapability` before any CLI call. See the cleanup section for
+  Prune and reaper integration.
 - `WithPlatform(p string)`: select an image platform such as
   `linux/amd64` (including Rosetta use on Apple Container).
 
@@ -1018,7 +1029,8 @@ process tree or runner VM is destroyed (for example on CI cancellation or
 that outlive the local environment on a remote Docker daemon. The supported
 recovery pattern is to call `Prune(ctx)` from `TestMain` before and after the
 suite. `Prune` removes stopped and created managed containers from any session;
-running containers remain. `WithPruneOlderThan(d)` restricts
+running containers remain. On Docker it also removes managed networks as
+described below. `WithPruneOlderThan(d)` restricts
 a sweep to candidates the backend reports as created before now-d and
 leaves candidates whose creation time is unknown, so a shared or remote
 daemon does not lose another job's recent containers. `WithPruneLabel`
@@ -1042,6 +1054,24 @@ Docker ID entries are deleted by ID without a name lookup. If a backend
 returns no parseable ID, the name-and-generation path remains the deletion
 target.
 
+**Managed networks**: `Client.NewNetwork` pre-registers the network name and
+creation generation before `network create` and, after success, replaces that
+entry with Docker's immutable network ID. Network entries live
+under a separate global reaper key with the `network rm` subcommand, inspect
+with `network inspect`, verify the creation label, and delete by the
+inspected immutable ID. `Network.Remove` and a successful prune sweep
+unregister both the name/generation and ID records. A network create failure
+inspects the name and removes only a network whose managed and creation
+labels match that call; cleanup failures are joined as
+`*NetworkCleanupError` (matching `ErrCleanupFailed`). The container and network
+reapers are separate children that start together at EOF, so the network child
+retries `network rm` while Docker reports active endpoints until the container
+child finishes or the overall reap budget expires. Retries run on later passes
+with exponential backoff after every worker slot is released, and duplicate
+network entries are deduplicated by the immutable network ID so in-use
+networks cannot starve unrelated entries. Apple Container creates no managed
+networks and therefore has no network reaper entries.
+
 **Reaper staging exposure (legacy)**: the current reaper decodes inspect
 output in memory and does not write raw JSON to disk. Versions before that
 change used an un-namespaced `mktemp` file;
@@ -1062,6 +1092,9 @@ files, but old installations are not covered by a no-leak guarantee.
   random ID
 - a creation generation label, and, for reuse, the reuse/group labels
 
+Managed Docker networks carry the same managed, session, and creation labels
+(without reuse labels); their custom labels come from `WithNetworkLabels`.
+
 The Apple CLI has no label filter, so orphan sweeps filter
 `container ls -a --format json` client-side. `Prune(ctx)` removes the
 containers selected by the active backend's managed filter. Apple selects
@@ -1070,6 +1103,21 @@ states; running containers are not selected. On Apple, each candidate is
 re-inspected and re-verified (generation, session, managed/reuse/group
 labels, stopped or created state) under the stable per-name lock before
 deletion.
+On Docker, after the container pass, `Prune` lists managed networks, inspects
+each candidate, verifies the managed and creation labels, skips networks with
+attached endpoints, skips networks referenced by any remaining container
+(including a created container whose endpoint is not attached yet, queried
+with `ps --all --filter network=<name>`), and retains networks newer than the
+default minimum prune age (10 minutes) so a network between create and its
+first container attach is not reclaimed. A container already selected for
+removal by the same prune pass is ignored for this reference check, so a dry
+run reports the same network candidates as a real prune. It then deletes the
+rest by immutable ID. The network pass honors `WithPruneOlderThan`,
+`WithPruneLabel`, and `WithPruneDryRun` and appends removed network IDs to the
+returned slice. A per-network inspect, container-reference, or remove failure
+leaves only that network in place; the sweep keeps checking remaining
+candidates until the overall prune context ends, and returns the collected
+errors joined with the removed IDs.
 
 Package-level `Prune` intentionally accepts only backend-neutral
 `PruneOption` values and no Docker target options. A caller that needs a
@@ -1083,11 +1131,11 @@ Setting `CONTAINERGO_KEEP=1` is a process-wide diagnostic switch. It disables
 automatic deletion by `Cleanup` and `TerminateContainer`, skips reaper
 registration, and suppresses automatic rollback on failed creates, `WithFiles`
 copies, and wait strategy failures, leaving containers in place for
-inspection. It does not suppress explicit `Container.Terminate`, and `Prune`
-or `PruneReuseGroup` can still delete containers. `WithReuse` also keeps its
-replacement behavior, so a matching stopped or stale created reuse container
-can still be deleted and recreated. Treat the variable as a debugging aid,
-not a global deletion lock.
+inspection. It does not suppress explicit `Container.Terminate` or
+`Network.Remove`, and `Prune` or `PruneReuseGroup` can still delete containers
+and managed networks. `WithReuse` also keeps its replacement behavior, so a
+matching stopped or stale created reuse container can still be deleted and
+recreated. Treat the variable as a debugging aid, not a global deletion lock.
 
 Anonymous volumes survive `--rm`, so the library never creates one;
 volumes must be named, and their lifecycle belongs to the caller.
@@ -1638,6 +1686,8 @@ container-go/
 ├── options_resources.go // CPU, memory, privileges, init, DNS, signals, capabilities, ulimits, user, and working directory
 ├── options_network.go   // ports, network, aliases, hostname, and extra hosts
 ├── options_mounts.go    // bind, volume, and tmpfs mounts
+├── network.go         // Network handle, Client.NewNetwork, Network.Remove, and network reaper registration
+├── network_prune.go   // managed network sweep performed by Prune
 ├── wait_adapter.go   // adaptation from Container to wait.Target
 ├── pull.go           // pull policies and in-process pull aggregation
 ├── reuse.go          // ensure/attach flow and reuse error values
@@ -1663,6 +1713,7 @@ container-go/
 ├── engine_capabilities.go // backend capability contract and target-scope helpers
 ├── engine_apple.go   // Apple Container engine type, config validation, and platform helpers
 ├── engine_docker.go  // Docker engine type, config validation, default host, and network helpers
+├── engine_docker_network.go // Docker network argv, inspect parsing, and absence/in-use matching
 ├── engine_*_args.go     // backend argv builders
 ├── engine_*_parse.go    // inspect, image, list, and reuse-group JSON parsing
 ├── engine_*_errors.go   // backend stderr classification
@@ -1861,8 +1912,11 @@ Docker).
 ## Out of scope
 
 - Dockerfile builds via `container build` / `docker build`.
-- Network creation and management. `WithNetwork` can attach a container
-  to an existing named network, but the library does not create networks.
+- Network creation and management on Apple Container. Docker supports
+  user-defined network creation and removal through `Client.NewNetwork` and
+  `Network.Remove`; the Apple backend returns `ErrUnsupportedCapability`
+  before any CLI call, and `WithNetwork` still attaches a container to an
+  existing named network on either backend.
 - Volume creation and lifecycle management. `WithMounts` can use bind,
   named-volume, or tmpfs mounts, but their lifecycle belongs to the
   caller. A bind mount against a remote Docker daemon is rejected with

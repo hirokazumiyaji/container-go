@@ -128,8 +128,11 @@ func WithPruneQueryTimeout(d time.Duration) PruneOption {
 // WithPruneOlderThan limits Prune and PruneReuseGroup to candidates the
 // backend reports as created before now-d. A non-positive duration is
 // rejected. Candidates whose creation time is unknown are retained rather
-// than treated as old enough. Ordinary Prune removes only stopped and created
-// managed containers, so a running leftover remains in place.
+// than treated as old enough. The Docker network sweep in Prune applies the
+// same cutoff to network creation time; networks newer than the default
+// 10-minute minimum age are retained even when no older-than cutoff is set.
+// Ordinary Prune removes only stopped and created managed containers, so a
+// running leftover remains in place.
 func WithPruneOlderThan(d time.Duration) PruneOption {
 	return func(c *pruneConfig) error {
 		if d <= 0 {
@@ -141,9 +144,10 @@ func WithPruneOlderThan(d time.Duration) PruneOption {
 }
 
 // WithPruneLabel limits Prune and PruneReuseGroup to containers carrying the
-// given label. A non-empty value requires an exact match; an empty value
+// given label, and limits the Docker network sweep in Prune to networks
+// carrying it. A non-empty value requires an exact match; an empty value
 // requires only that the key is present. Repeated options require every label.
-// Docker applies the filter in its list query; Apple Container filters the
+// Docker applies the filter in its list queries; Apple Container filters the
 // listed candidates client-side. The filter is rechecked against the verified
 // candidate before deletion.
 func WithPruneLabel(key, value string) PruneOption {
@@ -168,9 +172,10 @@ func WithPruneLabel(key, value string) PruneOption {
 }
 
 // WithPruneDryRun makes Prune and PruneReuseGroup verify and report the
-// containers they would remove without deleting any of them. The returned IDs
-// are the candidates that passed the same ownership, state, age, and label
-// checks as a real prune. Reaper registrations are not changed.
+// containers and managed Docker networks they would remove without deleting
+// any of them. The returned IDs are the candidates that passed the same
+// ownership, state, age, label, and network-reference checks as a real prune.
+// Reaper registrations are not changed.
 func WithPruneDryRun() PruneOption {
 	return func(c *pruneConfig) error {
 		c.dryRun = true
@@ -251,12 +256,20 @@ func parsePruneOptions(name string, opts []PruneOption) (pruneConfig, error) {
 }
 
 // Prune removes stopped and created containers created by this library, from
-// any session. PruneOption values such as WithPruneTimeout,
-// WithPruneOlderThan, WithPruneLabel, and WithPruneDryRun apply. It returns
-// the IDs it removed, or the IDs a dry run would remove. The package-level
-// function uses the process backend and has no Docker target options; use
-// Client.Prune with WithClientDockerHost or WithClientDockerContext to select
-// a target.
+// any session. On Docker it then removes managed user-defined networks that
+// have no attached endpoints, are not referenced by any remaining container,
+// and are older than the 10-minute minimum prune age. Containers selected for
+// removal by the same pass do not block the network sweep, so dry-run IDs
+// match a real prune. A per-network inspect, reference, or remove failure
+// skips only that network and its error is returned joined with the removed
+// IDs while other candidates are still checked; the sweep stops only when the
+// overall prune context ends. PruneOption values such as
+// WithPruneTimeout, WithPruneOlderThan, WithPruneLabel, and WithPruneDryRun
+// apply to containers and, where applicable, to the Docker network sweep. It
+// returns the IDs of the containers and networks it removed, or the IDs a dry
+// run would remove. The package-level function uses the process backend and
+// has no Docker target options; use Client.Prune with WithClientDockerHost or
+// WithClientDockerContext to select a target.
 func Prune(ctx context.Context, opts ...PruneOption) ([]string, error) {
 	cfg, err := parsePruneOptions("Prune", opts)
 	if err != nil {
@@ -284,9 +297,27 @@ func pruneWith(ctx context.Context, r cli.Runner, eng engine, opts ...PruneOptio
 }
 
 func pruneWithConfig(ctx context.Context, r cli.Runner, eng engine, cfg pruneConfig) ([]string, error) {
-	return pruneListedWithGroupConfig(ctx, r, eng, eng.listArgs(), func(data []byte) ([]string, map[string]pruneCandidate, error) {
+	if cfg.timeout <= 0 {
+		cfg.timeout = defaultPruneTimeout
+	}
+	overallCtx, cancel := context.WithTimeout(ctx, cfg.timeout)
+	defer cancel()
+	removed, err := pruneListedWithGroupConfig(overallCtx, r, eng, eng.listArgs(), func(data []byte) ([]string, map[string]pruneCandidate, error) {
 		return eng.parsePruneListed(data, "")
 	}, "prune", "", cfg)
+	// A failed container prune still leaves independent managed networks to
+	// reclaim. Skip the network sweep only when the shared overall budget is
+	// already exhausted or cancelled.
+	if overallCtx.Err() == nil {
+		ignoredContainers := make(map[string]struct{}, len(removed))
+		for _, id := range removed {
+			ignoredContainers[id] = struct{}{}
+		}
+		netRemoved, netErr := pruneNetworksWithConfigIgnoring(overallCtx, r, eng, cfg, ignoredContainers)
+		removed = append(removed, netRemoved...)
+		err = errors.Join(err, netErr)
+	}
+	return removed, err
 }
 
 type pruneCandidate struct {
@@ -351,6 +382,9 @@ type pruneSelection struct {
 	ages   pruneAgeFilter
 	labels pruneLabelFilter
 	dryRun bool
+	// now is the network sweep's evaluation time. It is set once so the
+	// minimum-age guard and age filter agree within a prune.
+	now time.Time
 }
 
 // pruneAgeFilter limits a prune run to candidates whose backend creation

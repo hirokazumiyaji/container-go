@@ -349,6 +349,8 @@ func TestPackagePruneTargetResolutionSharesOverallBudget(t *testing.T) {
 				case "ps":
 					listDeadline = deadline
 					return nil, nil, nil
+				case "network":
+					return nil, nil, nil
 				default:
 					t.Fatalf("unexpected operation: %v", args)
 					return nil, nil, nil
@@ -402,6 +404,9 @@ func TestPackagePruneImplicitContextLookupIsBestEffort(t *testing.T) {
 		if args[0] == "ps" {
 			return nil, nil, nil
 		}
+		if args[0] == "network" {
+			return nil, nil, nil
+		}
 		return nil, nil, fmt.Errorf("unexpected command: %v", args)
 	})
 	if removed, err := Prune(context.Background(), WithPruneRunner(r)); err != nil || len(removed) != 0 {
@@ -438,6 +443,7 @@ printf '%s %s\n' "$1" "${DOCKER_CONFIG-unset}" >> "$PRUNE_ENV_LOG"
 case "$1" in
 context) printf '%s\n' '[{"Name":"runner-context","Endpoints":{"docker":{"Host":"unix:///var/run/docker.sock"}}}]' ;;
 ps) ;;
+network) ;;
 *) exit 1 ;;
 esac
 `
@@ -460,7 +466,7 @@ esac
 		if setting == "DOCKER_CONFIG" {
 			value = "unset"
 		}
-		want := "context " + value + "\nps " + value + "\n"
+		want := "context " + value + "\nps " + value + "\nnetwork " + value + "\n"
 		if string(got) != want {
 			t.Fatalf("child config stores=%q, want %q", got, want)
 		}
@@ -494,7 +500,7 @@ func TestPruneRemovedContextKeepsHost(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://host-a:2375")
 	dir := t.TempDir()
 	binary, log := filepath.Join(dir, "docker"), filepath.Join(dir, "env.log")
-	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$DOCKER_HOST\" >> \"$PRUNE_ENV_LOG\"\n[ \"$1\" = ps ]\n"), 0700); err != nil {
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"$DOCKER_HOST\" >> \"$PRUNE_ENV_LOG\"\n[ \"$1\" = ps ] || [ \"$1\" = network ]\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	runner := &cli.ExecRunner{Binary: binary, Env: []string{"PRUNE_ENV_LOG=" + log}}
@@ -514,7 +520,7 @@ func TestPruneRemovedContextKeepsHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != "ps tcp://host-a:2375\nps tcp://host-c:2375\n" {
+	if string(got) != "ps tcp://host-a:2375\nnetwork tcp://host-a:2375\nps tcp://host-c:2375\nnetwork tcp://host-c:2375\n" {
 		t.Fatalf("targets=%q", got)
 	}
 }
@@ -630,6 +636,7 @@ context)
   printf '[{"Name":"ambient-context","Endpoints":{"docker":{"Host":"tcp://context-host:2375"}}}]'
   ;;
 ps) printf '%s %s\n' "${DOCKER_HOST-unset}" "${DOCKER_CONTEXT-unset}" >> "$PRUNE_ENV_LOG" ;;
+network) ;;
 *) exit 1 ;;
 esac
 `
@@ -671,6 +678,8 @@ func TestPackagePruneAmbientContextCommandUnavailableIsBestEffort(t *testing.T) 
 					return nil, []byte("unknown command: docker context"), &cli.CLIError{Binary: "docker", Args: args, ExitCode: 1, Stderr: "unknown command: docker context"}
 				case "ps":
 					listed = true
+					return nil, nil, nil
+				case "network":
 					return nil, nil, nil
 				default:
 					return nil, nil, fmt.Errorf("unexpected command: %v", args)

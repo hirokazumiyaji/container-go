@@ -228,6 +228,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `Client.NewNetwork` and `Network.Remove` for Docker user-defined test
+  networks, with `Network` (`Name`, `ID`, `Labels`, `Remove`), `NetworkOption`,
+  `WithNetworkLabels`, `ErrNetworkInUse`, and `NetworkCleanupError`. Networks
+  carry managed/session/creation labels, are registered with the watchdog
+  reaper, and are reclaimed by `Prune`; Apple returns
+  `ErrUnsupportedCapability` (#479).
 - `wait.DiagnosticBoundaryValues` returns the strategy values that are redacted
   only at token boundaries, so a caller that composes the wait strategies into a
   handle can apply the same boundary-aware redaction.
@@ -580,6 +586,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Docker `Prune` now also removes unused managed user-defined networks after
+  its container pass. Network candidates must be older than the default
+  10-minute minimum prune age, have no attached endpoint or remaining
+  container reference (including created containers), and match
+  `WithPruneOlderThan`, `WithPruneLabel`, and `WithPruneDryRun`; containers
+  already selected for removal do not block network candidates so dry-run IDs
+  match a real prune. Removed network IDs are returned with container IDs, and
+  a per-network inspect, container-reference, or remove failure skips only that
+  network while its error is joined with the removed IDs and later candidates
+  are still checked; the network reaper retries `network rm` in later
+  backoff passes while
+  attached endpoints are being torn down (#479).
 - **Breaking:** unify working-directory option names on `WorkDir`.
   `WithWorkingDir` is now `WithWorkDir`, matching `WithExecWorkDir`,
   `wait.ExecStrategy.WithWorkDir`, and `wait.ExecOptions.WorkDir` (#475).

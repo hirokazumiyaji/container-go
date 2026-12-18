@@ -77,6 +77,17 @@ func TestPublicErrorRedactionSurvivesErrorsAs(t *testing.T) {
 		}
 	})
 
+	t.Run("NetworkCleanupError", func(t *testing.T) {
+		original := &NetworkCleanupError{Network: secret, Err: errors.New(secret)}
+		var got *NetworkCleanupError
+		if !errors.As(wrap(original), &got) {
+			t.Fatal("errors.As did not find *NetworkCleanupError")
+		}
+		if got == original || strings.Contains(got.Network, secret) || strings.Contains(got.Err.Error(), secret) {
+			t.Fatalf("NetworkCleanupError = %#v, want both fields redacted", got)
+		}
+	})
+
 	t.Run("wait.ConfigError", func(t *testing.T) {
 		original := &wait.ConfigError{Strategy: secret, Field: secret, Value: secret, Reason: secret}
 		var got *wait.ConfigError

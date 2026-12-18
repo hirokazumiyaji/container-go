@@ -116,6 +116,11 @@ var ErrEndpointUnreachable = domain.ErrEndpointUnreachable
 // not match the network requested for the handle.
 var ErrNetworkMismatch = errors.New("container network mode does not match the requested network")
 
+// ErrNetworkInUse reports that a managed network still has attached
+// endpoints. Docker refuses to remove an in-use network; Network.Remove
+// wraps this sentinel, and Prune leaves such a network in place.
+var ErrNetworkInUse = errors.New("network has attached endpoints")
+
 // ErrNoReachableHost reports a backend network that has no host endpoint.
 var ErrNoReachableHost = domain.ErrNoReachableHost
 
@@ -729,6 +734,8 @@ func commandTarget(argv []string, operation string) string {
 		}
 	case "image inspect", "image pull":
 		return firstPositional(args, "--platform")
+	case "network inspect", "network create", "network rm", "network remove":
+		return lastPositional(args)
 	case "inspect":
 		return firstPositional(args, "--format", "--type")
 	case "exec":

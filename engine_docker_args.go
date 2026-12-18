@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Docker parses stop --time through a signed integer. Cap the value at
+// Docker parses stop -t/--timeout through a signed integer. Cap the value at
 // MaxInt32 so the argument is safe for 32-bit Docker CLIs as well as 64-bit
 // ones; the daemon's duration conversion is also safe at this limit.
 const maxDockerStopSeconds int64 = math.MaxInt32
@@ -92,7 +92,7 @@ func (dockerEngine) unpauseArgs(id string) ([]string, error) {
 }
 
 func (dockerEngine) stopArgs(id string, timeout *time.Duration) ([]string, error) {
-	return stopArgsFor(id, timeout, maxDockerStopSeconds)
+	return stopArgsFor(id, timeout, maxDockerStopSeconds, "-t")
 }
 
 func (dockerEngine) deleteArgs(id string) []string {

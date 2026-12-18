@@ -732,7 +732,7 @@ func commandTarget(argv []string, operation string) string {
 	case "pull":
 		return firstPositional(args, "--platform")
 	case "stop":
-		return firstPositional(args, "--time")
+		return firstPositional(args, "--time", "--timeout", "-t")
 	case "start", "restart", "kill", "pause", "unpause":
 		return firstPositional(args, "--time", "-t", "--signal", "-s")
 	case "delete", "rm":

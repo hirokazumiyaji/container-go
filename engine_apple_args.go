@@ -27,7 +27,7 @@ func (appleEngine) killArgs(id string, signal string) []string {
 }
 
 func (appleEngine) stopArgs(id string, timeout *time.Duration) ([]string, error) {
-	return stopArgsFor(id, timeout, maxAppleStopSeconds)
+	return stopArgsFor(id, timeout, maxAppleStopSeconds, "--time")
 }
 
 func (appleEngine) deleteArgs(id string) []string {

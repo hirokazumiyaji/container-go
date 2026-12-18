@@ -16,14 +16,14 @@ const maxStopTestDuration time.Duration = math.MaxInt64
 type stopArgsBuilder func(string, *time.Duration) ([]string, error)
 
 func TestDockerStopArgs(t *testing.T) {
-	testStopArgs(t, dockerEngine{}.stopArgs, maxDockerStopSeconds)
+	testStopArgs(t, dockerEngine{}.stopArgs, maxDockerStopSeconds, "-t")
 }
 
 func TestAppleStopArgs(t *testing.T) {
-	testStopArgs(t, appleEngine{}.stopArgs, maxAppleStopSeconds)
+	testStopArgs(t, appleEngine{}.stopArgs, maxAppleStopSeconds, "--time")
 }
 
-func testStopArgs(t *testing.T, build stopArgsBuilder, maxSeconds int64) {
+func testStopArgs(t *testing.T, build stopArgsBuilder, maxSeconds int64, timeoutFlag string) {
 	t.Helper()
 
 	maxTimeout := time.Duration(maxSeconds) * time.Second
@@ -67,7 +67,7 @@ func testStopArgs(t *testing.T, build stopArgsBuilder, maxSeconds int64) {
 			}
 			want := []string{"stop"}
 			if !tc.nilTimeout {
-				want = append(want, "--time", tc.wantSeconds)
+				want = append(want, timeoutFlag, tc.wantSeconds)
 			}
 			want = append(want, "myctr")
 			if !slices.Equal(got, want) {
@@ -79,12 +79,13 @@ func testStopArgs(t *testing.T, build stopArgsBuilder, maxSeconds int64) {
 
 func TestStopTimeout(t *testing.T) {
 	backends := []struct {
-		name       string
-		engine     engine
-		maxSeconds int64
+		name        string
+		engine      engine
+		maxSeconds  int64
+		timeoutFlag string
 	}{
-		{name: "Apple", engine: appleEngine{}, maxSeconds: maxAppleStopSeconds},
-		{name: "Docker", engine: dockerEngine{}, maxSeconds: maxDockerStopSeconds},
+		{name: "Apple", engine: appleEngine{}, maxSeconds: maxAppleStopSeconds, timeoutFlag: "--time"},
+		{name: "Docker", engine: dockerEngine{}, maxSeconds: maxDockerStopSeconds, timeoutFlag: "-t"},
 	}
 	for _, backend := range backends {
 		t.Run(backend.name, func(t *testing.T) {
@@ -134,7 +135,7 @@ func TestStopTimeout(t *testing.T) {
 
 					want := []string{"stop"}
 					if tc.wantFlag {
-						want = append(want, "--time", tc.wantSeconds)
+						want = append(want, backend.timeoutFlag, tc.wantSeconds)
 					}
 					wantTarget := "myctr"
 					if _, ok := backend.engine.(dockerEngine); ok {

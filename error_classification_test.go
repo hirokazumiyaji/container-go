@@ -699,6 +699,18 @@ func TestCommandTargetUsesOperationSpecificArgvSchemas(t *testing.T) {
 			want:      "myctr",
 		},
 		{
+			name:      "docker stop timeout option value",
+			operation: "stop",
+			args:      []string{"stop", "-t", "10", "myctr"},
+			want:      "myctr",
+		},
+		{
+			name:      "stop timeout long option value",
+			operation: "stop",
+			args:      []string{"stop", "--timeout", "10", "myctr"},
+			want:      "myctr",
+		},
+		{
 			name:      "run name equals value",
 			operation: "run",
 			args:      []string{"run", "--name=myctr", "redis:7-alpine"},

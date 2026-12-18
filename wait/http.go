@@ -443,6 +443,10 @@ func (s *HTTPStrategy) validate() error {
 }
 
 func (s *HTTPStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *HTTPStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -478,7 +482,7 @@ func (s *HTTPStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 		scheme = "https"
 	}
 
-	return poll(ctx, s.options, target, fmt.Sprintf("wait for HTTP %s %s", s.method, s.path), func(ctx context.Context) error {
+	return pollWithObservation(ctx, s.options, target, fmt.Sprintf("wait for HTTP %s %s", s.method, s.path), func(ctx context.Context) error {
 		endpoint, err := target.Endpoint(ctx, s.port)
 		if err != nil {
 			return err
@@ -538,7 +542,7 @@ func (s *HTTPStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 			return fmt.Errorf("status %d accepted but response body rejected", resp.StatusCode)
 		}
 		return nil
-	})
+	}, observation)
 }
 
 func buildHTTPProbeURL(scheme, endpoint, callerPath string) (string, error) {

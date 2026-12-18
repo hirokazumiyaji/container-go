@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -12,18 +13,80 @@ import (
 func targetState(ctx context.Context, target Target) (State, error) {
 	if stateTarget, ok := target.(StateTarget); ok {
 		state, err := stateTarget.State(ctx)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			if permanentProbeError(err) || isPermanentCheckError(err) {
-				return StateUnknown, ctxErr
-			}
-			return StateUnknown, joinNonNil(err, ctxErr)
-		}
-		if err != nil {
-			return StateUnknown, err
-		}
-		return canonicalState(state), nil
+		return probeStateResult(ctx, state, err)
 	}
 	running, err := target.Running(ctx)
+	state := StateRunning
+	if !running {
+		state = StateStopped
+	}
+	return probeStateResult(ctx, state, err)
+}
+
+// reusableStateTarget is an optional extension for targets whose lifecycle
+// probes can share a bounded cache. LifecycleState returns a recent Running
+// observation when one exists, otherwise it performs a fresh probe; a cached
+// non-running state must never be returned. Unknown wrappers do not implement
+// the interface and keep always-fresh probes.
+type reusableStateTarget interface {
+	LifecycleState(ctx context.Context) (State, error)
+}
+
+// targetStateReusable uses the optional shared-cache probe for initial probes
+// and composite monitors. Final lifecycle checks call targetState so a stop
+// during a successful readiness probe is observed even through a wrapper.
+func targetStateReusable(ctx context.Context, target Target) (State, error) {
+	if reusable, ok := target.(reusableStateTarget); ok {
+		state, err := reusable.LifecycleState(ctx)
+		return probeStateResult(ctx, state, err)
+	}
+	return targetState(ctx, target)
+}
+
+// finalObservation is the lifecycle observation a direct built-in child's own
+// final check made. A composite reuses it for its final check only when it is
+// a recent Running observation; otherwise it re-inspects the target.
+type finalObservation struct {
+	mu    sync.Mutex
+	state State
+	at    time.Time
+}
+
+const finalObservationReuseWindow = 100 * time.Millisecond
+
+func newFinalObservation() *finalObservation {
+	return &finalObservation{}
+}
+
+func (o *finalObservation) recentRunning(now time.Time) (time.Time, bool) {
+	if o == nil {
+		return time.Time{}, false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.state != StateRunning || o.at.IsZero() {
+		return time.Time{}, false
+	}
+	if !now.Before(o.at.Add(finalObservationReuseWindow)) {
+		return time.Time{}, false
+	}
+	return o.at, true
+}
+
+func (o *finalObservation) publishRunning(at time.Time) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	o.state = StateRunning
+	o.at = at
+	o.mu.Unlock()
+}
+
+// probeStateResult classifies one lifecycle probe result. A finished probe
+// context wins over a target error unless the error is permanent, which keeps
+// caller cancellation authoritative while retaining permanent backend causes.
+func probeStateResult(ctx context.Context, state State, err error) (State, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		if permanentProbeError(err) || isPermanentCheckError(err) {
 			return StateUnknown, ctxErr
@@ -33,10 +96,7 @@ func targetState(ctx context.Context, target Target) (State, error) {
 	if err != nil {
 		return StateUnknown, err
 	}
-	if running {
-		return StateRunning, nil
-	}
-	return StateStopped, nil
+	return canonicalState(state), nil
 }
 
 func canonicalState(state State) State {
@@ -75,6 +135,7 @@ func finalLifecycleError(
 	what string,
 	timeout, interval time.Duration,
 	checkErr, probeErr error,
+	observation *finalObservation,
 ) error {
 	// A successful endpoint/exec/log check can race a short-lived daemon
 	// hiccup. The lifecycle check is still a fail-fast guard for a stopped
@@ -94,6 +155,7 @@ func finalLifecycleError(
 			return waitContextTerminationError(callerCtx, waitCtx, what, timeout, checkErr, lastProbeErr)
 		}
 		state, probeErr := targetState(probeCtx, target)
+		observedAt := time.Now()
 		probeCtxErr := probeCtx.Err()
 		probeCancel()
 		if probeCtxErr != nil {
@@ -130,6 +192,7 @@ func finalLifecycleError(
 		if state != StateRunning {
 			return fmt.Errorf("%s: final lifecycle state %s; want running", what, state)
 		}
+		observation.publishRunning(observedAt)
 		return nil
 	}
 }

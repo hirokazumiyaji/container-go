@@ -231,3 +231,43 @@ func TestPollBoundsLifecycleProbes(t *testing.T) {
 		}
 	}
 }
+
+// reusableStateOverrideTarget offers a shared lifecycle probe through the
+// optional extension while State keeps returning its current state.
+type reusableStateOverrideTarget struct {
+	*fakeTarget
+	reused      State
+	reusedCalls atomic.Int32
+}
+
+func (t *reusableStateOverrideTarget) LifecycleState(context.Context) (State, error) {
+	t.reusedCalls.Add(1)
+	return t.reused, nil
+}
+
+// TestFinalLifecycleProbeIgnoresReusableState pins that the final check
+// re-inspects even when the target offers a cached Running observation, so a
+// stop during the readiness check is detected through wrapper targets too.
+func TestFinalLifecycleProbeIgnoresReusableState(t *testing.T) {
+	target := &reusableStateOverrideTarget{
+		fakeTarget: newFakeTarget(),
+		reused:     StateRunning,
+	}
+	target.state.Store(StateStopped)
+	err := poll(
+		context.Background(),
+		options{startupTimeout: time.Second, pollInterval: time.Millisecond},
+		target,
+		"wait for test",
+		func(context.Context) error { return nil },
+	)
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("error = %v, want stopped lifecycle failure from a fresh State probe", err)
+	}
+	if got := target.reusedCalls.Load(); got != 1 {
+		t.Fatalf("LifecycleState calls = %d, want only the initial probe to use the cache", got)
+	}
+	if got := target.stateCalls.Load(); got != 1 {
+		t.Fatalf("State calls = %d, want the final lifecycle check to re-inspect once", got)
+	}
+}

@@ -175,6 +175,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reused only when no `WithFiles` copy ran and it is still within the window.
   Otherwise reuse inspects again, so a slow pull, copy, or wait cannot return
   a stopped or replaced container (#464).
+- Consolidate duplicate container inspects during waits: publish the verified
+  post-create inspect as the dynamic snapshot, and share one lifecycle
+  observation for a bounded window across a child's final check, the
+  composite's final check, and the next child's initial probe while a leaf's
+  final check still re-inspects. `ForExit` now backs off from 100ms to a 1s cap
+  by default because each check is a lifecycle inspect (#463).
 - Reclaim abandoned environment-file directories at most once per 30 seconds per
   cache root instead of on every `WithEnv`/`WithExecEnv` write, keeping the
   root-lock critical section to the staging directory. A failed scan is not

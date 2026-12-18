@@ -48,6 +48,13 @@ var (
 	_ wait.ExitCodeTarget    = waitTarget{}
 )
 
+// waitLifecycleReuseWindow bounds how long the wait adapter may offer its
+// latest lifecycle observation to initial probes and composite monitors. A
+// leaf's final lifecycle check calls State, which always re-inspects, so a
+// container that stopped during a successful readiness probe is still
+// observed; composites reuse only the child's own final observation.
+const waitLifecycleReuseWindow = 100 * time.Millisecond
+
 // selectedPort resolves an empty port request the same way for Endpoint and
 // the container-side listen check. Port probes are TCP-only: a UDP
 // declaration must not silently become the target of an implicit
@@ -432,6 +439,21 @@ func (t waitTarget) State(ctx context.Context) (wait.State, error) {
 	// container's state without a parallel enumeration. wait canonicalizes
 	// unrecognized values before acting on them.
 	return state, nil
+}
+
+// LifecycleState implements the wait package's optional shared-cache probe.
+// It reuses a recent Running observation for initial probes and composite
+// monitors, and otherwise refreshes under the dynamic lock so concurrent
+// initial probes share one inspect. Cached non-running states are re-inspected.
+func (t waitTarget) LifecycleState(ctx context.Context) (wait.State, error) {
+	if t.c == nil || t.c.eng == nil {
+		return wait.StateRunning, nil
+	}
+	info, err := t.c.observedLifecycleState(ctx, waitLifecycleReuseWindow)
+	if err != nil {
+		return wait.StateUnknown, waitTargetError(err)
+	}
+	return info.state, nil
 }
 
 func (t waitTarget) FollowLogs(ctx context.Context) (io.ReadCloser, error) {

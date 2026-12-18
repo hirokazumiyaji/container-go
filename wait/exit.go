@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// defaultExitPollInterval is the first delay for the default ForExit poll.
+// Every check is a lifecycle inspect that spawns a backend CLI process, so
+// the delay backs off to defaultExitPollMaxInterval unless the caller sets an
+// explicit poll interval. Starting at 100ms keeps short startup timeouts able
+// to observe a quick exit.
+const (
+	defaultExitPollInterval    = defaultPollInterval
+	defaultExitPollMaxInterval = time.Second
+)
+
+func nextExitPollInterval(current time.Duration) time.Duration {
+	next := current * 2
+	if next > defaultExitPollMaxInterval {
+		return defaultExitPollMaxInterval
+	}
+	return next
+}
+
 // ExitStatus is a one-shot container's process result reported by an
 // ExitCodeTarget. Its zero value means the target observed a state other than
 // stopped.
@@ -47,6 +65,7 @@ type ExitStrategy struct {
 // generators) whose completion is the readiness signal, unlike the other
 // strategies, which treat a stopped container as a lifecycle failure. Use
 // WithExitCode or WithExitCodeMatcher to accept a different result.
+// By default the exit-status poll backs off from 100ms to a 1s cap.
 //
 // ForExit needs a target implementing the optional ExitCodeTarget interface;
 // the container adapter does. A custom target without it fails immediately
@@ -91,9 +110,10 @@ func (s *ExitStrategy) WithStartupTimeout(d time.Duration) *ExitStrategy {
 	return cloned
 }
 
-// WithPollInterval sets the delay between exit-status checks. The default is
-// 100ms; zero restores the default and a negative value is rejected as a
-// *ConfigError.
+// WithPollInterval sets a fixed delay between exit-status checks and disables
+// the default backoff. By default ForExit starts at 100ms and doubles the
+// delay after each check up to a 1s cap; zero selects that default backoff and
+// a negative value is rejected as a *ConfigError.
 func (s *ExitStrategy) WithPollInterval(d time.Duration) *ExitStrategy {
 	cloned := s.clone()
 	cloned.pollInterval = d
@@ -145,14 +165,19 @@ func (s *ExitStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 	default:
 		matcher = func(code int) bool { return code == 0 }
 	}
-	timeout, interval := s.effective()
-	return waitForExit(ctx, exitTarget, matcher, timeout, interval)
+	pollOptions := s.options
+	backoff := pollOptions.pollInterval == 0
+	if backoff {
+		pollOptions.pollInterval = defaultExitPollInterval
+	}
+	timeout, interval := pollOptions.effective()
+	return waitForExit(ctx, exitTarget, matcher, timeout, interval, backoff)
 }
 
 // waitForExit polls completion instead of readiness: a stopped container is
 // the success condition, so the generic poll lifecycle check (which requires
 // the container to stay running) does not apply.
-func waitForExit(ctx context.Context, target ExitCodeTarget, accept func(int) bool, timeout, interval time.Duration) error {
+func waitForExit(ctx context.Context, target ExitCodeTarget, accept func(int) bool, timeout, interval time.Duration, backoff bool) error {
 	const what = "wait for container exit"
 	callerCtx := ctx
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -197,6 +222,9 @@ func waitForExit(ctx context.Context, target ExitCodeTarget, accept func(int) bo
 		}
 
 		timer := time.NewTimer(interval)
+		if backoff {
+			interval = nextExitPollInterval(interval)
+		}
 		select {
 		case <-waitCtx.Done():
 			timer.Stop()

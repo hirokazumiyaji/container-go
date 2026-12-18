@@ -85,6 +85,7 @@ func verifyCreatedOwnership(ctx context.Context, c *Container, cfg *config) (*en
 	if c == nil || cfg == nil || !domain.IsCreationID(c.creation) {
 		return nil, fmt.Errorf("verify created container: invalid creation generation")
 	}
+	gen := c.dynamicGeneration()
 	verifyCtx, cancel := withDefaultTimeout(ctx, cfg.effectiveQueryTimeout())
 	defer cancel()
 	caps := cfg.eng.capabilities()
@@ -150,6 +151,13 @@ func verifyCreatedOwnership(ctx context.Context, c *Container, cfg *config) (*en
 	c.pack().info = info
 	c.pack().mu.Unlock()
 	c.setImmutableID(info.uid)
+	if !c.nameInspect {
+		// Publish the verified observation as the dynamic snapshot too.
+		// Endpoint/Host and the first wait lifecycle probe run immediately
+		// after create and can share this inspect instead of spawning another
+		// backend CLI process.
+		c.storeDynamic(info, gen)
+	}
 	// Return a copy: pack().info is owned under mu, and reuse callers attach
 	// daemon network metadata to the returned snapshot.
 	return cloneEngineInfo(info), nil
@@ -530,6 +538,62 @@ func (c *Container) freshDynamicObservation() *engineInfo {
 		info.defaultNetwork = p.defaultNetwork
 	}
 	return info
+}
+
+// cachedRecentlyObserved returns the latest dynamic snapshot when it is no
+// older than window. Unlike cachedDynamic it does not require the snapshot to
+// answer an endpoint read, so a Created or stopped lifecycle observation is
+// still available to the wait adapter. Wait strategies reuse only a Running
+// observation for initial probes and composite monitors; leaf final checks
+// always re-inspect through State.
+func (c *Container) cachedRecentlyObserved(window time.Duration) *engineInfo {
+	p := c.pack()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.dynamic == nil || p.dynamicAt.IsZero() {
+		return nil
+	}
+	if !p.currentTime().Before(p.dynamicAt.Add(window)) {
+		return nil
+	}
+	info := cloneEngineInfo(p.dynamic)
+	if p.defaultNetwork != "" {
+		info.defaultNetwork = p.defaultNetwork
+	}
+	return info
+}
+
+// cachedRunningObservation returns the recent dynamic snapshot only when it
+// reports Running. Non-running cache entries must not become hard failures for
+// initial wait probes; they are re-inspected instead.
+func (c *Container) cachedRunningObservation(window time.Duration) *engineInfo {
+	info := c.cachedRecentlyObserved(window)
+	if info == nil || info.state != StateRunning {
+		return nil
+	}
+	return info
+}
+
+// observedLifecycleState returns a recent Running observation when one exists
+// within window, otherwise it refreshes under dynamicMu so concurrent initial
+// probes share a single inspect.
+func (c *Container) observedLifecycleState(ctx context.Context, window time.Duration) (*engineInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if info := c.cachedRunningObservation(window); info != nil {
+		return info, nil
+	}
+	if !c.nameInspect {
+		if err := c.pack().dynamicMu.Lock(ctx); err != nil {
+			return nil, err
+		}
+		defer c.pack().dynamicMu.Unlock()
+		if info := c.cachedRunningObservation(window); info != nil {
+			return info, nil
+		}
+	}
+	return c.refreshDynamic(ctx)
 }
 
 // cachedHealthSnapshot reads the health fields of the most recent

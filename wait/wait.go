@@ -92,6 +92,43 @@ type Strategy interface {
 	WaitUntilReady(ctx context.Context, target Target) error
 }
 
+// builtInStrategy is implemented by this package's strategies so a composite
+// can pass a per-child final-observation slot directly to a direct built-in
+// child. The slot never travels through the context, so custom strategies and
+// callbacks cannot see it or publish into it.
+type builtInStrategy interface {
+	waitUntilReady(ctx context.Context, target Target, observation *finalObservation) error
+}
+
+// builtInChild selects a direct built-in child by concrete type. An interface
+// assertion on builtInStrategy would also match a custom strategy that embeds
+// a built-in and overrides WaitUntilReady, because Go promotes the embedded
+// unexported method and the assertion would skip the override.
+func builtInChild(strategy Strategy) (builtInStrategy, bool) {
+	switch s := strategy.(type) {
+	case *AllStrategy:
+		return s, true
+	case *AnyStrategy:
+		return s, true
+	case *ExecStrategy:
+		return s, true
+	case *FuncStrategy:
+		return s, true
+	case *HealthcheckStrategy:
+		return s, true
+	case *HTTPStrategy:
+		return s, true
+	case *HostPortStrategy:
+		return s, true
+	case *LogStrategy:
+		return s, true
+	case *SQLStrategy:
+		return s, true
+	default:
+		return nil, false
+	}
+}
+
 type options struct {
 	startupTimeout time.Duration
 	pollInterval   time.Duration

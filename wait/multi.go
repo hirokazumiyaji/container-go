@@ -12,6 +12,13 @@ import (
 // composite context ends; non-cooperative children cannot hold the caller.
 const compositeDrainTimeout = 100 * time.Millisecond
 
+// anyChildResult carries one ForAny child's result and the final observation
+// slot that child's own final check may have populated.
+type anyChildResult struct {
+	err         error
+	observation *finalObservation
+}
+
 // AllStrategy waits for every strategy, in order.
 type AllStrategy struct {
 	strategies     []Strategy
@@ -59,6 +66,10 @@ func (s *AllStrategy) validate() error {
 }
 
 func (s *AllStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *AllStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -96,10 +107,20 @@ func (s *AllStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 			return err
 		}
 
+		childObservation := newFinalObservation()
 		result := make(chan error, 1)
-		go func(strategy Strategy) {
-			result <- strategy.WaitUntilReady(waitCtx, target)
-		}(strategy)
+		if builtIn, ok := builtInChild(strategy); ok {
+			go func() {
+				result <- builtIn.waitUntilReady(waitCtx, target, childObservation)
+			}()
+		} else {
+			// Custom strategies cannot publish into the parent's final-check
+			// slot; the composite re-inspects instead.
+			childObservation = nil
+			go func(strategy Strategy) {
+				result <- strategy.WaitUntilReady(waitCtx, target)
+			}(strategy)
+		}
 
 		select {
 		case lifecycleErrValue := <-lifecycleErr:
@@ -130,7 +151,7 @@ func (s *AllStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 			if err := allContextError(callerCtx, waitCtx, s.startupTimeout, startupDeadline, callerDeadline, callerHasDeadline, fmt.Sprintf("after strategy %d", i)); err != nil {
 				return err
 			}
-			if finalErr := finalLifecycleCheck(waitCtx, target, "wait for all"); finalErr != nil {
+			if finalErr := finalLifecycleCheck(waitCtx, target, "wait for all", childObservation, observation); finalErr != nil {
 				if err := allContextError(callerCtx, waitCtx, s.startupTimeout, startupDeadline, callerDeadline, callerHasDeadline, fmt.Sprintf("after strategy %d final check", i)); err != nil {
 					return errors.Join(err, finalErr)
 				}
@@ -229,6 +250,10 @@ func (s *AnyStrategy) validate() error {
 }
 
 func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *AnyStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeStrategyError(retErr, s) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -259,11 +284,21 @@ func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 		<-lifecycleDone
 	}()
 
-	results := make(chan error, len(s.strategies))
+	results := make(chan anyChildResult, len(s.strategies))
 	for _, strategy := range s.strategies {
-		go func(strategy Strategy) {
-			results <- strategy.WaitUntilReady(waitCtx, target)
-		}(strategy)
+		if builtIn, ok := builtInChild(strategy); ok {
+			childObservation := newFinalObservation()
+			go func(strategy builtInStrategy, observation *finalObservation) {
+				results <- anyChildResult{
+					err:         strategy.waitUntilReady(waitCtx, target, observation),
+					observation: observation,
+				}
+			}(builtIn, childObservation)
+		} else {
+			go func(strategy Strategy) {
+				results <- anyChildResult{err: strategy.WaitUntilReady(waitCtx, target)}
+			}(strategy)
+		}
 	}
 
 	var errs []error
@@ -273,7 +308,8 @@ func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 		case lifecycleErrValue := <-lifecycleErr:
 			cancel()
 			return lifecycleErrValue
-		case err := <-results:
+		case result := <-results:
+			err := result.err
 			remaining--
 			select {
 			case lifecycleErrValue := <-lifecycleErr:
@@ -288,7 +324,7 @@ func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 				return errors.Join(append([]error{terminal}, append(errs, childErrs...)...)...)
 			}
 			if err == nil {
-				if finalErr := finalLifecycleCheck(waitCtx, target, "wait for any"); finalErr != nil {
+				if finalErr := finalLifecycleCheck(waitCtx, target, "wait for any", result.observation, observation); finalErr != nil {
 					// Classify against the still-live wait context before
 					// canceling so a filtered backend probe cause is not
 					// joined with a synthetic context.Canceled from cleanup.
@@ -322,7 +358,7 @@ func (s *AnyStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 	return errors.Join(errs...)
 }
 
-func finalLifecycleCheck(ctx context.Context, target Target, what string) error {
+func finalLifecycleCheck(ctx context.Context, target Target, what string, child, parent *finalObservation) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -336,12 +372,17 @@ func finalLifecycleCheck(ctx context.Context, target Target, what string) error 
 		if err := checkCtx.Err(); err != nil {
 			return newWaitError(fmt.Sprintf("%s: final lifecycle check: %s", what, err), err, lastErr)
 		}
+		if at, ok := child.recentRunning(time.Now()); ok {
+			parent.publishRunning(at)
+			return nil
+		}
 		probeCtx, probeCancel := context.WithTimeout(checkCtx, lifecycleProbeTimeout)
 		if err := probeCtx.Err(); err != nil {
 			probeCancel()
 			return newWaitError(fmt.Sprintf("%s: final lifecycle check: %s", what, err), err, lastErr)
 		}
 		state, err := targetState(probeCtx, target)
+		observedAt := time.Now()
 		probeErr := probeCtx.Err()
 		probeCancel()
 		// Retain only non-context branches so a mixed Join(context, backend)
@@ -387,6 +428,7 @@ func finalLifecycleCheck(ctx context.Context, target Target, what string) error 
 		if state != StateRunning {
 			return fmt.Errorf("%s: final lifecycle state %s; want running", what, state)
 		}
+		parent.publishRunning(observedAt)
 		return nil
 	}
 }
@@ -403,9 +445,15 @@ func startLifecycleMonitor(ctx context.Context, target Target, what string) (<-c
 	go func() {
 		defer close(done)
 		var lastStateErr error
-		check := func() bool {
+		check := func(reuse bool) bool {
 			probeCtx, cancel := boundedProbeContext(ctx, lifecycleProbeTimeout)
-			state, err := targetState(probeCtx, target)
+			var state State
+			var err error
+			if reuse {
+				state, err = targetStateReusable(probeCtx, target)
+			} else {
+				state, err = targetState(probeCtx, target)
+			}
 			probeErr := probeCtx.Err()
 			cancel()
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -436,7 +484,7 @@ func startLifecycleMonitor(ctx context.Context, target Target, what string) (<-c
 			}
 			return true
 		}
-		if !check() {
+		if !check(true) {
 			return
 		}
 		ticker := time.NewTicker(stateCheckInterval)
@@ -446,7 +494,7 @@ func startLifecycleMonitor(ctx context.Context, target Target, what string) (<-c
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if !check() {
+				if !check(false) {
 					return
 				}
 			}
@@ -466,7 +514,7 @@ func drainCompositeResult(result <-chan error, contextErr error) error {
 	}
 }
 
-func drainCompositeResults(results <-chan error, count int) []error {
+func drainCompositeResults(results <-chan anyChildResult, count int) []error {
 	if count <= 0 {
 		return nil
 	}
@@ -475,9 +523,9 @@ func drainCompositeResults(results <-chan error, count int) []error {
 	defer timer.Stop()
 	for received := 0; received < count; received++ {
 		select {
-		case err := <-results:
-			if err != nil {
-				childErrs = append(childErrs, err)
+		case result := <-results:
+			if result.err != nil {
+				childErrs = append(childErrs, result.err)
 			}
 		case <-timer.C:
 			return childErrs

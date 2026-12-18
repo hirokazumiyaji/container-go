@@ -129,6 +129,10 @@ func (s *HostPortStrategy) validate() error {
 }
 
 func (s *HostPortStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *HostPortStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	defer func() { retErr = safeDiagnosticError(retErr) }()
 	if err := s.validate(); err != nil {
 		return err
@@ -138,7 +142,7 @@ func (s *HostPortStrategy) WaitUntilReady(ctx context.Context, target Target) (r
 	// wasted an allocation.
 	d := net.Dialer{Timeout: time.Second}
 	confirm := s.listenConfirmer(target)
-	return poll(ctx, s.options, target, fmt.Sprintf("wait for listening port %q", s.port), func(ctx context.Context) error {
+	return pollWithObservation(ctx, s.options, target, fmt.Sprintf("wait for listening port %q", s.port), func(ctx context.Context) error {
 		endpoint, err := target.Endpoint(ctx, s.port)
 		if err != nil {
 			return err
@@ -151,7 +155,7 @@ func (s *HostPortStrategy) WaitUntilReady(ctx context.Context, target Target) (r
 			return err
 		}
 		return confirm.confirm(ctx)
-	})
+	}, observation)
 }
 
 // containerPortProbeInterval bounds how often one wait runs the exec-based

@@ -211,6 +211,10 @@ func (s *SQLStrategy) validate() error {
 }
 
 func (s *SQLStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr error) {
+	return s.waitUntilReady(ctx, target, nil)
+}
+
+func (s *SQLStrategy) waitUntilReady(ctx context.Context, target Target, observation *finalObservation) (retErr error) {
 	// seen accumulates the DSNs of this wait only. Keeping them local leaves
 	// the strategy reusable and race-free while still redacting every value
 	// that can appear in this wait's error.
@@ -242,7 +246,7 @@ func (s *SQLStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 			_ = db.Close()
 		}
 	}()
-	return poll(ctx, s.options, target, fmt.Sprintf("wait for SQL on %q", s.port), func(ctx context.Context) error {
+	return pollWithObservation(ctx, s.options, target, fmt.Sprintf("wait for SQL on %q", s.port), func(ctx context.Context) error {
 		endpoint, err := target.Endpoint(ctx, s.port)
 		if err != nil {
 			return err
@@ -311,7 +315,7 @@ func (s *SQLStrategy) WaitUntilReady(ctx context.Context, target Target) (retErr
 		}
 		return nil
 
-	})
+	}, observation)
 }
 
 // splitSQLEndpoint splits the target's dialable endpoint into the host and

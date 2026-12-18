@@ -356,6 +356,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Retry background environment-file cleanup after a directory has been renamed
+  to its tombstone: each attempt now re-reads the pending state's path instead
+  of checking the stale pre-rename path, so a failed attempt no longer gives up
+  silently and leaves the secret environment file behind (#484).
 - Recover `WithReuse` generations left in the created state: a created
   container whose ownership and image identity match is recreated when inspect
   reports a start failure (a non-zero exit code or Docker `State.Error`) or

@@ -235,21 +235,8 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 			retErr = c.redactErrorWithBoundary(retErr, boundary, values...)
 		}
 	}()
-	for i, opt := range opts {
-		if opt == nil {
-			return 0, nil, OutputStats{}, validationErrorf("Exec", i, "option %d is nil", i)
-		}
-	}
-	if len(cmd) == 0 {
-		return 0, nil, OutputStats{}, validationErrorf("Exec", cmd, "exec: command must not be empty")
-	}
-	if err := validateCommandArguments("Exec", cmd); err != nil {
+	if err := applyExecOptions(cmd, opts, cfg); err != nil {
 		return 0, nil, OutputStats{}, err
-	}
-	for _, opt := range opts {
-		if err := opt(cfg); err != nil {
-			return 0, nil, OutputStats{}, optionBoundaryError(err)
-		}
 	}
 	// Stdin is an optional runner capability. Reject it before any backend
 	// operation so an unsupported custom runner costs no inspect or exec.
@@ -321,6 +308,59 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 		}
 		return cli.RunTo(c.runner, execCtx, stdout, stderr, args...)
 	}
+	output, stats, err = runExecOutput(c, execCtx, cfg, args, stdin, runTo, out, streaming)
+	// A stdin read failure is local evidence that must survive the
+	// application-result classification below; a successful command may
+	// still have received truncated input. The library observes the reader it
+	// handed to the runner, so a custom StdinRunner that returns only the
+	// command's terminal error does not silently drop the reader failure.
+	stdinErr := mergeStdinReadError(cli.StdinError(err), stdinReads)
+
+	// The CLI has finished reading the env file. Remove it before any
+	// result classification or caller-visible output processing. Retain
+	// envDir for a deferred retry if removal fails, and preserve the error.
+	envCleanupErr := cleanupEnvFileAfterUseContext(execCtx, envDir)
+	if envCleanupErr == nil {
+		envDir = ""
+	}
+
+	state := &execResultState{
+		ctx:           ctx,
+		execCtx:       execCtx,
+		originalErr:   err,
+		output:        output,
+		stats:         stats,
+		stdinErr:      stdinErr,
+		envCleanupErr: envCleanupErr,
+	}
+	if err == nil {
+		return state.success()
+	}
+	state.prepareFailure()
+	return c.classifyExecFailure(state)
+}
+
+func applyExecOptions(cmd []string, opts []ExecOption, cfg *execConfig) error {
+	for i, opt := range opts {
+		if opt == nil {
+			return validationErrorf("Exec", i, "option %d is nil", i)
+		}
+	}
+	if len(cmd) == 0 {
+		return validationErrorf("Exec", cmd, "exec: command must not be empty")
+	}
+	if err := validateCommandArguments("Exec", cmd); err != nil {
+		return err
+	}
+	for _, opt := range opts {
+		if err := opt(cfg); err != nil {
+			return optionBoundaryError(err)
+		}
+	}
+	return nil
+}
+
+func runExecOutput(c *Container, execCtx context.Context, cfg *execConfig, args []string, stdin io.Reader, runTo func(stdout, stderr io.Writer) (cli.OutputStats, error), out io.Writer, streaming bool) (output io.Reader, stats OutputStats, err error) {
 	switch {
 	case streaming:
 		var limited *limitedWriter
@@ -386,150 +426,160 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 		err = preserveNamedOutputDeliveryError(err, stderrTracked, "stderr")
 		output = bytes.NewReader(stdout.Bytes())
 	}
-	// A stdin read failure is local evidence that must survive the
-	// application-result classification below; a successful command may
-	// still have received truncated input. The library observes the reader it
-	// handed to the runner, so a custom StdinRunner that returns only the
-	// command's terminal error does not silently drop the reader failure.
-	stdinErr := mergeStdinReadError(cli.StdinError(err), stdinReads)
+	return output, stats, err
+}
 
-	// The CLI has finished reading the env file. Remove it before any
-	// result classification or caller-visible output processing. Retain
-	// envDir for a deferred retry if removal fails, and preserve the error.
-	envCleanupErr := cleanupEnvFileAfterUseContext(execCtx, envDir)
-	if envCleanupErr == nil {
-		envDir = ""
+type execResultState struct {
+	ctx                context.Context
+	execCtx            context.Context
+	originalErr        error
+	output             io.Reader
+	stats              OutputStats
+	stdinErr           error
+	envCleanupErr      error
+	deliveryErr        error
+	terminationUnknown bool
+}
+
+func (s *execResultState) success() (int, io.Reader, OutputStats, error) {
+	if ctxErr := effectiveExecContextErr(s.ctx, s.execCtx); ctxErr != nil {
+		return 0, s.output, s.stats, joinEnvFileCleanupError(ctxErr, s.envCleanupErr)
 	}
+	if s.stdinErr != nil {
+		return 0, s.output, s.stats, joinEnvFileCleanupError(s.stdinErr, s.envCleanupErr)
+	}
+	return 0, s.output, s.stats, s.envCleanupErr
+}
 
+// prepareFailure records the launch/termination evidence the classification
+// needs before the result branches run.
+func (s *execResultState) prepareFailure() {
 	// A runner call is considered a launch for legacy/custom runners that
 	// do not report lifecycle metadata. ExecRunner annotates failures with
 	// the authoritative local Start/reap/cancellation result below.
 	launched := true
-	commandStatus, statusReported := cli.RunStatusOf(err)
+	commandStatus, statusReported := cli.RunStatusOf(s.originalErr)
 	if statusReported {
 		launched = commandStatus.Started
 	}
-	if err == nil {
-		if ctxErr := effectiveExecContextErr(ctx, execCtx); ctxErr != nil {
-			return 0, output, stats, joinEnvFileCleanupError(ctxErr, envCleanupErr)
-		}
-		if stdinErr != nil {
-			return 0, output, stats, joinEnvFileCleanupError(stdinErr, envCleanupErr)
-		}
-		return 0, output, stats, envCleanupErr
-	}
-
 	// Capture whether cancellation was already present when the command
 	// returned. A later deadline consumed by the verification inspect must
 	// not be mistaken for a cancellation race with the command itself.
-	commandContextErr := isExecContextError(err) || effectiveExecContextErr(ctx, execCtx) != nil
+	commandContextErr := isExecContextError(s.originalErr) || effectiveExecContextErr(s.ctx, s.execCtx) != nil
 	terminationUnknown := launched && commandContextErr
 	if statusReported {
 		terminationUnknown = commandStatus.Reaped && commandStatus.TerminatedByCancellation
 	}
-
 	// A custom runner may return a plain CLIError when cancellation races
 	// with its return. Normalize the effective context into the chain before
 	// deciding whether this is a context result.
-	if ctxErr := effectiveExecContextErr(ctx, execCtx); ctxErr != nil && !errors.Is(err, ctxErr) {
-		err = errors.Join(err, ctxErr)
+	if ctxErr := effectiveExecContextErr(s.ctx, s.execCtx); ctxErr != nil && !errors.Is(s.originalErr, ctxErr) {
+		s.originalErr = errors.Join(s.originalErr, ctxErr)
 	}
+	s.terminationUnknown = terminationUnknown
 	// An application exit status is a result, but a sink failure joined to
 	// it is not: keep delivery errors on every path, including the ones
 	// that otherwise discard the CLIError.
-	deliveryErr := outputDeliveryErrors(err)
-	finish := func(code int, classified error) (int, io.Reader, OutputStats, error) {
-		if deliveryErr != nil {
-			if classified == nil {
-				// Keep the terminal status next to the sink failure.
-				classified = err
-			} else if !errors.Is(classified, cli.ErrOutputDelivery) {
-				classified = errors.Join(classified, deliveryErr)
-			}
-		}
-		if stdinErr != nil && !errors.Is(classified, stdinErr) {
-			if classified == nil {
-				classified = stdinErr
-			} else {
-				classified = errors.Join(classified, stdinErr)
-			}
-		}
-		if contextErr, ok := execContextualError(ctx, execCtx, classified, terminationUnknown); ok {
-			return code, output, stats, joinEnvFileCleanupError(contextErr, envCleanupErr)
-		}
-		return code, output, stats, joinEnvFileCleanupError(classified, envCleanupErr)
-	}
+	s.deliveryErr = outputDeliveryErrors(s.originalErr)
+}
 
+func (s *execResultState) finish(code int, classified error) (int, io.Reader, OutputStats, error) {
+	if s.deliveryErr != nil {
+		if classified == nil {
+			// Keep the terminal status next to the sink failure.
+			classified = s.originalErr
+		} else if !errors.Is(classified, cli.ErrOutputDelivery) {
+			classified = errors.Join(classified, s.deliveryErr)
+		}
+	}
+	if s.stdinErr != nil && !errors.Is(classified, s.stdinErr) {
+		if classified == nil {
+			classified = s.stdinErr
+		} else {
+			classified = errors.Join(classified, s.stdinErr)
+		}
+	}
+	if contextErr, ok := execContextualError(s.ctx, s.execCtx, classified, s.terminationUnknown); ok {
+		return code, s.output, s.stats, joinEnvFileCleanupError(contextErr, s.envCleanupErr)
+	}
+	return code, s.output, s.stats, joinEnvFileCleanupError(classified, s.envCleanupErr)
+}
+
+func (c *Container) classifyExecFailure(s *execResultState) (int, io.Reader, OutputStats, error) {
 	var cliErr *cli.CLIError
 	hasSelected := false
 	if c.eng != nil {
 		var selected cliErrorBranch
-		selected, hasSelected = matchingCLIErrorBranch(err, c.eng.binary(), "exec", c.operationTarget(), c.id)
+		selected, hasSelected = matchingCLIErrorBranch(s.originalErr, c.eng.binary(), "exec", c.operationTarget(), c.id)
 		if hasSelected {
 			cliErr = selected.ctx.err
 		}
 	}
 	if !hasSelected {
-		_ = errors.As(err, &cliErr)
+		_ = errors.As(s.originalErr, &cliErr)
 	}
 
-	if isExecContextError(err) || effectiveExecContextErr(ctx, execCtx) != nil {
+	if isExecContextError(s.originalErr) || effectiveExecContextErr(s.ctx, s.execCtx) != nil {
 		code := 0
 		if cliErr != nil && cliErr.ExitCode > 0 {
 			code = cliErr.ExitCode
 		}
-		return finish(code, err)
+		return s.finish(code, s.originalErr)
 	}
 	if cliErr != nil && cliErr.ExitCode < 0 {
-		return finish(cliErr.ExitCode, err)
+		return s.finish(cliErr.ExitCode, s.originalErr)
 	}
 
 	if cliErr == nil {
-		return finish(0, wrapNotFoundForOperation(c.eng, c.classifyOperation(execCtx, err, "exec"), "exec", c.operationTarget(), c.id))
+		return s.finish(0, wrapNotFoundForOperation(c.eng, c.classifyOperation(s.execCtx, s.originalErr, "exec"), "exec", c.operationTarget(), c.id))
 	}
 
 	// A timeout-shaped command exit is an operation failure, not an
 	// application result. Classify returns it without probing the backend.
-	if isExecOperationTimeout(err, cliErr) {
-		return finish(cliErr.ExitCode, c.classifyOperation(execCtx, err, "exec"))
+	if isExecOperationTimeout(s.originalErr, cliErr) {
+		return s.finish(cliErr.ExitCode, c.classifyOperation(s.execCtx, s.originalErr, "exec"))
 	}
 
 	if cliErr.ExitCode == 126 || cliErr.ExitCode == 127 {
-		return finish(cliErr.ExitCode, nil)
+		return s.finish(cliErr.ExitCode, nil)
 	}
 
 	// Exec diagnostics can come from the workload itself. Do not use the
 	// broad text-based liveness classifier here: a positive workload exit
 	// is still a result even when it says "permission denied" or mentions
 	// configuration. Only structured OS and timeout evidence is definitive.
-	if isDefinitiveExecError(err, cliErr) {
-		return finish(cliErr.ExitCode, err)
+	if isDefinitiveExecError(s.originalErr, cliErr) {
+		return s.finish(cliErr.ExitCode, s.originalErr)
 	}
 
 	// App stderr alone must not decide infrastructure state. Only
 	// ambiguous failures pay for a verification inspect; clear app
 	// results return immediately with no extra CLI call.
-	if !isNotFoundForOperation(c.eng, err, "exec", c.operationTarget(), c.id) &&
-		!maybeInfraExecErr(c.eng, err, c.operationTarget(), c.id) {
-		return finish(cliErr.ExitCode, nil)
+	if !isNotFoundForOperation(c.eng, s.originalErr, "exec", c.operationTarget(), c.id) &&
+		!maybeInfraExecErr(c.eng, s.originalErr, c.operationTarget(), c.id) {
+		return s.finish(cliErr.ExitCode, nil)
 	}
-	verification := c.verifyExecContainer(execCtx)
+	return s.finishVerification(c, cliErr)
+}
+
+func (s *execResultState) finishVerification(c *Container, cliErr *cli.CLIError) (int, io.Reader, OutputStats, error) {
+	verification := c.verifyExecContainer(s.execCtx)
 	if verification.err == nil && verification.state == StateRunning {
-		return finish(cliErr.ExitCode, nil)
+		return s.finish(cliErr.ExitCode, nil)
 	}
 	if verification.err != nil {
-		joined := errors.Join(err, verification.err)
+		joined := errors.Join(s.originalErr, verification.err)
 		// Only a verified inspect absence (or an already-wrapped sentinel)
 		// may promote the exec failure to ErrContainerNotFound. TLS,
 		// permission, parse, and application inspect failures stay joined
 		// without that sentinel even when the exec branch looked missing.
 		if isNotFoundForOperation(c.eng, verification.err, "inspect", c.operationTarget(), c.id) ||
 			errors.Is(verification.err, ErrContainerNotFound) {
-			return finish(cliErr.ExitCode, wrapNotFoundForOperation(c.eng, joined, "exec", c.operationTarget(), c.id))
+			return s.finish(cliErr.ExitCode, wrapNotFoundForOperation(c.eng, joined, "exec", c.operationTarget(), c.id))
 		}
-		return finish(cliErr.ExitCode, joined)
+		return s.finish(cliErr.ExitCode, joined)
 	}
-	return finish(cliErr.ExitCode, errors.Join(err, &execInspectionStateError{state: verification.state}))
+	return s.finish(cliErr.ExitCode, errors.Join(s.originalErr, &execInspectionStateError{state: verification.state}))
 }
 
 func emptyExecOutput() io.Reader {

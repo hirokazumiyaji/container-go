@@ -37,8 +37,6 @@ func cleanupEnvFileAt(ctx context.Context, dir string, opts envFileCleanupOption
 	if dir == "" {
 		return nil
 	}
-	base := opts.base
-	removeAll := opts.removeAll
 	closeLock := opts.closeLock
 	if closeLock == nil {
 		closeLock = closeEnvFileLock
@@ -67,298 +65,364 @@ func cleanupEnvFileAt(ctx context.Context, dir string, opts envFileCleanupOption
 			dir = state.path
 		}
 	}
-	wasPending := state.pending
+	attempt := &envCleanupAttempt{
+		original:    original,
+		dir:         dir,
+		state:       state,
+		stateLocked: stateLocked,
+		wasPending:  state.pending,
+		removeAll:   opts.removeAll,
+		closeLock:   closeLock,
+	}
+	cleanupErr := withEnvFileRootContextWithCloseCallback(ctx, opts.base, attempt.run, closeEnvFileLock)
+	cleanupErr = attempt.releaseWriterLock(cleanupErr)
+	return attempt.finalize(cleanupErr)
+}
 
-	var lock *os.File
-	stateLock := false
-	lockAcquired := false
-	pathMissing := false
-	removeStarted := false
-	renamed := false
-	cleanupErr := withEnvFileRootContextWithCloseCallback(ctx, base, func(rootCtx context.Context, root string) error {
-		if err := rootCtx.Err(); err != nil {
-			return err
-		}
-		if err := validateEnvCleanupPath(root, dir); err != nil {
-			return err
-		}
-		ownedState := state.lock != nil || state.pending || state.dirInfo != nil || state.root != "" || len(state.childInfos) > 0
-		currentRootInfo, err := os.Lstat(root)
-		if err != nil {
-			if ownedState {
-				return fmt.Errorf("%w: environment root %q is unavailable: %w", errUnsafeEnvFile, root, err)
-			}
-			return err
-		}
+// envCleanupAttempt carries the mutable progress of one cleanupEnvFileAt call
+// across its staged helpers. The active or pending state's mutex, when held,
+// stays locked for the whole attempt.
+type envCleanupAttempt struct {
+	original      string
+	dir           string
+	dirInfo       os.FileInfo
+	state         *activeEnvFile
+	stateLocked   bool
+	wasPending    bool
+	removeAll     func(string) error
+	closeLock     func(*os.File) error
+	lock          *os.File
+	lockOwned     bool
+	lockAcquired  bool
+	pathMissing   bool
+	removeStarted bool
+	renamed       bool
+}
+
+func (a *envCleanupAttempt) run(rootCtx context.Context, root string) error {
+	if err := rootCtx.Err(); err != nil {
+		return err
+	}
+	if err := validateEnvCleanupPath(root, a.dir); err != nil {
+		return err
+	}
+	ownedState := a.state.lock != nil || a.state.pending || a.state.dirInfo != nil || a.state.root != "" || len(a.state.childInfos) > 0
+	currentRootInfo, err := a.validateRoot(root, ownedState)
+	if err != nil {
+		return err
+	}
+	if err := a.validateDirectory(root, ownedState, currentRootInfo); err != nil {
+		return err
+	}
+	if a.pathMissing {
+		return nil
+	}
+	if err := a.acquireWriterLock(); err != nil {
+		return err
+	}
+	if err := a.validateContents(); err != nil {
+		return err
+	}
+	if err := a.renameToTombstone(); err != nil {
+		return err
+	}
+	a.removeStarted = true
+	if err := a.removeContents(); err != nil {
+		return err
+	}
+	a.state.removed = true
+	return rootCtx.Err()
+}
+
+func (a *envCleanupAttempt) validateRoot(root string, ownedState bool) (os.FileInfo, error) {
+	currentRootInfo, err := os.Lstat(root)
+	if err != nil {
 		if ownedState {
-			if state.rootInfo == nil {
-				return fmt.Errorf("%w: environment root %q has no recorded identity", errUnsafeEnvFile, root)
-			}
-			if !os.SameFile(state.rootInfo, currentRootInfo) {
-				return fmt.Errorf("%w: environment root %q was replaced", errUnsafeEnvFile, root)
-			}
+			return nil, fmt.Errorf("%w: environment root %q is unavailable: %w", errUnsafeEnvFile, root, err)
 		}
-		if !ownedState {
-			state.rootInfo = currentRootInfo
+		return nil, err
+	}
+	if ownedState {
+		if a.state.rootInfo == nil {
+			return nil, fmt.Errorf("%w: environment root %q has no recorded identity", errUnsafeEnvFile, root)
 		}
-		info, err := os.Lstat(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			// A pending state whose lock was already released may have
-			// completed removal before a late error was reported. Without
-			// that durable state, a missing path is uncertain: the old root
-			// may still contain the secret under a renamed path.
-			if state.pending && state.lock == nil && state.removed && state.dirInfo != nil {
-				pathMissing = true
+		if !os.SameFile(a.state.rootInfo, currentRootInfo) {
+			return nil, fmt.Errorf("%w: environment root %q was replaced", errUnsafeEnvFile, root)
+		}
+	} else {
+		a.state.rootInfo = currentRootInfo
+	}
+	return currentRootInfo, nil
+}
+
+func (a *envCleanupAttempt) validateDirectory(root string, ownedState bool, currentRootInfo os.FileInfo) error {
+	info, err := os.Lstat(a.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		// A pending state whose lock was already released may have
+		// completed removal before a late error was reported. Without
+		// that durable state, a missing path is uncertain: the old root
+		// may still contain the secret under a renamed path.
+		if a.state.pending && a.state.lock == nil && a.state.removed && a.state.dirInfo != nil {
+			a.pathMissing = true
+			return nil
+		}
+		if completed, ok := loadCompletedEnvCleanup(a.original); ok {
+			if completed.root == root && completed.rootInfo != nil && os.SameFile(completed.rootInfo, currentRootInfo) {
+				a.pathMissing = true
 				return nil
 			}
-			if completed, ok := loadCompletedEnvCleanup(original); ok {
-				if completed.root == root && completed.rootInfo != nil && os.SameFile(completed.rootInfo, currentRootInfo) {
-					pathMissing = true
-					return nil
-				}
-				return fmt.Errorf("%w: environment root %q no longer matches the completed cleanup", errUnsafeEnvFile, root)
-			}
-			return fmt.Errorf("%w: environment directory %q is missing without retained pending ownership", errUnsafeEnvFile, dir)
+			return fmt.Errorf("%w: environment root %q no longer matches the completed cleanup", errUnsafeEnvFile, root)
 		}
+		return fmt.Errorf("%w: environment directory %q is missing without retained pending ownership", errUnsafeEnvFile, a.dir)
+	}
+	if err != nil {
+		return err
+	}
+	if err := validatePrivateDirectoryInfo(a.dir, info); err != nil {
+		return err
+	}
+	if a.state.root != "" && a.state.root != root {
+		return fmt.Errorf("%w: environment directory %q belongs to another root", errUnsafeEnvFile, a.dir)
+	}
+	if ownedState {
+		if a.state.dirInfo == nil {
+			return fmt.Errorf("%w: environment directory %q has no recorded identity", errUnsafeEnvFile, a.dir)
+		}
+		if !os.SameFile(a.state.dirInfo, info) {
+			return fmt.Errorf("%w: environment directory %q was replaced", errUnsafeEnvFile, a.dir)
+		}
+	} else {
+		a.state.dirInfo = info
+	}
+	a.state.root = root
+	a.state.path = a.dir
+	if a.state.original == "" {
+		a.state.original = a.original
+	}
+	a.dirInfo = info
+	return nil
+}
+
+func (a *envCleanupAttempt) acquireWriterLock() error {
+	switch {
+	case a.state.lock != nil:
+		a.lock = a.state.lock
+		a.lockOwned = true
+		lockInfo, err := a.lock.Stat()
 		if err != nil {
 			return err
 		}
-		if err := validatePrivateDirectoryInfo(dir, info); err != nil {
+		lockPath := filepath.Join(a.dir, envFileLockName)
+		pathInfo, err := os.Lstat(lockPath)
+		if err != nil {
 			return err
 		}
-		if state.root != "" && state.root != root {
-			return fmt.Errorf("%w: environment directory %q belongs to another root", errUnsafeEnvFile, dir)
+		if err := validatePrivateRegularInfo(lockPath, lockInfo); err != nil {
+			return err
 		}
-		if ownedState {
-			if state.dirInfo == nil {
-				return fmt.Errorf("%w: environment directory %q has no recorded identity", errUnsafeEnvFile, dir)
+		if !os.SameFile(lockInfo, pathInfo) {
+			return fmt.Errorf("%w: environment lock %q was replaced", errUnsafeEnvFile, lockPath)
+		}
+		if !a.state.lockAcquired {
+			locked, lockErr := tryAcquireEnvFileLock(a.lock)
+			if lockErr != nil {
+				return lockErr
 			}
-			if !os.SameFile(state.dirInfo, info) {
-				return fmt.Errorf("%w: environment directory %q was replaced", errUnsafeEnvFile, dir)
+			if !locked {
+				return fmt.Errorf("environment cleanup: directory %q is active", a.dir)
+			}
+			a.state.lockAcquired = true
+		}
+		a.lockAcquired = true
+	case a.state.pending:
+		// A pending retry may have already removed the lock while
+		// removing an earlier child. If it is still present, validate
+		// and acquire it before touching any remaining child.
+		lock, _, err := openValidatedPrivateFile(filepath.Join(a.dir, envFileLockName))
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
 			}
 		} else {
-			state.dirInfo = info
+			locked, lockErr := tryAcquireEnvFileLock(lock)
+			if lockErr != nil {
+				_ = lock.Close()
+				return lockErr
+			}
+			if !locked {
+				_ = lock.Close()
+				return fmt.Errorf("environment cleanup: directory %q is active", a.dir)
+			}
+			a.state.lock = lock
+			a.state.lockAcquired = true
+			a.lock = lock
+			a.lockOwned = true
+			a.lockAcquired = true
 		}
-		state.root = root
-		state.path = dir
-		if state.original == "" {
-			state.original = original
-		}
+	default:
+		return fmt.Errorf("environment cleanup: directory %q has no owned lock", a.dir)
+	}
+	if a.lock != nil && !a.lockAcquired {
+		return fmt.Errorf("environment cleanup: directory %q has no acquired writer lock", a.dir)
+	}
+	return nil
+}
 
-		switch {
-		case state.lock != nil:
-			lock = state.lock
-			stateLock = true
-			lockInfo, err := lock.Stat()
-			if err != nil {
-				return err
-			}
-			lockPath := filepath.Join(dir, envFileLockName)
-			pathInfo, err := os.Lstat(lockPath)
-			if err != nil {
-				return err
-			}
-			if err := validatePrivateRegularInfo(lockPath, lockInfo); err != nil {
-				return err
-			}
-			if !os.SameFile(lockInfo, pathInfo) {
-				return fmt.Errorf("%w: environment lock %q was replaced", errUnsafeEnvFile, lockPath)
-			}
-			if !state.lockAcquired {
-				locked, lockErr := tryAcquireEnvFileLock(lock)
-				if lockErr != nil {
-					return lockErr
-				}
-				if !locked {
-					return fmt.Errorf("environment cleanup: directory %q is active", dir)
-				}
-				state.lockAcquired = true
-			}
-			lockAcquired = true
-		case state.pending:
-			// A pending retry may have already removed the lock while
-			// removing an earlier child. If it is still present, validate
-			// and acquire it before touching any remaining child.
-			lock, _, err = openValidatedPrivateFile(filepath.Join(dir, envFileLockName))
-			if err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					return err
-				}
-				lock = nil
-			} else {
-				locked, lockErr := tryAcquireEnvFileLock(lock)
-				if lockErr != nil {
-					_ = lock.Close()
-					lock = nil
-					return lockErr
-				}
-				if !locked {
-					_ = lock.Close()
-					lock = nil
-					return fmt.Errorf("environment cleanup: directory %q is active", dir)
-				}
-				state.lock = lock
-				state.lockAcquired = true
-				stateLock = true
-				lockAcquired = true
-			}
-		default:
-			return fmt.Errorf("environment cleanup: directory %q has no owned lock", dir)
-		}
-		if lock != nil && !lockAcquired {
-			return fmt.Errorf("environment cleanup: directory %q has no acquired writer lock", dir)
-		}
-
-		if err := validateEnvChildIdentities(state, dir, state.pending); err != nil {
+func (a *envCleanupAttempt) validateContents() error {
+	if err := validateEnvChildIdentities(a.state, a.dir, a.state.pending); err != nil {
+		return err
+	}
+	if !a.state.pending && !strings.HasPrefix(filepath.Base(a.dir), envFileTombstonePrefix) {
+		marker, _, err := openValidatedEnvMarker(filepath.Join(a.dir, envFileDirMarkerName), envFileDirMarker, os.O_RDONLY)
+		if err != nil {
 			return err
 		}
-		if !state.pending && !strings.HasPrefix(filepath.Base(dir), envFileTombstonePrefix) {
-			marker, _, err := openValidatedEnvMarker(filepath.Join(dir, envFileDirMarkerName), envFileDirMarker, os.O_RDONLY)
-			if err != nil {
-				return err
-			}
-			if err := marker.Close(); err != nil {
-				return err
-			}
-		}
-		if err := validateExpectedEnvChildren(dir); err != nil {
+		if err := marker.Close(); err != nil {
 			return err
-		}
-		if state.pending || strings.HasPrefix(filepath.Base(dir), envFileTombstonePrefix) {
-			if err := validateEnvMarkerIfPresent(dir); err != nil {
-				return err
-			}
-		}
-
-		// Rename while the writer lock is held. A crash after this point
-		// leaves a recognizable tombstone rather than a half-marked live
-		// directory; a later stale scan can finish the exact-child removal.
-		if !strings.HasPrefix(filepath.Base(dir), envFileTombstonePrefix) {
-			tombstone, renameErr := renameEnvDirToTombstone(dir, info)
-			if tombstone != "" {
-				dir = tombstone
-				renamed = true
-				state.path = dir
-				tombstoneInfo, statErr := os.Lstat(dir)
-				if statErr != nil {
-					return statErr
-				}
-				if state.dirInfo == nil {
-					return fmt.Errorf("%w: environment directory %q has no validated identity after tombstone rename", errUnsafeEnvFile, dir)
-				}
-				if !os.SameFile(state.dirInfo, tombstoneInfo) {
-					return fmt.Errorf("%w: environment directory %q changed during tombstone rename", errUnsafeEnvFile, dir)
-				}
-			}
-			if renameErr != nil {
-				return renameErr
-			}
-		}
-
-		removeStarted = true
-		if removeAll == nil {
-			if state.dirInfo == nil {
-				return fmt.Errorf("%w: environment directory %q has no validated identity for removal", errUnsafeEnvFile, dir)
-			}
-			if err := removeExpectedEnvChildrenWithChildren(dir, state.dirInfo, state.childInfos, state.pending); err != nil {
-				return err
-			}
-		} else if err := removeAll(dir); err != nil {
-			return err
-		}
-		state.removed = true
-		return rootCtx.Err()
-	}, closeEnvFileLock)
-
-	if lock != nil {
-		// A validation failure before the tombstone hand-off must leave the
-		// writer lock held. Otherwise a deferred retry would downgrade an
-		// active directory to an apparently lock-less unsafe entry.
-		if stateLock && !removeStarted && !renamed && !pathMissing {
-			lock = nil // retain state.lock for the next attempt
-		} else {
-			closeErr := closeLock(lock)
-			// Whether release or Close reports an error, the descriptor is
-			// no longer safe to reuse. Ownership is represented by the
-			// pending state until a later retry confirms the directory is gone.
-			if state != nil && stateLock {
-				state.lock = nil
-				state.lockAcquired = false
-			}
-			cleanupErr = errors.Join(cleanupErr, closeErr)
-			lock = nil
 		}
 	}
+	if err := validateExpectedEnvChildren(a.dir); err != nil {
+		return err
+	}
+	if a.state.pending || strings.HasPrefix(filepath.Base(a.dir), envFileTombstonePrefix) {
+		if err := validateEnvMarkerIfPresent(a.dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-	// Keep the state until both the filesystem operation and all late
-	// close/release operations succeeded. This is what prevents a successful
-	// removal followed by a late error from orphaning the directory.
+// Rename while the writer lock is held. A crash after this point leaves a
+// recognizable tombstone rather than a half-marked live directory; a later
+// stale scan can finish the exact-child removal.
+func (a *envCleanupAttempt) renameToTombstone() error {
+	if strings.HasPrefix(filepath.Base(a.dir), envFileTombstonePrefix) {
+		return nil
+	}
+	tombstone, renameErr := renameEnvDirToTombstone(a.dir, a.dirInfo)
+	if tombstone != "" {
+		a.dir = tombstone
+		a.renamed = true
+		a.state.path = a.dir
+		tombstoneInfo, statErr := os.Lstat(a.dir)
+		if statErr != nil {
+			return statErr
+		}
+		if a.state.dirInfo == nil {
+			return fmt.Errorf("%w: environment directory %q has no validated identity after tombstone rename", errUnsafeEnvFile, a.dir)
+		}
+		if !os.SameFile(a.state.dirInfo, tombstoneInfo) {
+			return fmt.Errorf("%w: environment directory %q changed during tombstone rename", errUnsafeEnvFile, a.dir)
+		}
+	}
+	return renameErr
+}
+
+func (a *envCleanupAttempt) removeContents() error {
+	if a.removeAll == nil {
+		if a.state.dirInfo == nil {
+			return fmt.Errorf("%w: environment directory %q has no validated identity for removal", errUnsafeEnvFile, a.dir)
+		}
+		return removeExpectedEnvChildrenWithChildren(a.dir, a.state.dirInfo, a.state.childInfos, a.state.pending)
+	}
+	return a.removeAll(a.dir)
+}
+
+func (a *envCleanupAttempt) releaseWriterLock(cleanupErr error) error {
+	if a.lock == nil {
+		return cleanupErr
+	}
+	// A validation failure before the tombstone hand-off must leave the
+	// writer lock held. Otherwise a deferred retry would downgrade an
+	// active directory to an apparently lock-less unsafe entry.
+	if a.lockOwned && !a.removeStarted && !a.renamed && !a.pathMissing {
+		a.lock = nil // retain state.lock for the next attempt
+		return cleanupErr
+	}
+	closeErr := a.closeLock(a.lock)
+	// Whether release or Close reports an error, the descriptor is
+	// no longer safe to reuse. Ownership is represented by the
+	// pending state until a later retry confirms the directory is gone.
+	if a.state != nil && a.lockOwned {
+		a.state.lock = nil
+		a.state.lockAcquired = false
+	}
+	a.lock = nil
+	return errors.Join(cleanupErr, closeErr)
+}
+
+// finalize keeps the state until both the filesystem operation and all late
+// close/release operations succeeded. This is what prevents a successful
+// removal followed by a late error from orphaning the directory.
+func (a *envCleanupAttempt) finalize(cleanupErr error) error {
 	dirExists := false
-	if info, err := os.Lstat(dir); err == nil {
+	if info, err := os.Lstat(a.dir); err == nil {
 		dirExists = true
-		if state != nil {
-			if state.dirInfo == nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%w: environment directory %q has no validated identity", errUnsafeEnvFile, dir))
-			} else if !os.SameFile(state.dirInfo, info) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%w: environment directory %q was replaced during cleanup", errUnsafeEnvFile, dir))
+		if a.state != nil {
+			if a.state.dirInfo == nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%w: environment directory %q has no validated identity", errUnsafeEnvFile, a.dir))
+			} else if !os.SameFile(a.state.dirInfo, info) {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%w: environment directory %q was replaced during cleanup", errUnsafeEnvFile, a.dir))
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
-	if state != nil {
-		state.path = dir
-		if cleanupErr == nil && removeStarted && dirExists {
-			cleanupErr = fmt.Errorf("environment cleanup: directory %q remains after removal", dir)
-		}
-		if cleanupErr == nil && !dirExists && state.root != "" && state.rootInfo != nil {
-			currentRootInfo, rootStatErr := os.Lstat(state.root)
-			if rootStatErr != nil {
-				cleanupErr = fmt.Errorf("%w: environment root %q is unavailable during cleanup finalization: %w", errUnsafeEnvFile, state.root, rootStatErr)
-			} else if !os.SameFile(state.rootInfo, currentRootInfo) {
-				cleanupErr = fmt.Errorf("%w: environment root %q was replaced during cleanup finalization", errUnsafeEnvFile, state.root)
-			}
-		}
-		if cleanupErr == nil && !dirExists {
-			recordCompletedEnvCleanup(state)
-			if stateLocked {
-				clearEnvCleanupStateLocked(state)
-			} else {
-				clearEnvCleanupState(state)
-			}
-		} else if state.root != "" {
-			switch {
-			case removeStarted || renamed:
-				state.pending = true
-				pendingEnvCleanups.Store(state.original, state)
-				if state.path != state.original {
-					pendingEnvCleanups.Store(state.path, state)
-				}
-				deleteEnvCleanupActiveKey(state.original, state)
-				if state.path != state.original {
-					deleteEnvCleanupActiveKey(state.path, state)
-				}
-			case wasPending:
-				// A pending retry that still cannot make progress stays
-				// pending; it must not be downgraded to a live writer.
-				pendingEnvCleanups.Store(state.original, state)
-				if state.path != state.original {
-					pendingEnvCleanups.Store(state.path, state)
-				}
-				deleteEnvCleanupActiveKey(state.original, state)
-				if state.path != state.original {
-					deleteEnvCleanupActiveKey(state.path, state)
-				}
-			default:
-				// Validation failed before the hand-off. Keep the live
-				// writer state intact rather than weakening marker checks on
-				// a later retry.
-				activeEnvFiles.Store(state.original, state)
-				deleteEnvCleanupPendingKey(state.original, state)
-			}
+	if a.state == nil {
+		return cleanupErr
+	}
+	a.state.path = a.dir
+	if cleanupErr == nil && a.removeStarted && dirExists {
+		cleanupErr = fmt.Errorf("environment cleanup: directory %q remains after removal", a.dir)
+	}
+	if cleanupErr == nil && !dirExists && a.state.root != "" && a.state.rootInfo != nil {
+		currentRootInfo, rootStatErr := os.Lstat(a.state.root)
+		if rootStatErr != nil {
+			cleanupErr = fmt.Errorf("%w: environment root %q is unavailable during cleanup finalization: %w", errUnsafeEnvFile, a.state.root, rootStatErr)
+		} else if !os.SameFile(a.state.rootInfo, currentRootInfo) {
+			cleanupErr = fmt.Errorf("%w: environment root %q was replaced during cleanup finalization", errUnsafeEnvFile, a.state.root)
 		}
 	}
+	if cleanupErr == nil && !dirExists {
+		recordCompletedEnvCleanup(a.state)
+		if a.stateLocked {
+			clearEnvCleanupStateLocked(a.state)
+		} else {
+			clearEnvCleanupState(a.state)
+		}
+	} else if a.state.root != "" {
+		a.retainState()
+	}
 	return cleanupErr
+}
+
+func (a *envCleanupAttempt) retainState() {
+	switch {
+	case a.removeStarted || a.renamed:
+		a.storePendingState()
+	case a.wasPending:
+		// A pending retry that still cannot make progress stays
+		// pending; it must not be downgraded to a live writer.
+		a.storePendingState()
+	default:
+		// Validation failed before the hand-off. Keep the live
+		// writer state intact rather than weakening marker checks on
+		// a later retry.
+		activeEnvFiles.Store(a.state.original, a.state)
+		deleteEnvCleanupPendingKey(a.state.original, a.state)
+	}
+}
+
+func (a *envCleanupAttempt) storePendingState() {
+	a.state.pending = true
+	pendingEnvCleanups.Store(a.state.original, a.state)
+	if a.state.path != a.state.original {
+		pendingEnvCleanups.Store(a.state.path, a.state)
+	}
+	deleteEnvCleanupActiveKey(a.state.original, a.state)
+	if a.state.path != a.state.original {
+		deleteEnvCleanupActiveKey(a.state.path, a.state)
+	}
 }
 
 func cleanupEnvFileWithRetry(dir string) error {
@@ -485,9 +549,11 @@ func scheduleEnvCleanupRetry(dir string) {
 			attempts = 1
 		}
 		for attempt := 0; attempt < attempts; attempt++ {
-			if loadEnvCleanupState(dir) == nil {
+			state := loadEnvCleanupState(dir)
+			if state == nil {
 				return
 			}
+			current := envCleanupStateCurrentPath(state, dir)
 			if _, err := os.Lstat(current); errors.Is(err, os.ErrNotExist) {
 				return
 			}
@@ -507,14 +573,29 @@ func scheduleEnvCleanupRetry(dir string) {
 					default:
 					}
 				}
+				logPendingEnvCleanup(dir)
 				return
 			case <-timer.C:
 			}
 		}
-		if state := loadEnvCleanupState(dir); state != nil {
-			log.Printf("container-go: environment file cleanup remains pending for %q", dir)
-		}
+		logPendingEnvCleanup(dir)
 	}()
+}
+
+func envCleanupStateCurrentPath(state *activeEnvFile, fallback string) string {
+	state.mu.Lock()
+	current := state.path
+	state.mu.Unlock()
+	if current == "" {
+		current = fallback
+	}
+	return current
+}
+
+func logPendingEnvCleanup(dir string) {
+	if state := loadEnvCleanupState(dir); state != nil {
+		log.Printf("container-go: environment file cleanup remains pending for %q", dir)
+	}
 }
 
 type pendingEnvCleanup struct {

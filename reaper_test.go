@@ -220,17 +220,31 @@ func TestReaperSIGKILLDoesNotStageInspectSecrets(t *testing.T) {
 	}
 }
 
-func TestReaperSpawnFailuresResetOnSuccess(t *testing.T) {
+func TestReaperSpawnFailuresResetOnEstablishedChildWrite(t *testing.T) {
 	requirePOSIXShell(t)
-	bin, _ := writeReaperStub(t)
-	r := newReaper(bin, "delete")
+	clock := &fakeReaperClock{now: time.Unix(100, 0)}
+	r := newReaper("unused", "delete")
+	t.Cleanup(func() {
+		r.killForTest()
+		r.closeStdin()
+	})
+	r.now = clock.Now
+	r.spawnCommand = func() (*exec.Cmd, error) {
+		return exec.CommandContext(context.Background(), "/bin/sh", "-c", "exec cat >/dev/null"), nil
+	}
 	r.spawnFailures = 2
 	if err := r.register("ok", ""); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	r.closeStdin()
-	if r.spawnFailures != 0 {
-		t.Errorf("spawnFailures = %d, want 0 after success (consecutive counting)", r.spawnFailures)
+	if r.spawnFailuresValue() != 2 {
+		t.Fatalf("spawnFailures = %d after fresh child spawn, want 2 (not cleared before the child is established)", r.spawnFailuresValue())
+	}
+	clock.Advance(minReaperChildLifetime)
+	if err := r.register("ok-2", ""); err != nil {
+		t.Fatalf("register established child: %v", err)
+	}
+	if got := r.spawnFailuresValue(); got != 0 {
+		t.Errorf("spawnFailures = %d, want 0 after write to an established child (consecutive counting)", got)
 	}
 }
 

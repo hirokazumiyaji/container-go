@@ -52,6 +52,9 @@ const (
 
 	initialReaperSpawnBackoff = time.Second
 	maxReaperSpawnBackoff     = 30 * time.Second
+	// A child that exits before this age never established a working
+	// reaper; its exit counts as a spawn failure.
+	minReaperChildLifetime = time.Second
 )
 
 var (
@@ -83,6 +86,7 @@ type reaper struct {
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
 	exited        chan struct{}
+	spawnedAt     time.Time
 	job           reaperJob
 	entries       []reaperEntry
 	spawnFailures int
@@ -225,7 +229,7 @@ func (r *reaper) registerEntry(entry reaperEntry) error {
 
 	if failures < maxReaperSpawnFailures && stdin != nil && !channelClosed(exited) {
 		if err := writeReaperEntry(stdin, entry); err == nil {
-			r.clearSpawnFailure()
+			r.clearSpawnFailureIfChildEstablished()
 			return nil
 		}
 	}
@@ -340,7 +344,7 @@ func (r *reaper) completePending(id, creation string) error {
 			err = writeReaperEntry(stdin, entry)
 		}
 		if err == nil {
-			r.clearSpawnFailure()
+			r.clearSpawnFailureIfChildEstablished()
 			return nil
 		}
 	}
@@ -380,7 +384,7 @@ func (r *reaper) markShared(id, creation string) error {
 
 	if failures < maxReaperSpawnFailures && stdin != nil && !channelClosed(exited) {
 		if err := writeReaperEntry(stdin, entry); err == nil {
-			r.clearSpawnFailure()
+			r.clearSpawnFailureIfChildEstablished()
 			return nil
 		}
 	}
@@ -432,8 +436,9 @@ func (r *reaper) unregister(id, creation string) error {
 	}
 	if failures < maxReaperSpawnFailures {
 		if err := writeReaperRemoval(stdin, entry); err == nil {
-			r.clearSpawnFailure()
+			r.clearSpawnFailureIfChildEstablished()
 			if r.entriesEmpty() {
+				r.clearSpawnFailure()
 				r.stopCurrentProcess()
 			}
 			return nil
@@ -478,6 +483,20 @@ func writeReaperRemoval(stdin io.Writer, entry reaperEntry) error {
 
 func (r *reaper) clearSpawnFailure() {
 	r.mu.Lock()
+	r.clearSpawnFailureLocked()
+	r.mu.Unlock()
+}
+
+// clearSpawnFailureIfChildEstablished resets the consecutive failure state
+// only when the current child has survived minReaperChildLifetime. A
+// successful pipe write does not prove that by itself: a child that exits
+// immediately after replay can still accept the write.
+func (r *reaper) clearSpawnFailureIfChildEstablished() {
+	r.mu.Lock()
+	if r.spawnedAt.IsZero() || r.nowLocked().Sub(r.spawnedAt) < minReaperChildLifetime {
+		r.mu.Unlock()
+		return
+	}
 	r.clearSpawnFailureLocked()
 	r.mu.Unlock()
 }
@@ -558,7 +577,9 @@ func (r *reaper) retryReadyLocked() bool {
 }
 
 // respawnAndReplayLocked starts a replacement and replays all retained
-// entries. The caller holds opMu.
+// entries. The caller holds opMu. A successful spawn and replay do not prove
+// that the replacement is healthy, so the failure state is cleared only
+// after the child outlives minReaperChildLifetime.
 func (r *reaper) respawnAndReplayLocked() error {
 	r.stopCurrentProcess()
 	r.mu.Lock()
@@ -594,19 +615,12 @@ func (r *reaper) respawnAndReplayLocked() error {
 			}
 		}
 		if replayed {
-			r.clearSpawnFailure()
 			return nil
 		}
 		r.stopCurrentProcess()
 		r.recordSpawnFailure()
 	}
-	r.mu.Lock()
-	logGiveUp := !r.gaveUpLogged
-	r.gaveUpLogged = true
-	r.mu.Unlock()
-	if logGiveUp {
-		log.Printf("container-go: reaper giving up temporarily after %d consecutive spawn failures (binary=%q); a later registration will retry", maxReaperSpawnFailures, r.binary)
-	}
+	r.logSpawnGiveUp()
 	if lastErr == nil {
 		lastErr = errReaperSpawnFailed
 	}
@@ -647,6 +661,20 @@ func (r *reaper) recordSpawnFailure() {
 		r.retryAt = time.Time{}
 	}
 	r.mu.Unlock()
+	r.logSpawnGiveUp()
+}
+
+// logSpawnGiveUp reports the retry limit once per consecutive failure
+// streak, whether the limit was reached by failed spawns or by a child
+// exiting before it proved healthy.
+func (r *reaper) logSpawnGiveUp() {
+	r.mu.Lock()
+	logGiveUp := !r.gaveUpLogged
+	r.gaveUpLogged = true
+	r.mu.Unlock()
+	if logGiveUp {
+		log.Printf("container-go: reaper giving up temporarily after %d consecutive spawn failures (binary=%q); a later registration will retry", maxReaperSpawnFailures, r.binary)
+	}
 }
 
 func (r *reaper) spawnLocked() error {
@@ -701,6 +729,7 @@ func (r *reaper) spawnLocked() error {
 	}()
 	r.mu.Lock()
 	r.cmd, r.stdin, r.exited, r.job = cmd, stdin, exited, job
+	r.spawnedAt = r.nowLocked()
 	r.mu.Unlock()
 	go r.monitorChild(cmd, exited)
 	return nil
@@ -712,10 +741,17 @@ func (r *reaper) monitorChild(cmd *exec.Cmd, exited <-chan struct{}) {
 	defer r.opMu.Unlock()
 	r.mu.Lock()
 	current := !r.closed && r.cmd == cmd
+	spawnedAt := r.spawnedAt
 	r.mu.Unlock()
-	if current {
-		_ = r.respawnAndReplayLocked()
+	if !current {
+		return
 	}
+	if r.nowLocked().Sub(spawnedAt) < minReaperChildLifetime {
+		r.recordSpawnFailure()
+	} else {
+		r.clearSpawnFailure()
+	}
+	_ = r.respawnAndReplayLocked()
 }
 
 func (r *reaper) stopCurrentProcess() {
@@ -723,6 +759,7 @@ func (r *reaper) stopCurrentProcess() {
 	cmd, stdin, exited := r.cmd, r.stdin, r.exited
 	job := r.job
 	r.cmd, r.stdin, r.exited = nil, nil, nil
+	r.spawnedAt = time.Time{}
 	r.job = reaperJob{}
 	r.mu.Unlock()
 	if cmd == nil {

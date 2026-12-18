@@ -46,6 +46,8 @@ var (
 	vetIntegrationVar = regexp.MustCompile(`^VET_INTEGRATION\s*:?=\s*(.+)$`)
 	// buildTagsKey matches golangci-lint's run.build-tags mapping key.
 	buildTagsKey = regexp.MustCompile(`^\s*build-tags:\s*$`)
+	// integrationTaggedTestFunc matches top-level test and example functions.
+	integrationTaggedTestFunc = regexp.MustCompile(`(?m)^func ((?:Test|Example)[A-Za-z0-9_]*)\s*\(`)
 )
 
 // Every third-party action must be pinned to a full commit SHA. A mutable tag
@@ -1365,4 +1367,129 @@ func TestDependabotTracksToolsModule(t *testing.T) {
 	if !strings.Contains(string(content), `directory: "/tools"`) {
 		t.Fatalf("%s must track directory: \"/tools\"", dependabotPath)
 	}
+}
+
+// An integration-tagged test is excluded from the default untagged suite, so
+// its name is the only thing that selects it in the backend CI jobs. A name
+// that does not start with TestIntegration or TestExample (or Example) runs
+// in neither: `make integration-docker` selects IntegrationDocker, and the
+// examples job selects TestExample, while a backend-free test hidden behind
+// the tag is simply skipped. Backend-free tests belong in an untagged file.
+func TestIntegrationTaggedTestsAreNamedForTheIntegrationJobs(t *testing.T) {
+	root := filepath.Join("..", "..")
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if path == root {
+				return nil
+			}
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || name == "testdata" || name == "vendor" || name == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, name := range integrationTaggedTestViolations(string(data)) {
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			t.Errorf("%s: integration-tagged test %s must be named TestIntegration... or TestExample...; move backend-free tests to an untagged file", rel, name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk repository for integration-tagged tests: %v", err)
+	}
+}
+
+func TestIntegrationTaggedTestNameRule(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   []string
+	}{
+		{
+			name:   "untagged test",
+			source: "package p\n\nfunc TestDockerVolumeInspect(t *testing.T) {}\n",
+		},
+		{
+			name:   "tagged misnamed test",
+			source: "//go:build integration\n\npackage p\n\nfunc TestDockerVolumeInspect(t *testing.T) {}\n",
+			want:   []string{"TestDockerVolumeInspect"},
+		},
+		{
+			name:   "integration build expression",
+			source: "//go:build integration && !windows\n\npackage p\n\nfunc TestDockerVolumeInspect(t *testing.T) {}\n",
+			want:   []string{"TestDockerVolumeInspect"},
+		},
+		{
+			name:   "other build tag",
+			source: "//go:build linux\n\npackage p\n\nfunc TestDockerVolumeInspect(t *testing.T) {}\n",
+		},
+		{
+			name: "accepted integration names",
+			source: "//go:build integration\n\npackage p\n\nfunc TestMain(m *testing.M) {}\n" +
+				"func TestIntegrationDockerLifecycle(t *testing.T) {}\n" +
+				"func TestExampleRedis(t *testing.T) {}\n" +
+				"func ExampleClient() {}\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := integrationTaggedTestViolations(tc.source)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("violations = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// integrationTaggedTestViolations returns the test and example function names
+// in source that an integration-only job would not select.
+func integrationTaggedTestViolations(source string) []string {
+	if !integrationTaggedSource(source) {
+		return nil
+	}
+	var violations []string
+	for _, match := range integrationTaggedTestFunc.FindAllStringSubmatch(source, -1) {
+		name := match[1]
+		if name == "TestMain" ||
+			strings.HasPrefix(name, "TestIntegration") ||
+			strings.HasPrefix(name, "TestExample") ||
+			strings.HasPrefix(name, "Example") {
+			continue
+		}
+		violations = append(violations, name)
+	}
+	return violations
+}
+
+// integrationTaggedSource reports whether the //go:build line names the
+// integration tag, without matching a tag that merely contains the word.
+func integrationTaggedSource(source string) bool {
+	for _, line := range strings.Split(source, "\n") {
+		if strings.HasPrefix(line, "package ") {
+			return false
+		}
+		expr, ok := strings.CutPrefix(line, "//go:build ")
+		if !ok {
+			continue
+		}
+		fields := strings.FieldsFunc(expr, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == '&' || r == '|' || r == '(' || r == ')' || r == '!'
+		})
+		if slices.Contains(fields, "integration") {
+			return true
+		}
+	}
+	return false
 }

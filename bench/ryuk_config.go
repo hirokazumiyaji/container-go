@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	ibench "github.com/hirokazumiyaji/container-go/internal/bench"
 	"github.com/magiconair/properties"
+	tc "github.com/testcontainers/testcontainers-go"
 )
 
 // testcontainersBenchmarkOverrides lists every Testcontainers/Ryuk setting
@@ -327,4 +329,49 @@ func validBenchmarkSessionID(value string) bool {
 		return false
 	}
 	return true
+}
+
+// canonicalTestcontainersConfigError reports every resolved setting that does
+// not match the configuration the benchmark records. The deprecated mirror
+// fields are checked alongside the current ones so a release that stops
+// mirroring them cannot let a non-canonical value through.
+func canonicalTestcontainersConfigError(config tc.TestcontainersConfig) error {
+	var problems []string
+	if config.RyukDisabled || config.Config.RyukDisabled {
+		problems = append(problems, "Ryuk must be enabled")
+	}
+	if config.RyukPrivileged || config.Config.RyukPrivileged {
+		problems = append(problems, "Ryuk must be non-privileged")
+	}
+	if config.Config.RyukVerbose {
+		problems = append(problems, "Ryuk verbose logging must be disabled")
+	}
+	if config.Config.HubImageNamePrefix != "" {
+		problems = append(problems, fmt.Sprintf("image name prefix %q must be empty", config.Config.HubImageNamePrefix))
+	}
+	if config.Config.RyukReconnectionTimeout != 10*time.Second {
+		problems = append(problems, fmt.Sprintf("Ryuk reconnection timeout %s must be %s", config.Config.RyukReconnectionTimeout, 10*time.Second))
+	}
+	if config.Config.RyukConnectionTimeout != time.Minute {
+		problems = append(problems, fmt.Sprintf("Ryuk connection timeout %s must be %s", config.Config.RyukConnectionTimeout, time.Minute))
+	}
+	if config.Host != "" || config.Config.Host != "" {
+		problems = append(problems, fmt.Sprintf("Docker host override host=%q config=%q must be empty", config.Host, config.Config.Host))
+	}
+	if config.Config.TestcontainersHost != "" {
+		problems = append(problems, fmt.Sprintf("Docker socket override %q must be empty", config.Config.TestcontainersHost))
+	}
+	if config.TLSVerify != 0 || config.Config.TLSVerify != 0 {
+		problems = append(problems, fmt.Sprintf("Docker TLS verification tls=%d config=%d must be 0", config.TLSVerify, config.Config.TLSVerify))
+	}
+	if config.CertPath != "" || config.Config.CertPath != "" {
+		problems = append(problems, fmt.Sprintf("Docker certificate path cert=%q config=%q must be empty", config.CertPath, config.Config.CertPath))
+	}
+	if !strings.EqualFold(strings.TrimSpace(config.Config.Provider), "docker") {
+		problems = append(problems, fmt.Sprintf("container provider %q must be docker", config.Config.Provider))
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(problems, "; "))
 }

@@ -164,6 +164,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Make streaming diagnostic redaction scale linearly with long lines: scan
+  structural markers as new chunks arrive with a bounded overlap instead of
+  re-matching every marker across the chunk, and gate each regexp redaction pass
+  on the literal it needs. `RedactTail` still tracks streaming state over the
+  complete input but redacts and retains only the newest `limit + overlap` bytes
+  of streamed output, evicting older chunks from the front only while the chunks
+  behind them still cover that window; if redaction of the retained chunks
+  produces fewer than `limit` bytes, it returns a shorter safe suffix of the
+  full output. A 2 MiB single-line `RedactTail` drops from multi-second work to
+  tens of milliseconds (#466).
 - Reuse flight leaders reuse the image resolution and inspect observation from
   ensure, so attaching to an existing container without a wait needs one
   container inspect and one image inspect (plus Apple's pinned-reference

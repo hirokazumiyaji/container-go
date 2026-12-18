@@ -216,6 +216,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process-scoped, so in-process exclusion is not guaranteed, and CI
   cross-builds and vets `solaris/amd64`, `illumos/amd64`, and `aix/ppc64`
   without running their tests (#472).
+- Bound watchdog reaper respawns when a child exits shortly after startup: a
+  child that dies before establishing itself counts as a spawn failure and
+  keeps the existing retry limit, one-time log, and escalating backoff across
+  monitor- and registration-triggered respawns (#469).
 - Reject overlapping `WithFiles` `ContainerPath` destinations (exact duplicates
   or cleaned directory-prefix relationships such as `/config` and
   `/config/config.json`) at option evaluation so concurrent copies cannot leave

@@ -5,7 +5,9 @@
 package releasecheck
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -135,6 +137,37 @@ func TestChangelogHasUnreleasedSection(t *testing.T) {
 	if !bareUnreleased.MatchString(read(t, "CHANGELOG.md")) {
 		t.Error("CHANGELOG.md: missing the '## [Unreleased]' section")
 	}
+}
+
+// The latest released CHANGELOG section must correspond to a real tag.
+// Pre-tag runs happen before the tag exists, so the check is opt-in and the
+// release-check workflow enables it on main and tag pushes after fetching full
+// history.
+func TestLatestReleaseHasGitTag(t *testing.T) {
+	if os.Getenv("CONTAINERGO_CHECK_RELEASE_TAGS") != "1" {
+		t.Skip("set CONTAINERGO_CHECK_RELEASE_TAGS=1 to require release tags")
+	}
+	shallow, err := gitOutput("rev-parse", "--is-shallow-repository")
+	if err != nil {
+		t.Fatalf("git history unavailable: %v", err)
+	}
+	if shallow != "false" {
+		t.Fatal("shallow checkout does not include release tags; fetch full history")
+	}
+	tag := "v" + latestRelease(t)
+	got, err := gitOutput("tag", "--list", tag)
+	if err != nil {
+		t.Fatalf("list git tags: %v", err)
+	}
+	if got != tag {
+		t.Errorf("CHANGELOG.md latest release %s has no git tag %s; create it with `git tag -a %s -m %s`", latestRelease(t), tag, tag, tag)
+	}
+}
+
+func gitOutput(args ...string) (string, error) {
+	cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", repoRoot}, args...)...)
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
 }
 
 // A dated Unreleased heading must not count as the required bare section.

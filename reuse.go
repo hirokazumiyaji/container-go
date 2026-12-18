@@ -217,8 +217,10 @@ func reuseRun(ctx context.Context, image string, cfg *config) (result *Container
 		created bool
 		leader  bool
 		err     error
+		ensured *reuseEnsureResult
 	)
 	for {
+		ensured = nil
 		base, created, leader, err = reuseFlights.do(ctx, key, func() (*Container, error) {
 			// Do not detach a canceled preflight into a new shared flight.
 			if err := ctx.Err(); err != nil {
@@ -231,7 +233,12 @@ func reuseRun(ctx context.Context, image string, cfg *config) (result *Container
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			ctr, ensureErr := reuseEnsureContainer(flightCtx, image, cfg)
+			outcome, ensureErr := reuseEnsure(flightCtx, image, cfg)
+			if outcome == nil {
+				return nil, ensureErr
+			}
+			ensured = outcome
+			ctr := outcome.container
 			if ctr != nil && isReuseCleanupWarning(ensureErr) {
 				// A cleanup warning belongs to the creator's returned handle,
 				// but it is a successful shared create. Do not make every
@@ -275,19 +282,32 @@ func reuseRun(ctx context.Context, image string, cfg *config) (result *Container
 		}
 	}()
 
-	// Mutable image tags may move during the shared ensure.
-	resolvedImage, err := cfg.ensureImageRef(ctx, image)
-	if err != nil {
-		return nil, err
+	// Mutable image tags may move during the shared ensure. The flight
+	// leader already resolved the image for the ensure decision, so only
+	// waiters re-resolve it.
+	var resolvedImage imageIdentity
+	if leader && ensured != nil {
+		resolvedImage = ensured.resolvedImage
+	} else {
+		resolvedImage, err = cfg.ensureImageRef(ctx, image)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// The ensure result may have been inspected before a peer changed
 	// network or port state. Once Docker has supplied an immutable ID,
 	// every compatibility inspect must target that ID rather than the
-	// reusable name.
+	// reusable name. The leader already holds the ensure observation and
+	// applies the compatibility checks to it without another inspect;
+	// waiters refresh their own observation.
 	infoCtx, infoCancel := context.WithTimeout(ctx, cfg.effectiveReuseAttachTimeout())
 	defer infoCancel()
-	info, err := reuseInfoForCaller(infoCtx, cfg, base, resolvedImage, image)
+	var initialInfo *engineInfo
+	if leader && ensured != nil {
+		initialInfo = ensured.info
+	}
+	info, err := reuseInfoForCallerFrom(infoCtx, cfg, base, resolvedImage, image, initialInfo)
 	if err != nil {
 		if errors.Is(err, ErrReuseMismatch) {
 			if ctx.Err() != nil {
@@ -370,14 +390,31 @@ func reuseRun(ctx context.Context, image string, cfg *config) (result *Container
 	}
 
 	// A readiness wait can outlive the generation returned by the
-	// ensure. Re-inspect by the immutable ID and repeat compatibility checks
-	// before exposing the handle.
-	fresh, err := ctr.inspectDynamicFresh(ctx)
-	if err != nil {
-		if isNotFound(err) {
-			return nil, fmt.Errorf("reuse %s: %w", cfg.name, ErrGenerationReplaced)
+	// ensure. Repeat compatibility checks against the latest observation
+	// before exposing the handle. Without a wait, the observation that
+	// already passed compatibility stands in only while it is within the
+	// dynamic TTL and no file copy could have delayed the return; otherwise
+	// a slow pull, copy, or wait can outlive the generation it described.
+	// After a wait, any fresh identity-checked observation (normally the
+	// wait's final lifecycle check, or an earlier probe within the same
+	// one-second window) is reused.
+	var fresh *engineInfo
+	if cfg.waitStrategy == nil {
+		if len(cfg.files) == 0 && !info.observedAt.IsZero() &&
+			ctr.pack().currentTime().Before(info.observedAt.Add(dynamicInspectTTL)) {
+			fresh = info
 		}
-		return nil, err
+	} else if observed := ctr.freshDynamicObservation(); observed != nil {
+		fresh = observed
+	}
+	if fresh == nil {
+		fresh, err = ctr.inspectDynamicFresh(ctx)
+		if err != nil {
+			if isNotFound(err) {
+				return nil, fmt.Errorf("reuse %s: %w", cfg.name, ErrGenerationReplaced)
+			}
+			return nil, err
+		}
 	}
 	if fresh.state != StateRunning {
 		return nil, fmt.Errorf("reuse %s: state changed to %s before return", cfg.name, fresh.state)
@@ -406,10 +443,20 @@ func reuseRun(ctx context.Context, image string, cfg *config) (result *Container
 	return ctr, nil
 }
 
-// reuseEnsureContainer creates or attaches to the named container
-// without per-caller wait or port compatibility checks. Those run in
-// reuseRun so every concurrent caller applies its own configuration.
-func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Container, error) {
+// reuseEnsureResult carries the observation that made the ensure decision
+// so the flight leader can verify and build its handle without resolving the
+// image or inspecting the container again. Waiters only share the container
+// handle and refresh both themselves.
+type reuseEnsureResult struct {
+	container     *Container
+	resolvedImage imageIdentity
+	info          *engineInfo
+}
+
+// reuseEnsure creates or attaches to the named container without per-caller
+// wait or port compatibility checks. Those run in reuseRun so every
+// concurrent caller applies its own configuration.
+func reuseEnsure(ctx context.Context, image string, cfg *config) (*reuseEnsureResult, error) {
 	recreated := false
 	var lastInspectErr error
 	var resolvedImage imageIdentity
@@ -496,12 +543,12 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 			if err := resolveImage(context.WithoutCancel(ctx)); err != nil {
 				return nil, err
 			}
-			ctr, createErr := reuseCreateResolved(context.WithoutCancel(ctx), image, cfg, resolvedImage)
+			ctr, creationInfo, createErr := reuseCreateResolved(context.WithoutCancel(ctx), image, cfg, resolvedImage)
 			if ctr != nil {
 				// reuseCreate can return a usable handle together with a
 				// post-create cleanup error. Do not turn that into an
 				// orphaned container by treating it as a failed create.
-				return ctr, createErr
+				return &reuseEnsureResult{container: ctr, resolvedImage: resolvedImage, info: creationInfo}, createErr
 			}
 			// A name conflict may be attachable only after the env artifact
 			// has been cleaned. While cleanup ownership is still pending,
@@ -554,7 +601,7 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 				dockerMeta:      cfg.dockerMeta,
 			}
 			ctr.applyConfigDiagnostics(cfg)
-			return ctr, nil
+			return &reuseEnsureResult{container: ctr, resolvedImage: resolvedImage, info: info}, nil
 		case domain.ReuseFailMismatch:
 			if ownedErr != nil {
 				return nil, ownedErr
@@ -579,7 +626,8 @@ func reuseCreate(ctx context.Context, image string, cfg *config) (*Container, er
 	if err != nil {
 		return nil, err
 	}
-	return reuseCreateResolved(ctx, image, cfg, resolvedImage)
+	ctr, _, err := reuseCreateResolved(ctx, image, cfg, resolvedImage)
+	return ctr, err
 }
 
 func reuseContextError(ctx context.Context, name string) error {

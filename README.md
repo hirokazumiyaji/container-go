@@ -1493,10 +1493,16 @@ Contract:
   to match; omitted `WithNetwork` means the daemon default, and inspect's
   `default` mode is resolved against `NetworkSettings.Networks` (`bridge` on
   Linux, `nat` on native Windows). `host`, `none`, and named networks are
-  not wildcards. Reuse re-inspects before compatibility checks and again
-  after readiness before returning the handle: Docker uses the immutable
-  UID and Apple re-checks the creation generation, so a replacement during
-  the wait returns an error instead of being adopted.
+  not wildcards. Reuse re-verifies before returning the handle: Docker uses
+  the immutable UID and Apple re-checks the creation generation, so a
+  replacement during a wait returns an error instead of being adopted. The
+  final verification reuses an identity-checked inspect observation only
+  while it is within the existing ~1-second dynamic inspect window: after a
+  wait, any fresh observation (which may precede a custom strategy's last
+  probe by up to that window) is accepted; without a wait, the ensure
+  observation is reused only when no `WithFiles` copy ran and it is younger
+  than that window. Otherwise reuse inspects again, so a slow image pull or
+  file copy cannot return a stopped or replaced container.
 - Port compatibility is backend-specific: Docker compares auto-published
   exposed-port bindings and explicit publications. Apple compares explicit
   published bindings, but cannot compare `WithExposedPorts` declarations

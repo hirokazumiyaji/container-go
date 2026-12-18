@@ -179,9 +179,9 @@ func TestDetachedReuseCreateContextVetoesConflictRetry(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	ctr, err := reuseEnsureContainer(ctx, "redis:7-alpine", cfg)
-	if ctr != nil || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("reuse result = %v, %v; want no container and context deadline", ctr, err)
+	result, err := reuseEnsure(ctx, "redis:7-alpine", cfg)
+	if result != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reuse result = %v, %v; want no container and context deadline", result, err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("run calls = %d, want one non-retried create", runner.runCalls)

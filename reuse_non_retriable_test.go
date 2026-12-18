@@ -97,7 +97,7 @@ func TestReuseTransientInspectTimeoutPreservesLastError(t *testing.T) {
 	runner := &reuseInspectFailureRunner{defaultErr: inspectErr}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
 	defer cancel()
-	_, err := reuseEnsureContainer(ctx, "redis:7-alpine", &config{
+	_, err := reuseEnsure(ctx, "redis:7-alpine", &config{
 		name:   newContainerName(),
 		eng:    appleEngine{},
 		runner: runner,

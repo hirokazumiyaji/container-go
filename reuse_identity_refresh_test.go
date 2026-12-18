@@ -62,12 +62,13 @@ func reuseTestInspectJSON(uid, generation string, bound bool) string {
 			"com.github.hirokazumiyaji.container-go.reuse":"true", "com.github.hirokazumiyaji.container-go.reuse-config": "`+defaultReuseFingerprint+`",
 			"com.github.hirokazumiyaji.container-go.creation":%q
 		}},
+		"HostConfig":{"NetworkMode":"bridge"},
 		"State":{"Status":"running"},
-		"NetworkSettings":{"Ports":%s}
+		"NetworkSettings":{"IPAddress":"172.17.0.2","Networks":{"bridge":{}},"Ports":%s}
 	}]`, uid, generation, ports)
 }
 
-func TestReuseCallerRefreshRejectsReplacedIdentity(t *testing.T) {
+func TestReuseWaiterRefreshRejectsReplacedIdentity(t *testing.T) {
 	oldPoll, oldTimeout := reusePollInterval, reuseAttachTimeout
 	reusePollInterval = time.Millisecond
 	reuseAttachTimeout = time.Second
@@ -90,12 +91,16 @@ func TestReuseCallerRefreshRejectsReplacedIdentity(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	leaderResult := make(chan error, 1)
+	type runResult struct {
+		ctr *Container
+		err error
+	}
+	leaderResult := make(chan runResult, 1)
 	go func() {
-		_, err := Run(ctx, "redis:7-alpine",
+		ctr, err := Run(ctx, "redis:7-alpine",
 			WithName("shared"), WithReuse(),
 			withRunner(runner), withEngine(dockerEngine{}))
-		leaderResult <- err
+		leaderResult <- runResult{ctr: ctr, err: err}
 	}()
 
 	<-runner.first
@@ -113,8 +118,10 @@ func TestReuseCallerRefreshRejectsReplacedIdentity(t *testing.T) {
 	}
 	close(runner.releaseBase)
 
-	if err := <-leaderResult; !errors.Is(err, ErrGenerationReplaced) {
-		t.Fatalf("leader error = %v, want ErrGenerationReplaced", err)
+	if got := <-leaderResult; got.err != nil || got.ctr == nil {
+		t.Fatalf("leader result = (%v, %v), want the ensure generation handle", got.ctr, got.err)
+	} else if uid := got.ctr.immutableID(); uid != reuseTestUIDA {
+		t.Fatalf("leader uid = %q, want ensure observation uid %q", uid, reuseTestUIDA)
 	}
 	if err := <-waiterResult; !errors.Is(err, ErrGenerationReplaced) {
 		t.Fatalf("waiting caller error = %v, want ErrGenerationReplaced", err)
@@ -157,7 +164,7 @@ func TestReuseRefreshVerifiesGenerationAndUID(t *testing.T) {
 				eng:    dockerEngine{},
 				name:   "shared",
 			}
-			info, err := reuseInfoForCaller(context.Background(), cfg, base, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine")
+			info, err := reuseInfoForCallerFrom(context.Background(), cfg, base, imageIdentity{reference: "redis:7-alpine"}, "redis:7-alpine", nil)
 			if !errors.Is(err, ErrGenerationReplaced) {
 				t.Fatalf("info = %+v, error = %v, want ErrGenerationReplaced", info, err)
 			}
@@ -201,7 +208,7 @@ func TestReuseEnsureTimeoutPreservesDeadlineExceeded(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := reuseEnsureContainer(ctx, "redis:7-alpine", &config{
+	_, err := reuseEnsure(ctx, "redis:7-alpine", &config{
 		runner: createdRunner{},
 		eng:    dockerEngine{},
 		name:   "shared",
@@ -262,12 +269,16 @@ func TestReuseCallerRefreshTimeoutPreservesDeadlineExceeded(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	leaderResult := make(chan error, 1)
+	type runResult struct {
+		ctr *Container
+		err error
+	}
+	leaderResult := make(chan runResult, 1)
 	go func() {
-		_, err := Run(ctx, "redis:7-alpine",
+		ctr, err := Run(ctx, "redis:7-alpine",
 			WithName("shared"), WithReuse(),
 			withRunner(runner), withEngine(dockerEngine{}))
-		leaderResult <- err
+		leaderResult <- runResult{ctr: ctr, err: err}
 	}()
 
 	<-runner.first
@@ -285,8 +296,8 @@ func TestReuseCallerRefreshTimeoutPreservesDeadlineExceeded(t *testing.T) {
 	}
 	close(runner.releaseBase)
 
-	if err := <-leaderResult; !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("leader error = %v, want context.DeadlineExceeded", err)
+	if got := <-leaderResult; got.err != nil || got.ctr == nil {
+		t.Fatalf("leader result = (%v, %v), want the ensure generation handle", got.ctr, got.err)
 	}
 	if err := <-waiterResult; !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting caller error = %v, want context.DeadlineExceeded", err)

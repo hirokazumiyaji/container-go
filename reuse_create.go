@@ -10,7 +10,7 @@ import (
 	"github.com/hirokazumiyaji/container-go/wait"
 )
 
-func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolvedImage imageIdentity) (result *Container, retErr error) {
+func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolvedImage imageIdentity) (result *Container, createdInfo *engineInfo, retErr error) {
 	if cfg.creation == "" {
 		cfg.creation = newCreationID()
 	}
@@ -35,9 +35,9 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 						retErr = joinEnvFileCleanupError(retErr, retryErr)
 					}
 				}()
-				return nil, joinEnvFileCleanupError(err, cleanupEnvFileWithRetry(dir))
+				return nil, nil, joinEnvFileCleanupError(err, cleanupEnvFileWithRetry(dir))
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		envFile, envDir = path, dir
 		defer func() {
@@ -63,7 +63,7 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 			if target, ok := runReaperTarget(cfg); ok {
 				_ = unregisterWithGlobalReaperKey(target.reaperKey, cfg.name, cfg.creation)
 			}
-			return nil, joinEnvFileCleanupError(runErr, envCleanupErr)
+			return nil, nil, joinEnvFileCleanupError(runErr, envCleanupErr)
 		}
 		classified := classifyErrorForWithProbe(ctx, cfg.runner, runErr, cfg.eng, cfg.probeTimeout, "run", cfg.name)
 		if cfg.eng.nameConflict(runErr) || cfg.eng.nameConflict(classified) ||
@@ -76,25 +76,25 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 				operationErr = classified
 			}
 			if envCleanupErr != nil {
-				return nil, newReuseCreateError(operationErr, envCleanupErr)
+				return nil, nil, newReuseCreateError(operationErr, envCleanupErr)
 			}
-			// Leave attach/retry to reuseEnsureContainer; do not delete
+			// Leave attach/retry to reuseEnsure; do not delete
 			// a peer's in-flight container on a not-found race.
-			return nil, operationErr
+			return nil, nil, operationErr
 		}
 		if cleanupErr := cleanupFailedCreate(ctx, cfg, runErr, classified); cleanupErr != nil {
-			return nil, joinEnvFileCleanupError(withCleanupError(classified, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
+			return nil, nil, joinEnvFileCleanupError(withCleanupError(classified, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
 		}
-		return nil, joinEnvFileCleanupError(classified, envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(classified, envCleanupErr)
 	}
 
 	uid := cfg.eng.parseRunID(stdout)
 	if requiresImmutableID(cfg.eng) && !validImmutableID(cfg.eng, uid) {
 		identityErr := identityError(fmt.Sprintf("%s run returned no valid immutable container ID", cfg.eng.name()))
 		if cleanupErr := cleanupFailedCreate(ctx, cfg, identityErr, identityErr); cleanupErr != nil {
-			return nil, joinEnvFileCleanupError(withCleanupError(identityErr, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
+			return nil, nil, joinEnvFileCleanupError(withCleanupError(identityErr, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
 		}
-		return nil, joinEnvFileCleanupError(identityErr, envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(identityErr, envCleanupErr)
 	}
 	ctr := &Container{
 		id:              cfg.name,
@@ -114,16 +114,15 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 		dockerMeta:      cfg.dockerMeta,
 	}
 	ctr.applyConfigDiagnostics(cfg)
-	var createdInfo *engineInfo
 	if target, ok := runReaperTarget(cfg); ok {
 		info, err := verifyCreatedOwnership(ctx, ctr, cfg)
 		if err != nil {
 			protectReuseReaper(cfg)
 			cleanupErr := cleanupFailedCreate(ctx, cfg, err, err)
 			if cleanupErr != nil {
-				return nil, joinEnvFileCleanupError(withCleanupError(err, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
+				return nil, nil, joinEnvFileCleanupError(withCleanupError(err, &CleanupError{Container: cfg.name, Err: cleanupErr}), envCleanupErr)
 			}
-			return nil, joinEnvFileCleanupError(err, envCleanupErr)
+			return nil, nil, joinEnvFileCleanupError(err, envCleanupErr)
 		}
 		createdInfo = info
 		_ = markSharedWithGlobalReaperKey(target.reaperKey, cfg.name, cfg.creation)
@@ -137,9 +136,9 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 		if retryErr := retryEnvFileCleanupWithError(&envDir); retryErr != nil {
 			incomplete := &reuseIncompleteSetupError{err: errors.Join(envCleanupErr, retryErr)}
 			if terminateErr := ctr.Terminate(context.WithoutCancel(ctx)); terminateErr != nil {
-				return ctr, &reuseIncompleteSetupError{err: errors.Join(incomplete.err, terminateErr)}
+				return ctr, nil, &reuseIncompleteSetupError{err: errors.Join(incomplete.err, terminateErr)}
 			}
-			return nil, incomplete
+			return nil, nil, incomplete
 		}
 		envCleanupErr = nil
 	}
@@ -147,7 +146,7 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 		// The handle is usable, but no further post-create operation may
 		// run while the secret artifact remains. The deferred retry keeps
 		// ownership and the flight layer carries this as a warning.
-		return ctr, &reuseCleanupWarning{err: envCleanupErr}
+		return ctr, nil, &reuseCleanupWarning{err: envCleanupErr}
 	}
 	if createdInfo == nil {
 		// Without an external reaper there was no ownership inspect to
@@ -161,33 +160,33 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 				break
 			}
 			if err := inspectRetryError(inspectCtx, err); err != nil {
-				return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+				return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 			}
 			if err := waitForReusePoll(inspectCtx, cfg.effectiveReusePollInterval()); err != nil {
-				return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+				return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 			}
 		}
 	}
 	if err := attachDefaultNetworkForConfig(ctx, cfg, createdInfo); err != nil {
-		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	ctr.storeDefaultNetwork(createdInfo.defaultNetwork)
 	if err := checkReuseCompatIdentity(createdInfo, resolvedImage, image, cfg); err != nil {
-		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if err := verifyStrictCreatedImage(context.WithoutCancel(ctx), ctr, resolvedImage, createdInfo); err != nil {
-		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if err := copyReuseFiles(ctx, ctr, cfg.files); err != nil {
-		return nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
+		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if envCleanupErr != nil {
-		return ctr, &reuseCleanupWarning{err: envCleanupErr}
+		return ctr, createdInfo, &reuseCleanupWarning{err: envCleanupErr}
 	}
 	if contextErr := commandContextError(runCtx, nil); contextErr != nil {
-		return nil, cleanupReuseCreate(ctx, ctr, contextErr)
+		return nil, nil, cleanupReuseCreate(ctx, ctr, contextErr)
 	}
-	return ctr, nil
+	return ctr, createdInfo, nil
 }
 
 // cleanupReuseCreate discards a reuse generation whose creation could not be

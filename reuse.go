@@ -106,10 +106,6 @@ func (e *reuseIncompleteSetupError) AsRedacted(target any, r *cli.Redactor) bool
 	*ptr = &reuseIncompleteSetupError{err: cli.WithRedactor(e.err, r)}
 	return true
 }
-func isReuseIncompleteSetupError(err error) bool {
-	var incomplete *reuseIncompleteSetupError
-	return errors.As(err, &incomplete)
-}
 
 // reuseFlightKey identifies one get-or-create request. Creation-time resource
 // and security options are part of the identity: callers that ask for the same

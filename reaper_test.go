@@ -99,7 +99,7 @@ func TestReaperDeletesRegisteredContainersOnEOF(t *testing.T) {
 func TestReaperAcceptsDockerIDAndVolumeFlag(t *testing.T) {
 	bin, logPath := writeReaperStub(t)
 	uid := strings.Repeat("ab", 32)
-	r := newReaper(bin, "rm", "--volumes")
+	r := newReaperWithEnv(bin, "rm", []string{"--volumes"}, nil)
 
 	if err := r.register(uid, ""); err != nil {
 		t.Fatalf("register Docker ID: %v", err)
@@ -389,7 +389,7 @@ func TestReaperDeletesByImmutableID(t *testing.T) {
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := newReaper(binPath, "rm", "--volumes")
+	r := newReaperWithEnv(binPath, "rm", []string{"--volumes"}, nil)
 	if err := r.register("ctr", creation); err != nil {
 		t.Fatalf("register: %v", err)
 	}

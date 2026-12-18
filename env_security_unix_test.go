@@ -1314,7 +1314,8 @@ func TestReuseCleanupFailureReturnsIncompleteBeforeFiles(t *testing.T) {
 	close(runner.release)
 
 	leader := <-leaderResult
-	if leader.ctr != nil || leader.err == nil || !isReuseIncompleteSetupError(leader.err) {
+	var incomplete *reuseIncompleteSetupError
+	if leader.ctr != nil || leader.err == nil || !errors.As(leader.err, &incomplete) {
 		t.Fatalf("leader result = (%v, %v), want incomplete setup error without ready handle", leader.ctr, leader.err)
 	}
 	waiter := <-waiterResult

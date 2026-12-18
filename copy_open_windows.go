@@ -169,7 +169,8 @@ func windowsCopyHandleIsReparse(file *os.File) (bool, error) {
 }
 
 func mapWindowsCopyOpenError(err error) error {
-	if status, ok := err.(windows.NTStatus); ok {
+	var status windows.NTStatus
+	if errors.As(err, &status) {
 		return status.Errno()
 	}
 	return err

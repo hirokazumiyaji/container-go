@@ -454,6 +454,82 @@ func TestTestFileOnlyGOOSClassifiesBuildConstraints(t *testing.T) {
 	}
 }
 
+// Lint stays a single cached Linux job so release-check.yml's verify job can
+// restore its setup-go key. The Windows and Darwin targets are type-checked in
+// a separate lint-cross matrix; its legs share one runner and toolchain, so
+// both caches must be disabled and GOOS must be scoped to the linter step.
+func TestLintCoversWindowsAndDarwin(t *testing.T) {
+	lines := readLines(t, filepath.Join(workflowDir, "ci.yml"))
+
+	lintBody := strings.Join(jobBodyLines(lines, "lint"), "\n")
+	if strings.Contains(lintBody, "matrix:") || strings.Contains(lintBody, "GOOS:") {
+		t.Error("ci.yml lint job must stay a single cached Linux job; keep other GOOS targets in lint-cross")
+	}
+	if !strings.Contains(lintBody, "run: make deadcode") {
+		t.Error("ci.yml lint job does not run make deadcode")
+	}
+
+	cross := jobBodyLines(lines, "lint-cross")
+	if len(cross) == 0 {
+		t.Fatal("ci.yml: no lint-cross job")
+	}
+	crossJoined := strings.Join(cross, "\n")
+	if !strings.Contains(crossJoined, "goos: [windows, darwin]") {
+		t.Error("ci.yml lint-cross job does not run with a windows/darwin GOOS matrix")
+	}
+	if strings.Contains(crossJoined, "\n    env:\n") {
+		t.Error("ci.yml lint-cross job sets job-level env; GOOS must be scoped to the golangci-lint step")
+	}
+	goosSet := false
+	for i, line := range cross {
+		if !strings.Contains(line, "golangci/golangci-lint-action@") {
+			continue
+		}
+		for _, next := range cross[i+1:] {
+			trim := strings.TrimSpace(next)
+			if strings.HasPrefix(trim, "- ") {
+				break
+			}
+			if trim == "GOOS: ${{ matrix.goos }}" {
+				goosSet = true
+			}
+		}
+	}
+	if !goosSet {
+		t.Error("ci.yml lint-cross golangci-lint step does not set GOOS from the matrix")
+	}
+	with := map[string]string{}
+	for _, entry := range actionWithEntries(cross, "golangci/golangci-lint-action@") {
+		with[entry.key] = entry.value
+	}
+	if with["skip-cache"] != "true" {
+		t.Error("ci.yml lint-cross golangci-lint step must set skip-cache: true; its matrix legs share one runner")
+	}
+	foundSetup := false
+	for _, step := range setupGoSteps(t, filepath.Join(workflowDir, "ci.yml")) {
+		if step.job != "lint-cross" {
+			continue
+		}
+		foundSetup = true
+		if step.cache {
+			t.Error("ci.yml lint-cross must disable setup-go caching; its matrix legs share one key and lint owns the key release-check restores")
+		}
+	}
+	if !foundSetup {
+		t.Error("ci.yml: no setup-go step for lint-cross")
+	}
+}
+
+// Windows-only reachability is invisible to the host deadcode run: a helper
+// whose only callers are Unix tests is unreachable in the Windows test binary,
+// and the Windows files are not loaded at all without GOOS=windows.
+func TestDeadcodeCoversWindows(t *testing.T) {
+	makefile := makefileText(t)
+	if !strings.Contains(makefile, `GOOS=windows "$$tmp/deadcode" -test -tags integration ./...`) {
+		t.Error("Makefile deadcode target does not analyze the Windows target")
+	}
+}
+
 // .golangci.yml repeats the integration tag in run.build-tags so the lint job
 // analyzes the tagged files. Nothing else ties that copy to the Makefile's, and
 // Go ignores an unknown build tag, so a rename that missed this file would keep
@@ -1674,9 +1750,11 @@ func setupGoSharesCacheKey(a, b setupGoStep) bool {
 	return false
 }
 
-// Tool-only jobs must not claim a module cache key, the bench test job keys on
-// the bench module's go.sum, and the heavy build/test jobs must keep caching so
-// their caches can actually be saved under the isolated keys above.
+// Tool-only jobs must not claim a module cache key, the lint-cross matrix must
+// keep caching disabled because its legs share one key and lint owns the key
+// release-check restores, the bench test job keys on the bench module's go.sum,
+// and the heavy build/test jobs must keep caching so their caches can actually
+// be saved under the isolated keys above.
 func TestSetupGoCachesAreScopedByJob(t *testing.T) {
 	byWorkflow := map[string]map[string]setupGoStep{}
 	for _, step := range allSetupGoSteps(t) {
@@ -1712,6 +1790,14 @@ func TestSetupGoCachesAreScopedByJob(t *testing.T) {
 	}
 	if crossBuild.cache {
 		t.Error("ci.yml: cross-build must keep setup-go caching disabled; its matrix legs share one cache key")
+	}
+
+	lintCross, ok := byWorkflow["ci.yml"]["lint-cross"]
+	if !ok {
+		t.Fatal("ci.yml: no setup-go step for lint-cross")
+	}
+	if lintCross.cache {
+		t.Error("ci.yml: lint-cross must keep setup-go caching disabled; its matrix legs share one cache key and lint owns the key release-check restores")
 	}
 
 	benchTest, ok := byWorkflow["ci.yml"]["bench-test"]

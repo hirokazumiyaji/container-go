@@ -91,7 +91,7 @@ func (r *deleteExternalRunner) ExternalBinary() string { return r.bin }
 func TestConfirmedDeleteUnregistersReaperRecords(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "docker")
 	runner := &deleteExternalRunner{bin: bin}
-	watchdog := newReaper(bin, "rm", dockerDeleteVolumesFlag)
+	watchdog := newReaperWithEnv(bin, "rm", []string{dockerDeleteVolumesFlag}, nil)
 	if err := watchdog.register("delete-identity", "0123456789abcdef"); err != nil {
 		t.Fatal(err)
 	}

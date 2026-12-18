@@ -29,7 +29,7 @@ func waitForReaperTestExit(t *testing.T, r *reaper) {
 
 func TestReaperSpawnRecoveryIsBoundedAndReplaysEntries(t *testing.T) {
 	bin, logPath := writeReaperStub(t)
-	r := newReaper(bin, "rm", "--volumes")
+	r := newReaperWithEnv(bin, "rm", []string{"--volumes"}, nil)
 	t.Cleanup(func() {
 		r.closeStdin()
 		waitForReaperTestExit(t, r)

@@ -36,8 +36,9 @@ concurrency:
 # save and lose their build cache. Every caching job below therefore selects
 # dependency files no other caching job on the same runner uses, across both
 # workflows, except release-check.yml's verify job, which intentionally reuses
-# ci.yml lint's key so it restores from main. Tool-only jobs that need no cache
-# set cache: false so they cannot claim a key shared with the test jobs.
+# ci.yml lint's key so it restores from main. Jobs that need no cache — tool-only
+# builds and the lint-cross matrix — set setup-go cache: false (and skip the
+# golangci-lint action cache) so they cannot claim or contend for a key.
 jobs:
   # Windows and macOS are the platforms the README claims support for, so
   # they need a build and unit-test guarantee rather than a claim. Only
@@ -193,7 +194,11 @@ jobs:
           cache-dependency-path: go.sum
       - run: go test -race ./...
 
-  # golangci-lint runs govet as part of its default linter set.
+  # golangci-lint runs govet as part of its default linter set. This is the
+  # cached Linux job, which also runs make deadcode (the Makefile analyzes
+  # GOOS=windows as well). Keep other GOOS targets out of its matrix: its legs
+  # would share this job's setup-go cache key, which release-check.yml's verify
+  # job restores, so a Windows or Darwin leg could replace the Linux cache.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -226,8 +231,42 @@ jobs:
       # every reference as a use, so it cannot see a forwarding wrapper that
       # another only-test-reachable wrapper calls. deadcode builds the call
       # graph from main and test binaries instead; the Makefile target pins the
-      # tool through tools/go.mod and filters the documented exported API.
+      # tool through tools/go.mod, filters the documented exported API, and
+      # also analyzes GOOS=windows.
       - run: make deadcode
+
+  # A host-only lint never loads the Windows or Darwin files, so those targets
+  # are type-checked on the Linux runner with GOOS set for the linter. This is a
+  # separate job, not a matrix on lint, because its legs share one runner,
+  # toolchain, and cache keys: setup-go caching and the golangci-lint action
+  # cache are both disabled so the legs do not contend with each other or with
+  # lint's shared key.
+  lint-cross:
+    name: ${{ matrix.goos }} lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [windows, darwin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          # Match the golangci-lint binary's supported export-data format.
+          go-version: '1.27.5'
+          # The matrix legs share one key and only lint, so they skip caching.
+          cache: false
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        env:
+          GOOS: ${{ matrix.goos }}
+        with:
+          # v2.13.0 cannot decode Go 1.27 export data (version 5).
+          version: v2.14.0
+          # The action's own cache would also be shared across the matrix legs.
+          skip-cache: true
 
   # The tagged vet runs in three places, and TestTaggedVetMatchesMakefileCommand
   # plus TestGolangciBuildTagsMatchMakefileCommand keep the copies of the tag

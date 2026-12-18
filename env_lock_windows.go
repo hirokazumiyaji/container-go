@@ -33,7 +33,7 @@ func canonicalWindowsEnvBase(base string) (string, error) {
 	if base == "" {
 		dir, err := os.UserCacheDir()
 		if err != nil {
-			return "", fmt.Errorf("%w: locate per-user cache directory: %v", errUnsafeEnvFile, err)
+			return "", fmt.Errorf("%w: locate per-user cache directory: %w", errUnsafeEnvFile, err)
 		}
 		base = dir
 	}
@@ -48,7 +48,7 @@ func canonicalWindowsEnvBase(base string) (string, error) {
 	clean := filepath.Clean(base)
 	info, err := os.Lstat(clean)
 	if err != nil {
-		return "", fmt.Errorf("%w: inspect cache path %q: %v", errUnsafeEnvFile, clean, err)
+		return "", fmt.Errorf("%w: inspect cache path %q: %w", errUnsafeEnvFile, clean, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("%w: cache path %q is not a real directory", errUnsafeEnvFile, clean)
@@ -68,14 +68,14 @@ func ensureWindowsEnvRoot(base string) (string, error) {
 	}
 	root := filepath.Join(resolved, envFileRootName)
 	if err := ensureWindowsPrivateDir(root, true); err != nil {
-		return "", fmt.Errorf("%w: environment root %q: %v", errUnsafeEnvFile, root, err)
+		return "", fmt.Errorf("%w: environment root %q: %w", errUnsafeEnvFile, root, err)
 	}
 	if err := verifyWindowsEnvPathComponents(filepath.Dir(root)); err != nil {
 		return "", err
 	}
 	f, err := openWindowsEnvDirHandle(root)
 	if err != nil {
-		return "", fmt.Errorf("%w: environment root %q: %v", errUnsafeEnvFile, root, err)
+		return "", fmt.Errorf("%w: environment root %q: %w", errUnsafeEnvFile, root, err)
 	}
 	defer func() { _ = f.Close() }()
 	if err := verifyWindowsPrivateDirHandle(f, root); err != nil {
@@ -109,7 +109,7 @@ func verifyWindowsEnvPathComponents(path string) error {
 func verifyWindowsEnvPathComponent(path string) error {
 	f, err := openWindowsEnvDirHandle(path)
 	if err != nil {
-		return fmt.Errorf("%w: inspect path component %q: %v", errUnsafeEnvFile, path, err)
+		return fmt.Errorf("%w: inspect path component %q: %w", errUnsafeEnvFile, path, err)
 	}
 	defer func() { _ = f.Close() }()
 	reparse, err := windowsCopyHandleIsReparse(f)
@@ -168,10 +168,10 @@ func verifyWindowsPrivateDirHandle(f *os.File, path string) error {
 		return fmt.Errorf("%w: %q is not a real directory", errUnsafeEnvFile, path)
 	}
 	if err := verifyWindowsPrivateOwner(f); err != nil {
-		return fmt.Errorf("%w: directory %q: %v", errUnsafeEnvFile, path, err)
+		return fmt.Errorf("%w: directory %q: %w", errUnsafeEnvFile, path, err)
 	}
 	if err := verifyCurrentUserOnlyDACL(f); err != nil {
-		return fmt.Errorf("%w: directory %q: %v", errUnsafeEnvFile, path, err)
+		return fmt.Errorf("%w: directory %q: %w", errUnsafeEnvFile, path, err)
 	}
 	return nil
 }
@@ -343,10 +343,10 @@ func verifyWindowsPrivateFileHandle(f *os.File, path string) error {
 		return fmt.Errorf("%w: %q is not a regular file", errUnsafeEnvFile, path)
 	}
 	if err := verifyWindowsPrivateOwner(f); err != nil {
-		return fmt.Errorf("%w: file %q: %v", errUnsafeEnvFile, path, err)
+		return fmt.Errorf("%w: file %q: %w", errUnsafeEnvFile, path, err)
 	}
 	if err := verifyCurrentUserOnlyDACL(f); err != nil {
-		return fmt.Errorf("%w: file %q: %v", errUnsafeEnvFile, path, err)
+		return fmt.Errorf("%w: file %q: %w", errUnsafeEnvFile, path, err)
 	}
 	return nil
 }
@@ -399,7 +399,7 @@ func openWindowsEnvRootLock(root string) (*os.File, error) {
 	path := filepath.Join(root, envFileLockName)
 	f, err := openOrCreateWindowsPrivateFileHandle(path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: environment root lock %q: %v", errUnsafeEnvFile, path, err)
+		return nil, fmt.Errorf("%w: environment root lock %q: %w", errUnsafeEnvFile, path, err)
 	}
 	if err := verifyWindowsPrivateFileHandle(f, path); err != nil {
 		_ = f.Close()

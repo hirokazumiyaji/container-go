@@ -157,6 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reaped; because Go cannot interrupt a read on a non-closable reader, a
   permanently blocked reader can leave only its copy goroutine until the read
   returns.
+- Expose `WriterRunner`, `StdinRunner`, and `RunnerOutputStats` in the root
+  package so a custom `Runner` can implement streaming output and stdin support
+  without naming internal types or embedding `ExecRunner`. `RunnerOutputStats`
+  reports per-stream byte counts and truncation and is distinct from the
+  `OutputStats` returned by `ExecTo` and `LogsTo` (#478).
 - Add `FollowLogsOptions`, `FollowLogsWithOptions`, and
   `FollowLogsToWithOptions`, and add `LogsOptions.Timestamps`. Docker emits
   `--tail`, `--since`, and `--timestamps`; the Apple backend maps `Tail` to

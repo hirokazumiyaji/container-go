@@ -452,7 +452,7 @@ comparable writer value (typically the same pointer), writes are serialized;
 distinct wrappers and non-comparable dynamic types are not detected.
 `WithExecStdin(io.Reader)` attaches the reader to the command's standard input
 and adds `exec -i`; a nil or typed-nil reader is a `*ValidationError`. The
-runner must provide the optional stdin capability (`ExecRunner` does),
+runner must implement `StdinRunner` directly or by embedding `ExecRunner`;
 otherwise Exec/ExecTo return `ErrUnsupportedCapability` before invoking the
 backend. Command completion and cancellation close the child's stdin pipe and
 a closable reader, then await that copy for a bounded grace. Go cannot
@@ -549,9 +549,11 @@ an output matcher, the adapter exposes `ExecCommandOutput` through the
 optional `wait.ExecOutputTarget` interface and caps the retained prefix
 at 64KiB through `WithExecMaxBytes`. Failure diagnostics keep the
 trailing 1 MiB of the backend's bounded log tail and redact it before it
-is attached. The CLI runner exposes direct streaming through `RunTo`; runners implementing only the historical `Run` interface are
-adapted for compatibility, but such adapters cannot provide a hard
-peak-memory bound before their own `Run` returns. The large-output
+is attached. The CLI runner exposes direct streaming through `RunTo` for
+`ExecTo` and `LogsTo`; runners implementing only the historical `Run`
+interface are adapted for those methods by buffering their returned output,
+but such adapters cannot provide a hard peak-memory bound before their own
+`Run` returns. The large-output
 integration check verifies bounded forwarding and draining, not peak
 host memory; RSS measurement would require an external sampler.
 
@@ -1587,9 +1589,11 @@ container-go/
 
 The `internal/cli` runner is an interface; tests inject a fake. It is
 an internal package, so external users should depend on the public
-root and `wait` packages rather than importing it.
+root and `wait` packages rather than importing it. The root package
+exports the public aliases `Runner`, `WriterRunner`, `StdinRunner`, and
+`RunnerOutputStats`.
 
-The internal runner contract is:
+The runner contract is:
 
 ```text
 type Runner interface {
@@ -1598,9 +1602,32 @@ type Runner interface {
 
 type WriterRunner interface {
     Runner
-    RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (OutputStats, error)
+    RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (RunnerOutputStats, error)
 }
+
+type StdinRunner interface {
+    Runner
+    RunWithStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, args ...string) (RunnerOutputStats, error)
+}
+
+type RunnerOutputStats struct {
+    StdoutBytes     int64
+    StderrBytes     int64
+    StdoutTruncated bool
+    StderrTruncated bool
+}
+
+func (s RunnerOutputStats) Truncated() bool
 ```
+
+A runner that implements only `Runner` remains valid: `ExecTo` and `LogsTo`
+fall back to buffering its returned output, and `WithExecStdin` returns
+`ErrUnsupportedCapability`. `FollowLogs` and the other follow-log methods
+require `Streamer` and fail without it, and `CopyFileFromContainer` fails
+closed with `ErrCopyFileFromContainerUnsupported` when the runner does not
+implement `WriterRunner`. A custom runner can implement `WriterRunner` and
+`StdinRunner` directly, or embed `ExecRunner` to inherit all optional
+capabilities.
 
 ## Testing strategy
 

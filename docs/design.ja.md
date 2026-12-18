@@ -220,7 +220,7 @@ func (c *Container) Terminate(ctx context.Context) error
 
 `Stop` は duration を受け付ける。非 nil の timeout は非負でなければならず、negative の場合は CLI 呼び出し前に拒否される。両 backend は whole seconds を受け付けるため、正の sub-second timeout は切り上げ、0 は即時終了を要求し、丸めた秒数が backend limit（確認した両 CLI では `math.MaxInt32` 秒）を超える値は拒否される。timeout は操作の query budget にも加算される。
 
-`Exec` は有限時間かつバッファリングされる操作で、終了コードと stdout+stderr を返す（非ゼロ終了は結果であり error ではない）。`WithExecStderr(w)` は stderr を分離し、`Exec` は stdout のみ、`ExecTo` は stderr を `w` へ流す。この場合 `WithExecMaxBytes` は stdout のみを制限し、両 stream に同じ比較可能な writer 値（通常は同じポインタ）を渡した場合は書き込みを直列化する。異なる wrapper や比較不能な動的型は同じ writer として検出されない。`WithExecStdin(io.Reader)` は reader を command の stdin へ接続し、`exec -i` を付与する。nil または typed-nil の reader は `*ValidationError` になる。runner は `ExecRunner` が実装する任意の stdin capability を満たす必要があり、満たさない場合 Exec/ExecTo は backend を起動する前に `ErrUnsupportedCapability` を返す。command の終了時と context 取消時は child の stdin pipe と `io.Closer` を実装する reader を閉じ、その copy を bounded な猶予だけ待つ。Go は closable でない reader の Read を中断できないため、その copy は read が戻るまで local lifecycle より長く残ることがあるが、child は terminate され reap される。非 EOF の read error は command が成功していても結果と一緒に返す。caller は EOF に達するか `Close` が pending Read を解除する入力を渡す必要がある。caller の context に deadline がない場合は 30 秒の既定 deadline を適用する。正の `WithExecTimeout(d)` を指定した場合、effective deadline は `d` と caller の deadline の早い方です。`WithExecTimeout(0)` は library の既定 deadline のみを無効化し、caller の deadline は取り除かない。長寿命のプロセスは通常 `WithCmd` で本体コマンドとして起動し、出力は `FollowLogs` で取得する（Long-open な Exec は避ける）。
+`Exec` は有限時間かつバッファリングされる操作で、終了コードと stdout+stderr を返す（非ゼロ終了は結果であり error ではない）。`WithExecStderr(w)` は stderr を分離し、`Exec` は stdout のみ、`ExecTo` は stderr を `w` へ流す。この場合 `WithExecMaxBytes` は stdout のみを制限し、両 stream に同じ比較可能な writer 値（通常は同じポインタ）を渡した場合は書き込みを直列化する。異なる wrapper や比較不能な動的型は同じ writer として検出されない。`WithExecStdin(io.Reader)` は reader を command の stdin へ接続し、`exec -i` を付与する。nil または typed-nil の reader は `*ValidationError` になる。runner は `StdinRunner` を直接実装するか `ExecRunner` を embed して継承する必要があり、満たさない場合 Exec/ExecTo は backend を起動する前に `ErrUnsupportedCapability` を返す。command の終了時と context 取消時は child の stdin pipe と `io.Closer` を実装する reader を閉じ、その copy を bounded な猶予だけ待つ。Go は closable でない reader の Read を中断できないため、その copy は read が戻るまで local lifecycle より長く残ることがあるが、child は terminate され reap される。非 EOF の read error は command が成功していても結果と一緒に返す。caller は EOF に達するか `Close` が pending Read を解除する入力を渡す必要がある。caller の context に deadline がない場合は 30 秒の既定 deadline を適用する。正の `WithExecTimeout(d)` を指定した場合、effective deadline は `d` と caller の deadline の早い方です。`WithExecTimeout(0)` は library の既定 deadline のみを無効化し、caller の deadline は取り除かない。長寿命のプロセスは通常 `WithCmd` で本体コマンドとして起動し、出力は `FollowLogs` で取得する（Long-open な Exec は避ける）。
 backend、timeout、cancellation error の場合も、failure 前に生成された partial stdout+stderr を reader に保持し、分類済み error とともに返す。CLI が返した終了コードが利用できる場合は、最初の戻り値にも保持する。command の起動中実際に context error が競合した場合だけ、その分類は終了コードに依存しません。Windows の `Process.Kill` が終了コード `1` を返す場合でも、その status を保持したまま型付き error を返します。後から inspect が deadline を使い切っただけでは `ExecTerminationError` にはなりません。
 context 取消時は stable process identity を持つ Unix target でのみ、直接の command lifecycle が所有する間だけ local CLI process group を停止します。Linux では `waitid(WSTOPPED|WNOWAIT)` で停止状態を確認できない場合、pidfd へ直接 signal を送り、古い PGID には signal を送りません。group signal の後は直接の子にも kill を送ります。この identity を持たない Unix target は直接の子 handle だけを使います。直接の子を回収した後は古い process group ID に signal を送りません。
 Windows では lifecycle が `OpenProcess` handle を保持し、`TerminateProcess` で直接の子だけを終了します。detach された descendant や親を付け替えられた descendant は保証外です。終了済み child への kill 成功は active process の証拠として扱いません。
@@ -270,7 +270,7 @@ CLI の出力には、全量を保持する互換モードと、caller の sink 
 
 正の制限値は stdout と stderr の合計に適用する。保持上限に達した後も CLI 子プロセスは排水され続けるため、pipe が詰まって停止しない。bounded reader は `Truncated() bool` を提供し、保持したデータを返した後の terminal read error として `ErrOutputTruncated` を返す。`OutputStats` は破棄されたデータを含む観測バイト数と truncation を表す。`FollowLogs` は長期ストリームであり、byte 上限を意図的に設けない。sink の書き込みエラーは成功結果に変換せず、`RunTo`、`ExecTo`、`LogsTo` は CLI の終端エラーを保持する。bounded snapshot API は infrastructure、cancellation、launch、missing-container エラー時も partial reader と truncation state を返す。
 
-wait adapter は既定では `ForExec` の出力を `ExecTo` で `io.Discard` へ送り、失敗診断のログだけを backend の bounded tail の末尾 1MiB として redact して保持する。出力 matcher が設定された場合は任意の `wait.ExecOutputTarget` として `ExecCommandOutput` を提供し、`WithExecMaxBytes` で保持する先頭を 64KiB に制限する。CLI runner は `RunTo` で直接 streaming を提供する。旧 `Run` しか実装しない runner は互換 adapter を使うが、`Run` が戻る前に大きな slice を作るため peak memory の上限は保証できない。大きな出力の integration test は bounded forwarding と draining を確認するだけで、peak host memory を測定するものではない。RSS の測定には外部 sampler が必要である。
+wait adapter は既定では `ForExec` の出力を `ExecTo` で `io.Discard` へ送り、失敗診断のログだけを backend の bounded tail の末尾 1MiB として redact して保持する。出力 matcher が設定された場合は任意の `wait.ExecOutputTarget` として `ExecCommandOutput` を提供し、`WithExecMaxBytes` で保持する先頭を 64KiB に制限する。CLI runner は `ExecTo` と `LogsTo` で `RunTo` による直接 streaming を提供する。旧 `Run` しか実装しない runner はそれらの method で互換 adapter を使い戻り値をバッファするが、`Run` が戻る前に大きな slice を作るため peak memory の上限は保証できない。大きな出力の integration test は bounded forwarding と draining を確認するだけで、peak host memory を測定するものではない。RSS の測定には外部 sampler が必要である。
 
 `LogsOptions` は `Tail`、`Since`、`Timestamps`、`MaxBytes` を持つ。Go の構造体にはフィールドを追加しても旧 unkeyed literal を維持する仕組みがないため、この pre-1.0 リリースでは source break を明示的に受け入れる。呼び出しは keyed `LogsOptions` literal へ移行する。微妙に異なる二重の options 表現を維持するより、この選択の方が明確である。internal CLI diagnostic はさらに別で、各失敗 invocation の `CLIError` には分類用の末尾 stderr ウィンドウを有界に保持し、描画時に秘匿化したうえで末尾最大 64KiB を出力する。`Run` の全量出力と caller-owned `RunTo` sink の動作は変えない。
 
@@ -750,8 +750,10 @@ container-go/
 
 `internal/cli` の runner はインターフェースであり、テストではフェイク実装を注入する。
 `internal` パッケージは外部 API ではないため、利用者は root と `wait` の公開パッケージに依存する。
+root パッケージは公開 alias として `Runner`、`WriterRunner`、`StdinRunner`、
+`RunnerOutputStats` を export する。
 
-内部 runner の契約は次のとおりです。
+runner の契約は次のとおりです。
 
 ```text
 type Runner interface {
@@ -760,9 +762,32 @@ type Runner interface {
 
 type WriterRunner interface {
     Runner
-    RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (OutputStats, error)
+    RunTo(ctx context.Context, stdout, stderr io.Writer, args ...string) (RunnerOutputStats, error)
 }
+
+type StdinRunner interface {
+    Runner
+    RunWithStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, args ...string) (RunnerOutputStats, error)
+}
+
+type RunnerOutputStats struct {
+    StdoutBytes     int64
+    StderrBytes     int64
+    StdoutTruncated bool
+    StderrTruncated bool
+}
+
+func (s RunnerOutputStats) Truncated() bool
 ```
+
+`Runner` だけを実装する runner も有効であり、`ExecTo` と `LogsTo` は
+`Run` の戻り値をバッファする fallback を使い、`WithExecStdin` は
+`ErrUnsupportedCapability` を返します。`FollowLogs` とその他の follow-log
+method は `Streamer` を要求し、実装しない場合は失敗します。
+`CopyFileFromContainer` は runner が `WriterRunner` を実装しない場合に
+`ErrCopyFileFromContainerUnsupported` で fail closed します。カスタム runner は
+`WriterRunner` と `StdinRunner` を直接実装するか、`ExecRunner` を embed して
+すべての任意 capability を継承できます。
 
 ## テスト戦略
 

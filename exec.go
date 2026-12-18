@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -94,11 +95,12 @@ func WithExecStderr(w io.Writer) ExecOption {
 // temporary file. The reader is consumed until EOF or until the command
 // exits. A nil or typed-nil reader is rejected as a validation error.
 //
-// Exec and ExecTo need a runner with the optional stdin capability; ExecRunner
-// provides it, and wrappers that embed ExecRunner inherit it. A runner without
-// that capability is rejected with ErrUnsupportedCapability before the backend
-// is invoked. The child process is always terminated and reaped when the
-// command exits or the context is cancelled.
+// Exec and ExecTo need a runner that implements StdinRunner. ExecRunner
+// implements it, wrappers that embed ExecRunner inherit it, and a custom
+// runner may implement it directly. A runner without that capability is
+// rejected with ErrUnsupportedCapability before the backend is invoked. The
+// child process is always terminated and reaped when the command exits or the
+// context is cancelled.
 //
 // A non-EOF failure from r is returned with the command result, even when the
 // command still exits successfully, because the command received truncated
@@ -307,9 +309,14 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 	}
 
 	args := c.eng.execArgs(target, cfg, envFile, cmd)
+	stdin := cfg.stdin
+	var stdinReads *stdinReadTracker
+	if stdin != nil {
+		stdin, stdinReads = trackStdinReader(stdin)
+	}
 	runTo := func(stdout, stderr io.Writer) (cli.OutputStats, error) {
 		if cfg.stdin != nil {
-			return cli.RunWithStdin(c.runner, execCtx, cfg.stdin, stdout, stderr, args...)
+			return cli.RunWithStdin(c.runner, execCtx, stdin, stdout, stderr, args...)
 		}
 		return cli.RunTo(c.runner, execCtx, stdout, stderr, args...)
 	}
@@ -357,10 +364,10 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 			// the historical stdout-then-stderr concatenation.
 			var stdout, stderr bytes.Buffer
 			if cfg.stderr == nil {
-				_, err = cli.RunWithStdin(c.runner, execCtx, cfg.stdin, &stdout, &stderr, args...)
+				_, err = cli.RunWithStdin(c.runner, execCtx, stdin, &stdout, &stderr, args...)
 			} else {
 				stderrTracked := newOutputTrackingWriter(cfg.stderr)
-				_, err = cli.RunWithStdin(c.runner, execCtx, cfg.stdin, &stdout, stderrTracked, args...)
+				_, err = cli.RunWithStdin(c.runner, execCtx, stdin, &stdout, stderrTracked, args...)
 				err = preserveNamedOutputDeliveryError(err, stderrTracked, "stderr")
 			}
 			output = io.MultiReader(bytes.NewReader(stdout.Bytes()), bytes.NewReader(stderr.Bytes()))
@@ -380,8 +387,10 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 	}
 	// A stdin read failure is local evidence that must survive the
 	// application-result classification below; a successful command may
-	// still have received truncated input.
-	stdinErr := cli.StdinError(err)
+	// still have received truncated input. The library observes the reader it
+	// handed to the runner, so a custom StdinRunner that returns only the
+	// command's terminal error does not silently drop the reader failure.
+	stdinErr := mergeStdinReadError(cli.StdinError(err), stdinReads)
 
 	// The CLI has finished reading the env file. Remove it before any
 	// result classification or caller-visible output processing. Retain
@@ -402,6 +411,9 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 	if err == nil {
 		if ctxErr := effectiveExecContextErr(ctx, execCtx); ctxErr != nil {
 			return 0, output, stats, joinEnvFileCleanupError(ctxErr, envCleanupErr)
+		}
+		if stdinErr != nil {
+			return 0, output, stats, joinEnvFileCleanupError(stdinErr, envCleanupErr)
 		}
 		return 0, output, stats, envCleanupErr
 	}
@@ -521,6 +533,94 @@ func (c *Container) execute(ctx context.Context, cmd []string, opts []ExecOption
 
 func emptyExecOutput() io.Reader {
 	return io.MultiReader(bytes.NewReader(nil), bytes.NewReader(nil))
+}
+
+// stdinReadTracker records the first non-EOF failure from the caller's stdin
+// reader while an exec invocation owns it. The library wraps the reader it
+// passes to a StdinRunner so a custom runner that reports only the command's
+// terminal error cannot silently drop the reader failure.
+type stdinReadTracker struct {
+	mu     sync.Mutex
+	err    error
+	closed bool
+}
+
+func (t *stdinReadTracker) record(err error) {
+	if err == nil || errors.Is(err, io.EOF) {
+		return
+	}
+	t.mu.Lock()
+	if !t.closed && t.err == nil {
+		t.err = err
+	}
+	t.mu.Unlock()
+}
+
+func (t *stdinReadTracker) markClosed() {
+	t.mu.Lock()
+	t.closed = true
+	t.mu.Unlock()
+}
+
+func (t *stdinReadTracker) Err() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
+}
+
+// trackedStdinReader observes reads while forwarding them unchanged. The
+// closable wrapper is used only for a caller reader that already implements
+// io.Closer, so ExecRunner's feed stop path can still close it and a
+// non-closable reader is not presented as closable.
+type trackedStdinReader struct {
+	reader  io.Reader
+	tracker *stdinReadTracker
+}
+
+func (r *trackedStdinReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err != nil {
+		r.tracker.record(err)
+	}
+	return n, err
+}
+
+type trackedStdinReadCloser struct {
+	*trackedStdinReader
+	closer io.Closer
+}
+
+func (r *trackedStdinReadCloser) Close() error {
+	r.tracker.markClosed()
+	return r.closer.Close()
+}
+
+func trackStdinReader(reader io.Reader) (io.Reader, *stdinReadTracker) {
+	tracker := &stdinReadTracker{}
+	tracked := &trackedStdinReader{reader: reader, tracker: tracker}
+	if closer, ok := reader.(io.Closer); ok {
+		return &trackedStdinReadCloser{trackedStdinReader: tracked, closer: closer}, tracker
+	}
+	return tracked, tracker
+}
+
+// mergeStdinReadError keeps a runner-reported stdin error and adds the
+// reader failure observed by the library when the runner did not include it.
+func mergeStdinReadError(runnerErr error, tracker *stdinReadTracker) error {
+	if tracker == nil {
+		return runnerErr
+	}
+	observed := tracker.Err()
+	if observed == nil {
+		return runnerErr
+	}
+	if runnerErr == nil {
+		return observed
+	}
+	if errors.Is(runnerErr, observed) {
+		return runnerErr
+	}
+	return errors.Join(runnerErr, observed)
 }
 
 func isExecContextError(err error) bool {

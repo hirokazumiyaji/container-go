@@ -255,9 +255,8 @@ container cannot make the host allocate an unbounded response:
 - `WithExecStdin(r)` attaches `r` to the exec'd process's stdin and adds
   `exec -i`, so a dump can be piped into `psql`, `mysql`, or
   `redis-cli --pipe` without a temporary file. A nil or typed-nil reader is
-  rejected as a `*ValidationError`. The runner must provide the optional
-  stdin capability that `ExecRunner` (and any wrapper embedding it)
-  implements; otherwise `Exec`/`ExecTo` return `ErrUnsupportedCapability`
+  rejected as a `*ValidationError`. The runner must implement `StdinRunner`
+  directly or by embedding `ExecRunner`; otherwise `Exec`/`ExecTo` return `ErrUnsupportedCapability`
   before invoking the backend. When the command exits or the context is
   cancelled the child's stdin pipe is closed and a reader that implements
   `io.Closer` is closed too and its copy is awaited for a short grace.
@@ -267,6 +266,19 @@ container cannot make the host allocate an unbounded response:
   that reaches EOF or whose `Close` unblocks a pending read. A reader that
   stays blocked leaves only its copy goroutine until the read returns; the
   child is still terminated and reaped.
+- Custom runners can implement the optional `WriterRunner` and `StdinRunner`
+  extensions, which declare `RunTo` and `RunWithStdin`; those methods return
+  `RunnerOutputStats`, which reports per-stream byte counts and truncation and
+  is distinct from `OutputStats`. A runner that implements only `Runner` keeps
+  working for buffered operations: `ExecTo` and `LogsTo` fall back to buffering
+  `Run`'s returned output, and `WithExecStdin` returns
+  `ErrUnsupportedCapability`. `FollowLogs` and the other follow-log methods
+  require `Streamer` and fail without it, and `CopyFileFromContainer` fails
+  closed with `ErrCopyFileFromContainerUnsupported` for a runner without
+  `WriterRunner`. Embedding `ExecRunner` inherits all optional capabilities. The
+  library observes reads from the stdin reader it passes, so a non-EOF reader
+  failure is preserved even when a custom `StdinRunner` reports only the
+  command's terminal error.
 - A bounded reader returns `ErrOutputTruncated` as its terminal read
   error, while still returning all retained bytes. Check
   `errors.Is(readErr, container.ErrOutputTruncated)` or the
@@ -1720,10 +1732,11 @@ caller owns, `AttachedDone` reports when the stream finished, and
 `LogsWithOptions`, `OutputStats`, `TruncationReporter`, `Streamer`, and
 `ErrOutputTruncated`; see [Output contract](#output-contract).
 
-**Runners and CLI injection** — `Runner`, `ExecRunner`, `ExternalRunner`,
-`WithRunner`, `WithBinary`, `WithRunTimeout`, `WithProbeTimeout`,
-`WithDockerHost`, `WithDockerConfig`, `WithAttachOutput`,
-`WithReuseAttachTimeout`, and `WithReusePollInterval`.
+**Runners and CLI injection** — `Runner`, `WriterRunner`, `StdinRunner`,
+`RunnerOutputStats`, `ExecRunner`, `ExternalRunner`, `WithRunner`,
+`WithBinary`, `WithRunTimeout`, `WithProbeTimeout`, `WithDockerHost`,
+`WithDockerConfig`, `WithAttachOutput`, `WithReuseAttachTimeout`, and
+`WithReusePollInterval`.
 
 **Inspection** — `InspectInfo` and the `PortBinding` values it returns.
 

@@ -46,6 +46,7 @@ func (t *deadlineRecordingTarget) ExecCommand(ctx context.Context, _ []string) (
 }
 
 func TestForExecGivesEachAttemptItsOwnTimeout(t *testing.T) {
+	t.Parallel()
 	target := &deadlineRecordingTarget{fakeTarget: newFakeTarget()}
 
 	err := ForExec([]string{"probe"}).
@@ -68,6 +69,7 @@ func TestForExecGivesEachAttemptItsOwnTimeout(t *testing.T) {
 }
 
 func TestForExecRetriesHungAttemptsWithinStartupTimeout(t *testing.T) {
+	t.Parallel()
 	target := &blockingExecTarget{fakeTarget: newFakeTarget()}
 	const startupTimeout = 300 * time.Millisecond
 
@@ -101,6 +103,7 @@ func TestForExecRetriesHungAttemptsWithinStartupTimeout(t *testing.T) {
 }
 
 func TestForExecDefaultAttemptTimeoutRetriesHungCommand(t *testing.T) {
+	t.Parallel()
 	target := &blockingExecTarget{fakeTarget: newFakeTarget()}
 
 	err := ForExec([]string{"probe"}).
@@ -125,6 +128,7 @@ func TestForExecDefaultAttemptTimeoutRetriesHungCommand(t *testing.T) {
 }
 
 func TestForExecAttemptTimeoutIsRetryableDespiteLaunchShapedError(t *testing.T) {
+	t.Parallel()
 	launchErr := &exec.Error{Name: "probe", Err: errors.New("executable file not found in $PATH")}
 	target := &blockingExecTarget{fakeTarget: newFakeTarget(), errOnDone: launchErr}
 
@@ -152,6 +156,7 @@ func TestForExecAttemptTimeoutIsRetryableDespiteLaunchShapedError(t *testing.T) 
 }
 
 func TestForExecAttemptTimeoutPreservesCallerCancellation(t *testing.T) {
+	t.Parallel()
 	target := &blockingExecTarget{fakeTarget: newFakeTarget(), started: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -192,6 +197,7 @@ func TestForExecAttemptTimeoutPreservesCallerCancellation(t *testing.T) {
 }
 
 func TestExecAttemptTimeoutDefault(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		interval time.Duration
@@ -221,6 +227,7 @@ func TestExecAttemptTimeoutDefault(t *testing.T) {
 }
 
 func TestForExecRejectsNegativeExecTimeoutBeforeProbing(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 
 	err := ForExec([]string{"probe"}).

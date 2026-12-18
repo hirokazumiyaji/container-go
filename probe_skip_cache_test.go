@@ -23,6 +23,7 @@ func (r *probeSkipRunner) Run(_ context.Context, args ...string) ([]byte, []byte
 }
 
 func TestDockerProbeSkipsDaemonResponseStderr(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		args       []string
@@ -95,6 +96,7 @@ func TestDockerProbeSkipsDaemonResponseStderr(t *testing.T) {
 }
 
 func TestDockerDaemonResponseLivenessStillClassifiesDaemonDown(t *testing.T) {
+	t.Parallel()
 	for _, stderr := range []string{
 		"Error response from daemon: Docker Desktop is unable to start",
 		"Error response from daemon: dial unix /var/run/docker.sock: connect: connection refused",
@@ -123,6 +125,7 @@ func TestDockerDaemonResponseLivenessStillClassifiesDaemonDown(t *testing.T) {
 }
 
 func TestDockerNotFoundClassificationDoesNotProbe(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error response from daemon: No such container: myctr",
@@ -161,6 +164,7 @@ func (r probeCacheStructRunner) Run(context.Context, ...string) ([]byte, []byte,
 }
 
 func TestProbeCacheDoesNotShareNonPointerRunners(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "command failed",
@@ -191,6 +195,7 @@ func TestProbeCacheDoesNotShareNonPointerRunners(t *testing.T) {
 }
 
 func TestClassifyErrorCachesProbePerTarget(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "command failed",

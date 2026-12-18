@@ -39,6 +39,7 @@ func dockerInspectJSON(id, name, state string) []byte {
 }
 
 func TestNotFoundForOperationMatchesExecVerificationBranch(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container", Args: []string{"exec", "myctr"}, ExitCode: 1,
 		Stderr: "Error: get failed: container myctr not found",
@@ -49,6 +50,7 @@ func TestNotFoundForOperationMatchesExecVerificationBranch(t *testing.T) {
 }
 
 func TestDockerOperationsUseImmutableOperationTarget(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	r := &branchInspectDockerRunner{inspectJSON: dockerInspectJSON(uid, "/myctr", "running")}
 	ctr := &Container{id: "myctr", sync: &lockPack{uid: uid}, runner: r, eng: dockerEngine{}}
@@ -92,6 +94,7 @@ func TestDockerOperationsUseImmutableOperationTarget(t *testing.T) {
 }
 
 func TestDockerRejectsSameNameReplacementByUID(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	replacementID := strings.Repeat("b", 64)
 	r := &branchInspectDockerRunner{inspectJSON: dockerInspectJSON(replacementID, "/myctr", "running")}
@@ -106,6 +109,7 @@ func TestDockerRejectsSameNameReplacementByUID(t *testing.T) {
 }
 
 func TestDockerParseInspectRejectsNullAndNonContainerState(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("a", 64)
 	cases := []struct {
 		name      string
@@ -229,6 +233,7 @@ func TestExecIgnoresUnrelatedJoinedAbsenceBranch(t *testing.T) {
 }
 
 func TestNotFoundSelectsMatchingJoinedBranch(t *testing.T) {
+	t.Parallel()
 	absence := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error: no such object: myctr",
@@ -245,6 +250,7 @@ func TestNotFoundSelectsMatchingJoinedBranch(t *testing.T) {
 }
 
 func TestNotFoundDefinitiveBranchMustMatchOperationAndTarget(t *testing.T) {
+	t.Parallel()
 	absence := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error: no such object: myctr",
@@ -259,6 +265,7 @@ func TestNotFoundDefinitiveBranchMustMatchOperationAndTarget(t *testing.T) {
 }
 
 func TestNotFoundIgnoresAmbiguousBranchForAnotherTarget(t *testing.T) {
+	t.Parallel()
 	absence := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error: no such object: myctr",
@@ -273,6 +280,7 @@ func TestNotFoundIgnoresAmbiguousBranchForAnotherTarget(t *testing.T) {
 }
 
 func TestProbeClassificationSelectsMatchingJoinedBranch(t *testing.T) {
+	t.Parallel()
 	liveness := &cli.CLIError{
 		Binary: "docker", Args: []string{"version", "--format", "{{.Server.Version}}"}, ExitCode: 1,
 		Stderr: "Cannot connect to the Docker daemon",
@@ -300,6 +308,7 @@ func (r *branchClassifyProbeRunner) Run(_ context.Context, args ...string) ([]by
 }
 
 func TestClassifyIgnoresUnrelatedJoinedProbeConfigBranch(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "myctr"}, ExitCode: 1,
 		Stderr: "command failed",
@@ -324,6 +333,7 @@ func TestClassifyIgnoresUnrelatedJoinedProbeConfigBranch(t *testing.T) {
 }
 
 func TestClassifySameOperationDefinitiveBranchVetoesLiveness(t *testing.T) {
+	t.Parallel()
 	absence := &cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 		Stderr: "Error: no such object: myctr",
@@ -347,6 +357,7 @@ func TestClassifySameOperationDefinitiveBranchVetoesLiveness(t *testing.T) {
 }
 
 func TestClassifyErrorSelectsCurrentOperationBranch(t *testing.T) {
+	t.Parallel()
 	wrong := &cli.CLIError{
 		Binary: "docker", Args: []string{"version"}, ExitCode: -1,
 		Stderr: "unrelated signal branch",
@@ -376,6 +387,7 @@ func TestClassifyErrorSelectsCurrentOperationBranch(t *testing.T) {
 }
 
 func TestProbeStdoutRemainsBranchLocalRegardlessOfJoinOrder(t *testing.T) {
+	t.Parallel()
 	otherOperation := cli.WithStdout(&cli.CLIError{
 		Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1,
 	}, "Cannot connect to the Docker daemon\n")
@@ -395,6 +407,7 @@ func TestProbeStdoutRemainsBranchLocalRegardlessOfJoinOrder(t *testing.T) {
 }
 
 func TestDockerProbeStdoutPreservesDecisiveTail(t *testing.T) {
+	t.Parallel()
 	tail := "Cannot connect to the Docker daemon"
 	long := strings.Repeat("diagnostic prefix\n", 7000) + tail
 	err := cli.WithStdout(&cli.CLIError{

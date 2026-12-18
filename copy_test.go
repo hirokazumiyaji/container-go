@@ -258,6 +258,7 @@ func TestCopyFileFromContainerAcceptsMinimumDockerVersion(t *testing.T) {
 }
 
 func TestCpRunnerRecognizesDriveLikeContainerID(t *testing.T) {
+	t.Parallel()
 	f := &cpRunner{
 		fakeRunner:  newTestRunner(),
 		containerID: "C",
@@ -323,6 +324,7 @@ func TestCopyToContainerRejectsRelativeContainerPath(t *testing.T) {
 }
 
 func TestValidateContainerPathRejectsBackslash(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{"/out/literal\\name", "/out/dir\\..\\secret"} {
 		err := validateContainerPath(p)
 		if err == nil || !strings.Contains(err.Error(), "path separator") {
@@ -469,6 +471,7 @@ func TestCopyFileFromContainerBoundsReadsAfterFileGrowth(t *testing.T) {
 }
 
 func TestTempFileReaderRejectsGrowthBeyondLimit(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "payload")
 	if err := os.WriteFile(path, []byte("12345"), 0o600); err != nil {
 		t.Fatal(err)
@@ -494,6 +497,7 @@ func TestTempFileReaderRejectsGrowthBeyondLimit(t *testing.T) {
 }
 
 func TestTempFileReaderReadsAtLimitToEOF(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "payload")
 	if err := os.WriteFile(path, []byte("1234"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1259,6 +1263,7 @@ func TestCopyToContainerClassifiesDisappearanceAndPreservesCause(t *testing.T) {
 	}
 }
 func TestSnapshotCopySourceClassifiesPostOpenDisappearance(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "input.txt")
 	if err := os.WriteFile(source, []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1484,6 +1489,7 @@ func TestCopyToContainerCleansNonEmptyReadOnlyDirectory(t *testing.T) {
 	}
 }
 func TestSnapshotCopySourceUsesOpenedRootAfterSameMetadataReplacement(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "input.txt")
 	if err := os.WriteFile(source, []byte("trusted"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1515,6 +1521,7 @@ func TestSnapshotCopySourceUsesOpenedRootAfterSameMetadataReplacement(t *testing
 	}
 }
 func TestSnapshotCopyDirectoryUsesOpenedChildAfterSameMetadataReplacement(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "tree")
 	childPath := filepath.Join(source, "data.txt")
 	if err := os.Mkdir(source, 0o700); err != nil {
@@ -1595,6 +1602,7 @@ func replaceCopyPathWithSameMetadata(t *testing.T, opened *os.File, path string)
 	return nil
 }
 func TestSnapshotCopySourceRejectsTooManyEmptyEntries(t *testing.T) {
+	t.Parallel()
 	source := t.TempDir()
 	for _, name := range []string{"a", "b", "c"} {
 		if err := os.WriteFile(filepath.Join(source, name), nil, 0o600); err != nil {
@@ -1610,6 +1618,7 @@ func TestSnapshotCopySourceRejectsTooManyEmptyEntries(t *testing.T) {
 	}
 }
 func TestSnapshotCopySourceRejectsTreeBeyondDepthLimit(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "tree")
 	if err := os.MkdirAll(filepath.Join(source, "one", "two", "three", "four"), 0o700); err != nil {
 		t.Fatal(err)
@@ -1623,6 +1632,7 @@ func TestSnapshotCopySourceRejectsTreeBeyondDepthLimit(t *testing.T) {
 	}
 }
 func TestSnapshotCopySourceRejectsMetadataBudget(t *testing.T) {
+	t.Parallel()
 	source := t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "entry"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -1636,6 +1646,7 @@ func TestSnapshotCopySourceRejectsMetadataBudget(t *testing.T) {
 	}
 }
 func TestSnapshotCopyDirectoryClassifiesChildDisappearance(t *testing.T) {
+	t.Parallel()
 	source := t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "disappears"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -1665,6 +1676,7 @@ func (r *copyDeadlineRunner) Run(ctx context.Context, args ...string) ([]byte, [
 	return r.fakeRunner.Run(ctx, args...)
 }
 func TestCleanupCopyStagingDirPropagatesFailure(t *testing.T) {
+	t.Parallel()
 	var dir string
 	if runtime.GOOS == "windows" {
 		// Walking a file-as-parent is "not exist" on Windows, which cleanup
@@ -2019,6 +2031,7 @@ func TestWithFilesParallelFailureRollsBack(t *testing.T) {
 // would claim an incomplete copy set was fully applied and skip the rollback
 // the sequential loop used to trigger.
 func TestCopyFilesConcurrentlyReportsCancellationBetweenCopies(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

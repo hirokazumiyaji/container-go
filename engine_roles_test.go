@@ -28,6 +28,7 @@ func newRoleOmittingContainer(t *testing.T, f *fakeRunner) *Container {
 }
 
 func TestPauseAndUnpauseWithoutLifecycleRoleAreUnsupported(t *testing.T) {
+	t.Parallel()
 	f := newDockerTestRunner()
 	ctr := newRoleOmittingContainer(t, f)
 
@@ -46,6 +47,7 @@ func TestPauseAndUnpauseWithoutLifecycleRoleAreUnsupported(t *testing.T) {
 }
 
 func TestRestartWithoutLifecycleRoleFallsBackToStopAndStart(t *testing.T) {
+	t.Parallel()
 	f := newDockerTestRunner()
 	ctr := newRoleOmittingContainer(t, f)
 
@@ -64,6 +66,7 @@ func TestRestartWithoutLifecycleRoleFallsBackToStopAndStart(t *testing.T) {
 }
 
 func TestCopyFileFromContainerWithoutCopyOutRoleIsUnsupported(t *testing.T) {
+	t.Parallel()
 	f := &cpRunner{fakeRunner: newTestRunner()}
 	ctr := &Container{id: "myctr", runner: f, eng: roleOmittingEngine{dockerEngine{}}}
 
@@ -77,6 +80,7 @@ func TestCopyFileFromContainerWithoutCopyOutRoleIsUnsupported(t *testing.T) {
 }
 
 func TestReuseNetworkCompatWithoutRoleIsSkipped(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = roleOmittingEngine{dockerEngine{}}
 	cfg.name = "myctr"

@@ -23,6 +23,7 @@ func (r *freshDockerIdentityRunner) Run(_ context.Context, args ...string) ([]by
 }
 
 func TestNameLookupDoesNotPublishDockerUID(t *testing.T) {
+	t.Parallel()
 	runner := &freshDockerIdentityRunner{}
 	ctr := &Container{id: "logical-name", runner: runner, eng: dockerEngine{}, nameInspect: true}
 	if _, err := ctr.inspectFresh(context.Background()); err != nil {
@@ -37,6 +38,7 @@ func TestNameLookupDoesNotPublishDockerUID(t *testing.T) {
 }
 
 func TestDockerHandleNeverFallsBackToName(t *testing.T) {
+	t.Parallel()
 	runner := &freshDockerIdentityRunner{}
 	ctr := &Container{id: "logical-name", runner: runner, eng: dockerEngine{}}
 	if _, err := ctr.State(context.Background()); err == nil {

@@ -118,6 +118,7 @@ func (r *reuseFlightPolicyRunner) pullCount() int {
 }
 
 func TestReuseFlightKeyIncludesImageResolutionPolicy(t *testing.T) {
+	t.Parallel()
 	keys := map[string]string{}
 	for _, tc := range []struct {
 		name    string

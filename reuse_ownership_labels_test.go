@@ -11,6 +11,7 @@ import (
 )
 
 func TestCheckReuseOwnedRequiresAllOwnershipLabels(t *testing.T) {
+	t.Parallel()
 	const validCreation = "0123456789abcdef"
 	cfg := &config{name: "myctr", eng: appleEngine{}}
 	cases := []struct {
@@ -68,6 +69,7 @@ func TestCheckReuseOwnedRequiresAllOwnershipLabels(t *testing.T) {
 }
 
 func TestCleanupFailedCreateRequiresMatchingGeneration(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	runErr := &cli.CLIError{Args: []string{"run"}, ExitCode: 125, Stderr: "entrypoint not found"}
 	cases := []struct {
@@ -309,6 +311,7 @@ func (r *reuseOwnershipRunner) Run(ctx context.Context, args ...string) ([]byte,
 }
 
 func TestReuseDeleteNotFoundRemainsIdempotent(t *testing.T) {
+	t.Parallel()
 	labels := map[string]string{
 		managedLabel:     "true",
 		reuseLabel:       "true",
@@ -326,6 +329,7 @@ func TestReuseDeleteNotFoundRemainsIdempotent(t *testing.T) {
 }
 
 func TestCleanupFailedCreateNotFoundRemainsIdempotent(t *testing.T) {
+	t.Parallel()
 	r := &inspectErrorRunner{stderr: "container not found: myctr"}
 	runErr := &cli.CLIError{Args: []string{"run"}, ExitCode: 125, Stderr: "entrypoint not found"}
 	cfg := &config{
@@ -345,6 +349,7 @@ func TestCleanupFailedCreateNotFoundRemainsIdempotent(t *testing.T) {
 // reported as an ownership error; once either marker appears, a partial
 // claim still fails closed.
 func TestDeleteStoppedReuseResultRequiresConsistentOwnershipMarkers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		labels  map[string]string

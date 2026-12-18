@@ -418,6 +418,7 @@ func writeTempFile(t *testing.T) string {
 // A cleanup failure without a recorded cause is still a valid value to render
 // and classify. Before this, Error dereferenced the nil Err and panicked.
 func TestCleanupErrorWithoutCause(t *testing.T) {
+	t.Parallel()
 	err := &CleanupError{Container: "myctr"}
 	if got := err.Error(); !strings.Contains(got, "myctr") || !strings.Contains(got, ErrCleanupFailed.Error()) {
 		t.Fatalf("Error() = %q, want container and cleanup-failure wording", got)
@@ -434,6 +435,7 @@ func TestCleanupErrorWithoutCause(t *testing.T) {
 // ErrCleanupFailed classifies every CleanupError while the underlying removal
 // failure and the operation error stay reachable.
 func TestCleanupErrorMatchesSentinelAndCause(t *testing.T) {
+	t.Parallel()
 	cleanupErr := errors.New("delete failed")
 	cleanup := &CleanupError{Container: "myctr", Err: cleanupErr}
 	err := errors.Join(errors.New("operation failed"), cleanup)
@@ -451,6 +453,7 @@ func TestCleanupErrorMatchesSentinelAndCause(t *testing.T) {
 }
 
 func TestNilCleanupError(t *testing.T) {
+	t.Parallel()
 	var err *CleanupError
 	if got := err.Error(); got != "<nil>" {
 		t.Fatalf("nil CleanupError.Error() = %q, want <nil>", got)

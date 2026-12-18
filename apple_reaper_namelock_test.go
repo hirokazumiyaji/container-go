@@ -29,7 +29,7 @@ func TestAppleReaperHoldsNameLockAcrossReplacement(t *testing.T) {
 	}
 	script := "#!/bin/sh\n" +
 		"echo \"$@\" >> " + logPath + "\n" +
-		"if [ \"$1\" = inspect ]; then sleep 1; current=$(cat " + statePath + "); echo '  \"" + creationLabel + "\": \"'\"$current\"'\"'; fi\n"
+		"if [ \"$1\" = inspect ]; then current=$(cat " + statePath + "); echo '  \"" + creationLabel + "\": \"'\"$current\"'\"'; fi\n"
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,14 @@ func TestAppleReaperHoldsNameLockAcrossReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.closeStdin()
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	if data, _ := os.ReadFile(logPath); strings.Contains(string(data), "inspect locked") || strings.Contains(string(data), "delete --force locked") {
 		unlock()
 		t.Fatalf("reaper entered name operation while lock was held: %s", data)
 	}
 	unlock()
 	waitForLogLines(t, logPath, "inspect locked")
-	time.Sleep(200 * time.Millisecond)
+	waitForReaperTestExit(t, r)
 	if data, _ := os.ReadFile(logPath); strings.Contains(string(data), "delete --force locked") {
 		t.Fatalf("reaper deleted replaced generation: %s", data)
 	}

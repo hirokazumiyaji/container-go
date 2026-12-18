@@ -139,6 +139,10 @@ type nativeReaperConfig struct {
 	deleteFlags     []string
 	// lockTimeout is a test seam; zero uses nativeReaperLockTimeout.
 	lockTimeout time.Duration
+	// budget and pendingRetryWait are test seams; zero uses
+	// reaperBudgetDuration and nativeReaperPendingRetryWait.
+	budget           time.Duration
+	pendingRetryWait time.Duration
 }
 
 type nativeReaperEntry struct {
@@ -152,7 +156,6 @@ type nativeReaperEntry struct {
 type nativeReaper struct {
 	nativeReaperConfig
 
-	budget   time.Duration
 	parallel int
 	report   io.Writer
 
@@ -179,10 +182,15 @@ func runNativeReaper(cfg nativeReaperConfig, stdin io.Reader, report io.Writer) 
 	if cfg.lockTimeout <= 0 {
 		cfg.lockTimeout = nativeReaperLockTimeout
 	}
+	if cfg.budget <= 0 {
+		cfg.budget = reaperBudgetDuration()
+	}
+	if cfg.pendingRetryWait <= 0 {
+		cfg.pendingRetryWait = nativeReaperPendingRetryWait
+	}
 	cfg.deleteFlags = append([]string(nil), cfg.deleteFlags...)
 	n := &nativeReaper{
 		nativeReaperConfig: cfg,
-		budget:             reaperBudgetDuration(),
 		parallel:           reaperParallelLimit(),
 		report:             report,
 	}
@@ -435,7 +443,7 @@ func (n *nativeReaper) inspectTarget(ctx context.Context, entry nativeReaperEntr
 		// The next attempt reacquires it before inspecting, and the delete
 		// still runs only after a fresh generation match.
 		release()
-		if err := sleepWithContext(ctx, nativeReaperPendingRetryWait); err != nil {
+		if err := sleepWithContext(ctx, n.pendingRetryWait); err != nil {
 			return "", nil, false
 		}
 	}

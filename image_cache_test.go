@@ -156,6 +156,7 @@ func TestImageCacheExpires(t *testing.T) {
 // TestImageCacheForgetsExpiredEntries keeps the map from growing without
 // bound when an image is looked up repeatedly past its TTL.
 func TestImageCacheForgetsExpiredEntries(t *testing.T) {
+	t.Parallel()
 	c := newImageCache(time.Minute)
 	now := time.Now()
 	c.now = func() time.Time { return now }
@@ -177,6 +178,7 @@ func TestImageCacheForgetsExpiredEntries(t *testing.T) {
 // without ever being looked up again: remember of a different image must
 // still drop them so a long-lived Option does not retain dead entries.
 func TestImageCacheRememberPurgesExpiredEntries(t *testing.T) {
+	t.Parallel()
 	c := newImageCache(time.Minute)
 	now := time.Now()
 	c.now = func() time.Time { return now }
@@ -614,6 +616,7 @@ func TestPullAlwaysStillPullsAndRecords(t *testing.T) {
 // TestWithImagePresenceCacheRejectsNegativeTTL keeps a nonsensical TTL
 // from silently disabling the cache.
 func TestWithImagePresenceCacheRejectsNegativeTTL(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	err := WithImagePresenceCache(-time.Second)(cfg)
 	if err == nil {
@@ -637,6 +640,7 @@ func TestWithImagePresenceCacheRejectsNegativeTTL(t *testing.T) {
 // TestWithImagePresenceCacheZeroIsDisabled makes the "same as not
 // passing the option" claim in the doc checkable.
 func TestWithImagePresenceCacheZeroIsDisabled(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithImagePresenceCache(0)(cfg); err != nil {
 		t.Fatal(err)
@@ -653,6 +657,7 @@ func TestWithImagePresenceCacheZeroIsDisabled(t *testing.T) {
 // TestNilImageCacheIsInert covers the default config, whose cache field
 // is nil: every method has to tolerate that.
 func TestNilImageCacheIsInert(t *testing.T) {
+	t.Parallel()
 	var c *imageCache
 	if c.enabled() {
 		t.Error("nil cache reported enabled")
@@ -668,6 +673,7 @@ func TestNilImageCacheIsInert(t *testing.T) {
 // TestImageCacheSurvivesConcurrentRuns exercises the cache from several
 // goroutines, which is what a shared test binary does.
 func TestImageCacheSurvivesConcurrentRuns(t *testing.T) {
+	t.Parallel()
 	c := newImageCache(time.Minute)
 	const workers = 16
 	done := make(chan struct{}, workers)
@@ -686,6 +692,7 @@ func TestImageCacheSurvivesConcurrentRuns(t *testing.T) {
 }
 
 func TestImageCacheEvictsEarliestExpiry(t *testing.T) {
+	t.Parallel()
 	c := newImageCache(time.Hour)
 	now := time.Now()
 	c.now = func() time.Time { return now }

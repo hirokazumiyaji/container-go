@@ -200,6 +200,7 @@ func (r *chunkErrorReader) Read(p []byte) (int, error) {
 }
 
 func TestStdinFeedKeepsReadErrorWhenWriteFails(t *testing.T) {
+	t.Parallel()
 	readErr := errors.New("stdin source failed")
 	pr, pw := io.Pipe()
 	_ = pr.Close() // force Write to fail while the feed is still live
@@ -221,6 +222,7 @@ func TestStdinFeedKeepsReadErrorWhenWriteFails(t *testing.T) {
 }
 
 func TestStdinFeedIgnoresEOFWhenWriteFails(t *testing.T) {
+	t.Parallel()
 	pr, pw := io.Pipe()
 	_ = pr.Close()
 
@@ -237,6 +239,7 @@ func TestStdinFeedIgnoresEOFWhenWriteFails(t *testing.T) {
 }
 
 func TestStdinFeedIgnoresReadErrorAfterStop(t *testing.T) {
+	t.Parallel()
 	readErr := errors.New("stdin source failed")
 	pr, pw := io.Pipe()
 	_ = pr.Close()
@@ -275,6 +278,7 @@ type runStdinTestRunner struct {
 }
 
 func TestRunWithStdinRejectsRunnerWithoutStdinSupport(t *testing.T) {
+	t.Parallel()
 	r := &runStdinTestRunner{Runner: &ExecRunner{Binary: "ignored"}}
 	_, err := RunWithStdin(r, context.Background(), strings.NewReader("x"), io.Discard, io.Discard, "exec")
 	if !errors.Is(err, ErrStdinUnsupported) {

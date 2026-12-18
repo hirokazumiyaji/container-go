@@ -20,6 +20,7 @@ const (
 )
 
 func TestWindowsExit259Helper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(windowsExit259HelperEnv) != "1" {
 		return
 	}
@@ -38,6 +39,7 @@ func TestWindowsExit259Helper(t *testing.T) {
 }
 
 func TestWindowsExit259IsNotActive(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	release := filepath.Join(dir, "release")
@@ -101,6 +103,7 @@ func TestWindowsExit259IsNotActive(t *testing.T) {
 }
 
 func TestWindowsEmptyJobTerminationDoesNotClaimActiveChild(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), "cmd.exe", "/D", "/C", "exit 0")
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cmd.exe is unavailable: %v", err)

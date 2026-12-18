@@ -83,6 +83,7 @@ func newNetworkTestClient(t *testing.T, runner Runner) *Client {
 }
 
 func TestClientNewNetworkCreatesManagedDockerNetwork(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner(), createStdout: networkTestID + "\n"}
 	client := newNetworkTestClient(t, f)
 
@@ -139,6 +140,7 @@ func TestClientNewNetworkCreatesManagedDockerNetwork(t *testing.T) {
 }
 
 func TestNewNetworkRejectsUnsupportedAppleBackend(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner()}
 	client := &Client{eng: appleEngine{}, runner: f}
 	if _, err := client.NewNetwork(context.Background(), "testnet"); !errors.Is(err, ErrUnsupportedCapability) {
@@ -158,6 +160,7 @@ func TestNewNetworkRejectsUnsupportedAppleBackend(t *testing.T) {
 }
 
 func TestNewNetworkValidationRejectsBeforeBackend(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		network    string
@@ -246,6 +249,7 @@ func TestNewNetworkValidationRejectsBeforeBackend(t *testing.T) {
 }
 
 func TestNetworkRemoveDeletesByImmutableIDAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner(), createStdout: networkTestID + "\n"}
 	client := newNetworkTestClient(t, f)
 	network, err := client.NewNetwork(context.Background(), "testnet")
@@ -272,6 +276,7 @@ func TestNetworkRemoveDeletesByImmutableIDAndIsIdempotent(t *testing.T) {
 }
 
 func TestNetworkRemoveReportsInUseNetwork(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner(), createStdout: networkTestID + "\n"}
 	client := newNetworkTestClient(t, f)
 	network, err := client.NewNetwork(context.Background(), "testnet")
@@ -290,6 +295,7 @@ func TestNetworkRemoveReportsInUseNetwork(t *testing.T) {
 }
 
 func TestNetworkRemoveRejectsHandleWithoutImmutableID(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner()}
 	network := &Network{name: "testnet", eng: dockerEngine{}, runner: f}
 	err := network.Remove(context.Background())
@@ -302,6 +308,7 @@ func TestNetworkRemoveRejectsHandleWithoutImmutableID(t *testing.T) {
 }
 
 func TestNewNetworkInvalidIDCleansUpOwnedNetwork(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{fakeRunner: newDockerTestRunner(), createStdout: "not-an-id\n"}
 	f.createHook = func(args []string) {
 		for i, arg := range args {
@@ -327,6 +334,7 @@ func TestNewNetworkInvalidIDCleansUpOwnedNetwork(t *testing.T) {
 }
 
 func TestNewNetworkCleanupFailureReturnsNetworkCleanupError(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{
 		fakeRunner:   newDockerTestRunner(),
 		createStdout: "not-an-id\n",
@@ -374,6 +382,7 @@ func TestNewNetworkCleanupFailureReturnsNetworkCleanupError(t *testing.T) {
 }
 
 func TestNewNetworkCreateFailureSkipsForeignCleanup(t *testing.T) {
+	t.Parallel()
 	f := &networkFakeRunner{
 		fakeRunner:    newDockerTestRunner(),
 		createErr:     &cli.CLIError{Binary: "docker", Args: []string{"network", "create", "testnet"}, ExitCode: 1, Stderr: "Error response from daemon: network with name testnet already exists"},

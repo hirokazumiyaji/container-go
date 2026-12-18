@@ -9,6 +9,7 @@ import (
 )
 
 func TestPermanentStartErrorClassification(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		err  error
 		want bool
@@ -48,6 +49,7 @@ func TestPermanentStartErrorClassification(t *testing.T) {
 }
 
 func TestPermanentStartErrorClassifiesWindowsBadExecutable(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-only executable-format error")
 	}

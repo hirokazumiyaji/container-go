@@ -11,6 +11,7 @@ import (
 )
 
 func TestTerminateRefusesReplacedGeneration(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{id: "myctr", eng: appleEngine{}, creation: "aaaaaaaaaaaaaaaa"}
 	// Handle knows creation A, but live container reports creation B.
 	ctr.runner = &generationRunner{
@@ -22,6 +23,7 @@ func TestTerminateRefusesReplacedGeneration(t *testing.T) {
 }
 
 func TestTerminateRejectsMissingOrInvalidGeneration(t *testing.T) {
+	t.Parallel()
 	for _, generation := range []string{"", "not-a-generation"} {
 		t.Run(generation, func(t *testing.T) {
 			r := &generationRunner{creation: generation}
@@ -58,6 +60,7 @@ func (g *generationRunner) Run(_ context.Context, args ...string) ([]byte, []byt
 }
 
 func TestTerminateAllowsMatchingGeneration(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{id: "myctr", eng: appleEngine{}, creation: "aaaaaaaaaaaaaaaa"}
 	ctr.runner = &generationRunner{creation: "aaaaaaaaaaaaaaaa"}
 	if err := ctr.Terminate(context.Background()); err != nil {
@@ -66,6 +69,7 @@ func TestTerminateAllowsMatchingGeneration(t *testing.T) {
 }
 
 func TestDeleteStoppedReuseSkipsMismatchedGeneration(t *testing.T) {
+	t.Parallel()
 	cfg := &config{runner: &generationRunner{creation: "bbbbbbbbbbbbbbbb"}, eng: appleEngine{}, name: "shared"}
 	info := &engineInfo{
 		state:  StateStopped,
@@ -84,6 +88,7 @@ func TestDeleteStoppedReuseSkipsMismatchedGeneration(t *testing.T) {
 }
 
 func TestDeleteStoppedReuseSkipsUnlabeledReplacement(t *testing.T) {
+	t.Parallel()
 	info := &engineInfo{
 		state:  StateStopped,
 		labels: map[string]string{creationLabel: "aaaaaaaaaaaaaaaa"},
@@ -99,6 +104,7 @@ func TestDeleteStoppedReuseSkipsUnlabeledReplacement(t *testing.T) {
 }
 
 func TestDeleteStoppedReuseDeletesByImmutableID(t *testing.T) {
+	t.Parallel()
 	uid := strings.Repeat("0f", 32)
 	info := &engineInfo{
 		state: StateStopped,
@@ -123,6 +129,7 @@ func TestDeleteStoppedReuseDeletesByImmutableID(t *testing.T) {
 }
 
 func TestTerminateSucceedsWithoutDeleteWhenContainerIsGone(t *testing.T) {
+	t.Parallel()
 	r := &inspectErrorRunner{stderr: `Error: container not found: "myctr"`}
 	ctr := &Container{id: "myctr", runner: r, eng: appleEngine{}, creation: "aaaaaaaaaaaaaaaa"}
 	if err := ctr.Terminate(context.Background()); err != nil {
@@ -134,6 +141,7 @@ func TestTerminateSucceedsWithoutDeleteWhenContainerIsGone(t *testing.T) {
 }
 
 func TestTerminateFailsClosedWhenInspectFails(t *testing.T) {
+	t.Parallel()
 	r := &inspectErrorRunner{stderr: "daemon unavailable"}
 	ctr := &Container{id: "myctr", runner: r, eng: appleEngine{}, creation: "aaaaaaaaaaaaaaaa"}
 	err := ctr.Terminate(context.Background())
@@ -151,6 +159,7 @@ func TestTerminateFailsClosedWhenInspectFails(t *testing.T) {
 // name-addressed delete must fail closed instead of reporting a removal
 // that never happened.
 func TestTerminateFailsClosedOnSchemaInvalidInspect(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{`[null]`, `[{"id":"myctr","configuration":null}]`} {
 		t.Run(data, func(t *testing.T) {
 			r := &inspectOutputRunner{stdout: data}

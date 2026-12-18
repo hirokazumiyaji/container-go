@@ -217,6 +217,7 @@ func TestReaperBrokenChildEscalatesBackoffAcrossCooldowns(t *testing.T) {
 // clear the accumulated failures: the next failed spawn starts a new streak at
 // one instead of immediately reaching the limit.
 func TestReaperLongLivedChildExitClearsFailureState(t *testing.T) {
+	t.Parallel()
 	requirePOSIXShell(t)
 	clock := &fakeReaperClock{now: time.Unix(100, 0)}
 	var attempts atomic.Int32

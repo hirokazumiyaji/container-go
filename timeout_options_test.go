@@ -8,6 +8,7 @@ import (
 )
 
 func TestTimeoutOptionsValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		opt        Option
@@ -98,6 +99,7 @@ func TestTimeoutOptionsValidation(t *testing.T) {
 }
 
 func TestReuseTimeoutCrossOptionValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("WithReuseAttachTimeout requires WithReuse", func(t *testing.T) {
 		cfg := newConfig()
 		if err := WithReuseAttachTimeout(5 * time.Second)(cfg); err != nil {
@@ -161,6 +163,7 @@ func TestReuseTimeoutCrossOptionValidation(t *testing.T) {
 }
 
 func TestConfigEffectiveTimeouts(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithRunTimeout(2 * time.Minute)(cfg); err != nil {
 		t.Fatal(err)
@@ -183,6 +186,7 @@ func TestConfigEffectiveTimeouts(t *testing.T) {
 }
 
 func TestContainerTimeoutsAndShared(t *testing.T) {
+	t.Parallel()
 	ctr := &Container{
 		id:           "myctr",
 		queryTimeout: 12 * time.Second,
@@ -209,6 +213,7 @@ func TestContainerTimeoutsAndShared(t *testing.T) {
 }
 
 func TestWaitForReusePollCustomInterval(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -230,6 +235,7 @@ func (f timeoutTestRunner) Run(ctx context.Context, args ...string) ([]byte, []b
 }
 
 func TestWithQueryTimeoutAppliedToImageInspection(t *testing.T) {
+	t.Parallel()
 	var observedDeadline time.Time
 	runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 		if d, ok := ctx.Deadline(); ok {
@@ -258,6 +264,7 @@ func TestWithQueryTimeoutAppliedToImageInspection(t *testing.T) {
 }
 
 func TestWithQueryTimeoutAppliedToDockerDefaultNetwork(t *testing.T) {
+	t.Parallel()
 	var observedDeadline time.Time
 	runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 		if d, ok := ctx.Deadline(); ok {
@@ -292,6 +299,7 @@ func TestWithQueryTimeoutAppliedToDockerDefaultNetwork(t *testing.T) {
 }
 
 func TestWithQueryTimeoutAppliedToCopyFileVersion(t *testing.T) {
+	t.Parallel()
 	var observedDeadline time.Time
 	runner := timeoutTestRunner(func(ctx context.Context, args ...string) ([]byte, []byte, error) {
 		if d, ok := ctx.Deadline(); ok {

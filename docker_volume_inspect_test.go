@@ -24,6 +24,7 @@ func inspectDockerVolumeWith(ctx context.Context, run func(context.Context, ...s
 }
 
 func TestDockerVolumeInspectClassifiesOnlyNoSuchVolumeAsAbsent(t *testing.T) {
+	t.Parallel()
 	exitErr := errors.New("exit status 1")
 	for _, tc := range []struct {
 		name        string

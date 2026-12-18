@@ -13,6 +13,7 @@ import (
 )
 
 func TestPollRetriesTransientCLIInspectError(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateUnknown)
 	target.stateErr = &cli.CLIError{Args: []string{"inspect", "myctr"}, ExitCode: 1, Stderr: "daemon temporarily unavailable"}
 	start := time.Now()
@@ -32,6 +33,7 @@ func TestPollRetriesTransientCLIInspectError(t *testing.T) {
 }
 
 func TestForAllFailsFastForCustomStrategyLifecycle(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -80,6 +82,7 @@ func (*callerDeadlineTarget) ExecCommand(context.Context, []string) (int, error)
 }
 
 func TestFinalStateProbeHonorsCallerDeadline(t *testing.T) {
+	t.Parallel()
 	target := &callerDeadlineTarget{}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
@@ -104,6 +107,7 @@ func TestFinalStateProbeHonorsCallerDeadline(t *testing.T) {
 }
 
 func TestReopenedLogsDeduplicateReplayedPrefix(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("ready\n")),
@@ -154,6 +158,7 @@ func (terminalReader) Read([]byte) (int, error) {
 func (terminalReader) Close() error { return nil }
 
 func TestPermanentLogStreamErrorFailsFast(t *testing.T) {
+	t.Parallel()
 	target := &terminalStreamTarget{}
 	err := ForLog("ready").
 		WithStartupTimeout(300*time.Millisecond).
@@ -199,6 +204,7 @@ func (r *dataThenErrorReader) Read(p []byte) (int, error) {
 func (*dataThenErrorReader) Close() error { return nil }
 
 func TestTerminalErrorAfterMatchingLineWins(t *testing.T) {
+	t.Parallel()
 	err := ForLog("ready").
 		WithStartupTimeout(300*time.Millisecond).
 		WithPollInterval(time.Millisecond).

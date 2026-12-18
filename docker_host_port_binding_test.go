@@ -210,6 +210,7 @@ func TestLoopbackPublishStillAllowedLocally(t *testing.T) {
 // Terminate read it without synchronization while cachedInfo wrote it, which is
 // a data race on a published handle.
 func TestImmutableIDAccessIsSynchronized(t *testing.T) {
+	t.Parallel()
 	first := strings.Repeat("a", 64)
 	second := strings.Repeat("b", 64)
 

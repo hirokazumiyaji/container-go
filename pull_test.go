@@ -131,6 +131,7 @@ func TestRunReportsSystemNotRunningFromImageCheck(t *testing.T) {
 }
 
 func TestDockerRunArgsNeverPullImplicitly(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t)
 	args := dockerEngine{}.runArgs(cfg, "redis:7-alpine", "")
 	i := slices.Index(args, "--pull")
@@ -140,6 +141,7 @@ func TestDockerRunArgsNeverPullImplicitly(t *testing.T) {
 }
 
 func TestImageMissingClassification(t *testing.T) {
+	t.Parallel()
 	imageErr := func(binary, stderr string) error {
 		return &cli.CLIError{Binary: binary, Args: []string{"image", "inspect", "redis:7-alpine"}, ExitCode: 1, Stderr: stderr}
 	}
@@ -191,6 +193,7 @@ func (r *imageInspectMissingThenPresentRunner) Run(ctx context.Context, args ...
 }
 
 func TestParseImageIdentityExistence(t *testing.T) {
+	t.Parallel()
 	if lookup := (dockerEngine{}).parseImageIdentity([]byte(`[]`), "", ""); lookup.found() {
 		t.Error("docker: empty array means absent")
 	}
@@ -209,6 +212,7 @@ func TestParseImageIdentityExistence(t *testing.T) {
 // identity resolution must not fetch; it is also not proof of presence, so the
 // lookup is marked unreadable and imageExists reports false.
 func TestParseImageIdentityMarksUnreadableOutput(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{appleEngine{}, dockerEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			for _, data := range []string{
@@ -230,6 +234,7 @@ func TestParseImageIdentityMarksUnreadableOutput(t *testing.T) {
 // TestImageLookupResultReportsAvailability pins each lookup outcome to exactly
 // one availability value and preserves the observed identity and reason.
 func TestImageLookupResultReportsAvailability(t *testing.T) {
+	t.Parallel()
 	identity := imageIdentity{reference: "redis:7-alpine"}
 	for _, tc := range []struct {
 		name             string
@@ -280,6 +285,7 @@ const testImageInspectJSON = `[
 ]`
 
 func TestFlightGroupAggregatesConcurrentCallers(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[struct{}]
 	var calls int
 	var mu sync.Mutex
@@ -327,6 +333,7 @@ func TestFlightGroupAggregatesConcurrentCallers(t *testing.T) {
 }
 
 func TestFlightGroupLateCallersReexecuteAfterCompletion(t *testing.T) {
+	t.Parallel()
 	// A caller arriving after a flight completed re-runs fn: for the
 	// image flows that means a fresh existence check instead of a
 	// stale result.
@@ -347,6 +354,7 @@ func TestFlightGroupLateCallersReexecuteAfterCompletion(t *testing.T) {
 }
 
 func TestFlightGroupPropagatesErrorToWaitersAndRetries(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[struct{}]
 	first := doErr(context.Background(), &g, "key", func() error {
 		return fmt.Errorf("boom")
@@ -363,6 +371,7 @@ func TestFlightGroupPropagatesErrorToWaitersAndRetries(t *testing.T) {
 }
 
 func TestFlightGroupCancelledWaiterDoesNotAffectLeader(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[struct{}]
 	release := make(chan struct{})
 	started := make(chan struct{})
@@ -388,6 +397,7 @@ func TestFlightGroupCancelledWaiterDoesNotAffectLeader(t *testing.T) {
 }
 
 func TestFlightGroupCancelledLeaderDoesNotAffectWaiters(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[struct{}]
 	release := make(chan struct{})
 	started := make(chan struct{})
@@ -429,6 +439,7 @@ func TestFlightGroupCancelledLeaderDoesNotAffectWaiters(t *testing.T) {
 }
 
 func TestFlightKeySeparatesPullAndMissing(t *testing.T) {
+	t.Parallel()
 	eng := dockerEngine{}
 	if flightKey(eng, "redis:7-alpine", flightPull, "") == flightKey(eng, "redis:7-alpine", flightMissing, "") {
 		t.Fatal("mandatory pull and missing-check keys must differ")
@@ -436,6 +447,7 @@ func TestFlightKeySeparatesPullAndMissing(t *testing.T) {
 }
 
 func TestFlightKeySeparatesPlatforms(t *testing.T) {
+	t.Parallel()
 	eng := dockerEngine{}
 	if flightKey(eng, "redis:7-alpine", flightMissing, "linux/amd64") == flightKey(eng, "redis:7-alpine", flightMissing, "linux/arm64") {
 		t.Fatal("different platforms must not share a flight")
@@ -574,6 +586,7 @@ func TestPullRejectsInvalidImageAsValidationErrorBeforeBackend(t *testing.T) {
 }
 
 func TestPruneReuseGroupWithFakeRunner(t *testing.T) {
+	t.Parallel()
 	f := newTestRunner()
 	// fakeRunner answers list calls with empty output by default; drive
 	// the parse/remove path through a stub runner instead.

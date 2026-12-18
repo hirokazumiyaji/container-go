@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckReusePortCompatRemoteLoopbackUnreachable(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.name = "shared"
 	cfg.eng = dockerEngine{resolvedTarget: &dockerTargetEndpoint{
@@ -24,6 +25,7 @@ func TestCheckReusePortCompatRemoteLoopbackUnreachable(t *testing.T) {
 }
 
 func TestCheckReusePortCompatRemotePrefersNonLoopback(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.name = "shared"
 	cfg.eng = dockerEngine{resolvedTarget: &dockerTargetEndpoint{
@@ -42,6 +44,7 @@ func TestCheckReusePortCompatRemotePrefersNonLoopback(t *testing.T) {
 }
 
 func TestCheckReusePortCompatPublishedHostPortAndIP(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.name = "shared"
 	cfg.eng = dockerEngine{}
@@ -67,6 +70,7 @@ func TestCheckReusePortCompatPublishedHostPortAndIP(t *testing.T) {
 }
 
 func TestCheckReusePortCompatDirectIPSkipsExposed(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.name = "shared"
 	cfg.eng = appleEngine{}

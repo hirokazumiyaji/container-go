@@ -105,6 +105,7 @@ func (t *lifecycleTarget) ExecCommand(context.Context, []string) (int, error) {
 }
 
 func TestBuiltInStrategyAcceptsLegacyRunningTarget(t *testing.T) {
+	t.Parallel()
 	target := &legacyTarget{running: true, execCode: 0}
 	if err := ForExec([]string{"true"}).WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target); err != nil {
 		t.Fatalf("legacy Target rejected: %v", err)
@@ -112,6 +113,7 @@ func TestBuiltInStrategyAcceptsLegacyRunningTarget(t *testing.T) {
 }
 
 func TestForExecFailsFastOnTerminalLifecycleState(t *testing.T) {
+	t.Parallel()
 	for _, state := range []State{StateStopped, StatePaused} {
 		t.Run(string(state), func(t *testing.T) {
 			target := newLifecycleTarget(state)
@@ -131,6 +133,7 @@ func TestForExecFailsFastOnTerminalLifecycleState(t *testing.T) {
 }
 
 func TestForLogFailsFastOnTerminalLifecycleState(t *testing.T) {
+	t.Parallel()
 	for _, state := range []State{StateStopped, StatePaused} {
 		t.Run(string(state), func(t *testing.T) {
 			pr, pw := io.Pipe()
@@ -153,6 +156,7 @@ func TestForLogFailsFastOnTerminalLifecycleState(t *testing.T) {
 }
 
 func TestForLogClassifiesTerminalStateAfterEOF(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -177,6 +181,7 @@ func TestForLogClassifiesTerminalStateAfterEOF(t *testing.T) {
 }
 
 func TestForAnyFailsFastOnTerminalLifecycleState(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StatePaused)
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { _ = pw.Close() })
@@ -203,6 +208,7 @@ func (blockingStrategy) WaitUntilReady(ctx context.Context, _ Target) error {
 }
 
 func TestForAnyMonitorsTerminalTransitionForCustomStrategies(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -225,6 +231,7 @@ func TestForAnyMonitorsTerminalTransitionForCustomStrategies(t *testing.T) {
 }
 
 func TestPollReportsLastTransientStateErrorAtTimeout(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateUnknown)
 	target.stateErr = errors.New("temporary inspect failure")
 	err := poll(
@@ -240,6 +247,7 @@ func TestPollReportsLastTransientStateErrorAtTimeout(t *testing.T) {
 }
 
 func TestPollFailsFastOnNotFoundStateError(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateUnknown)
 	target.stateErr = fmt.Errorf("%w: inspect failed", ErrTargetNotFound)
 	start := time.Now()
@@ -259,6 +267,7 @@ func TestPollFailsFastOnNotFoundStateError(t *testing.T) {
 }
 
 func TestPollFailsFastWhileContainerIsStopping(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateStopping)
 	start := time.Now()
 	err := poll(
@@ -277,6 +286,7 @@ func TestPollFailsFastWhileContainerIsStopping(t *testing.T) {
 }
 
 func TestForLogRetriesStreamOpenFailure(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logErrors = []error{errors.New("temporary log open failure")}
 	target.logStreams = []io.ReadCloser{
@@ -297,6 +307,7 @@ func TestForLogRetriesStreamOpenFailure(t *testing.T) {
 }
 
 func TestForLogRetriesEOF(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("boot\n")),
@@ -316,6 +327,7 @@ func TestForLogRetriesEOF(t *testing.T) {
 }
 
 func TestStateProbeTransitionsAndRecoversFromInspectError(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateUnknown)
 	target.stateScript = []struct {
 		state State
@@ -378,6 +390,7 @@ func (s stateChangeStrategy) WaitUntilReady(context.Context, Target) error {
 // strategy does not inherit a cached pre-child Running observation: the
 // composite final check re-inspects and detects the stop.
 func TestForAllFinalCheckReinspectsForCustomChildStop(t *testing.T) {
+	t.Parallel()
 	target := &reusableLifecycleTarget{
 		lifecycleTarget: newLifecycleTarget(StateRunning),
 		reusedState:     StateRunning,
@@ -397,6 +410,7 @@ func TestForAllFinalCheckReinspectsForCustomChildStop(t *testing.T) {
 // TestForAllFinalCheckReinspectsCreatedToRunningForCustomChild pins that a
 // cached non-running observation cannot reject a child that is now running.
 func TestForAllFinalCheckReinspectsCreatedToRunningForCustomChild(t *testing.T) {
+	t.Parallel()
 	target := &reusableLifecycleTarget{
 		lifecycleTarget: newLifecycleTarget(StateCreated),
 		reusedState:     StateCreated,
@@ -417,6 +431,7 @@ func TestForAllFinalCheckReinspectsCreatedToRunningForCustomChild(t *testing.T) 
 // non-running child observation is never a hard failure; the target is
 // re-inspected instead.
 func TestCompositeFinalCheckIgnoresCachedNonRunningObservation(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	observation := newFinalObservation()
 	observation.state = StateStopped
@@ -435,6 +450,7 @@ func TestCompositeFinalCheckIgnoresCachedNonRunningObservation(t *testing.T) {
 // TestCompositeFinalCheckReusesChildRunningObservation pins that a recent
 // Running observation made by the child's own final check is reused.
 func TestCompositeFinalCheckReusesChildRunningObservation(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateStopped)
 	observation := newFinalObservation()
 	observation.publishRunning(time.Now())
@@ -452,6 +468,7 @@ func TestCompositeFinalCheckReusesChildRunningObservation(t *testing.T) {
 // TestCompositeFinalCheckReinspectsStaleChildObservation pins that the reuse
 // window is bounded.
 func TestCompositeFinalCheckReinspectsStaleChildObservation(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateStopped)
 	observation := newFinalObservation()
 	observation.publishRunning(time.Now().Add(-finalObservationReuseWindow - time.Millisecond))
@@ -480,6 +497,7 @@ func (s waitFuncStrategy) WaitUntilReady(ctx context.Context, target Target) err
 // built-in calls inside it neither race on that slot nor let the composite
 // accept a container that stopped before the child returned.
 func TestForAllCustomChildConcurrentForFuncDoesNotPublishOrRace(t *testing.T) {
+	t.Parallel()
 	lifecycle := &reusableLifecycleTarget{
 		lifecycleTarget: newLifecycleTarget(StateRunning),
 		reusedState:     StateRunning,
@@ -519,6 +537,7 @@ func TestForAllCustomChildConcurrentForFuncDoesNotPublishOrRace(t *testing.T) {
 // success against a different target cannot satisfy the composite final check
 // for the real stopped target.
 func TestForAllCustomChildOtherTargetDoesNotPublish(t *testing.T) {
+	t.Parallel()
 	stopped := &reusableLifecycleTarget{
 		lifecycleTarget: newLifecycleTarget(StateStopped),
 		reusedState:     StateRunning,
@@ -551,6 +570,7 @@ func (noExitFuncStrategy) WaitUntilReady(ctx context.Context, target Target) err
 // around ForFunc(WithExitCheck(false)) cannot publish its synthetic Running
 // state into the composite's final check.
 func TestForAllWrappedNoExitCheckFuncCannotPublishRunning(t *testing.T) {
+	t.Parallel()
 	lifecycle := &reusableLifecycleTarget{
 		lifecycleTarget: newLifecycleTarget(StateRunning),
 		reusedState:     StateRunning,

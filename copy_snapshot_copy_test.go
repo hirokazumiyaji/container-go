@@ -11,6 +11,7 @@ import (
 )
 
 func TestCopySnapshotBytesEnforcesLimit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, err := os.OpenFile(filepath.Join(dir, "src"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -39,6 +40,7 @@ func TestCopySnapshotBytesEnforcesLimit(t *testing.T) {
 }
 
 func TestCopySnapshotBytesAcceptsExactLimit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, err := os.OpenFile(filepath.Join(dir, "src"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -67,6 +69,7 @@ func TestCopySnapshotBytesAcceptsExactLimit(t *testing.T) {
 }
 
 func TestCopySnapshotBytesHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := copySnapshotBytes(ctx, io.Discard, bytes.NewReader([]byte("secret")), 16)
@@ -76,6 +79,7 @@ func TestCopySnapshotBytesHonorsCanceledContext(t *testing.T) {
 }
 
 func TestCopySnapshotFileBytesHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, err := os.OpenFile(filepath.Join(dir, "src"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -106,6 +110,7 @@ func TestCopySnapshotFileBytesHonorsCanceledContext(t *testing.T) {
 }
 
 func TestCopySnapshotBytesWithFilesHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, err := os.OpenFile(filepath.Join(dir, "src"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -129,6 +134,7 @@ func TestCopySnapshotBytesWithFilesHonorsCanceledContext(t *testing.T) {
 }
 
 func TestCopySnapshotFileBytesCopiesAtMostRequestedBytes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, err := os.OpenFile(filepath.Join(dir, "src"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

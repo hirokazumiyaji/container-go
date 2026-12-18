@@ -38,6 +38,7 @@ func assertRefused(t *testing.T, r *fakeRunner, err error) {
 }
 
 func TestSharedHandleRefusesStop(t *testing.T) {
+	t.Parallel()
 	r := newTestRunner()
 	ctr := sharedHandle(t, r)
 
@@ -49,6 +50,7 @@ func TestSharedHandleRefusesStop(t *testing.T) {
 }
 
 func TestSharedHandleRefusesCopies(t *testing.T) {
+	t.Parallel()
 	hostFile := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(hostFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -75,6 +77,7 @@ func TestSharedHandleRefusesCopies(t *testing.T) {
 }
 
 func TestSharedHandleLiftsTheGuardForItsOwnCopy(t *testing.T) {
+	t.Parallel()
 	hostFile := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(hostFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -126,6 +129,7 @@ func TestSharedHandlePreservesTargetHost(t *testing.T) {
 }
 
 func TestSharedHandleCopiesShareIdentity(t *testing.T) {
+	t.Parallel()
 	r := newTestRunner()
 	r.inspectJSON = `[{"Id":"` + dockerFixtureID + `","Name":"/ci-db","State":{"Status":"running"},
 	  "Config":{"Image":"redis:7-alpine","Labels":{}},
@@ -150,6 +154,7 @@ func TestSharedHandleCopiesShareIdentity(t *testing.T) {
 }
 
 func TestSharedHandleNilIsNil(t *testing.T) {
+	t.Parallel()
 	var ctr *Container
 	if got := ctr.Shared(); got != nil {
 		t.Errorf("Shared() on nil = %v, want nil", got)
@@ -167,6 +172,7 @@ func countCallsWith(calls [][]string, subcommand string) int {
 }
 
 func TestTerminateContainerStillSkipsSharedHandles(t *testing.T) {
+	t.Parallel()
 	r := newTestRunner()
 	ctr := sharedHandle(t, r)
 	unguarded := ctr.Shared()
@@ -180,6 +186,7 @@ func TestTerminateContainerStillSkipsSharedHandles(t *testing.T) {
 }
 
 func TestStopUnaffectedOnNonSharedHandles(t *testing.T) {
+	t.Parallel()
 	r := newTestRunner()
 	ctr := &Container{id: "mine", runner: r, eng: dockerEngine{}, sync: &lockPack{uid: dockerFixtureID}}
 

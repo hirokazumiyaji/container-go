@@ -55,6 +55,7 @@ func stoppedStatus(code int) ExitStatus {
 }
 
 func TestForExitAcceptsZeroExitCode(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: stoppedStatus(0)})
 	if err := ForExit().WaitUntilReady(context.Background(), target); err != nil {
 		t.Fatalf("WaitUntilReady: %v", err)
@@ -65,6 +66,7 @@ func TestForExitAcceptsZeroExitCode(t *testing.T) {
 }
 
 func TestForExitFailsImmediatelyOnUnexpectedExitCode(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: stoppedStatus(1)})
 	start := time.Now()
 	err := ForExit().
@@ -89,6 +91,7 @@ func TestForExitFailsImmediatelyOnUnexpectedExitCode(t *testing.T) {
 }
 
 func TestForExitWithExitCodeAcceptsConfiguredCode(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: stoppedStatus(42)})
 	if err := ForExit().WithExitCode(42).WaitUntilReady(context.Background(), target); err != nil {
 		t.Fatalf("WaitUntilReady: %v", err)
@@ -96,6 +99,7 @@ func TestForExitWithExitCodeAcceptsConfiguredCode(t *testing.T) {
 }
 
 func TestForExitWithExitCodeMatcherAcceptsResult(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: stoppedStatus(3)})
 	if err := ForExit().
 		WithExitCodeMatcher(func(code int) bool { return code == 3 }).
@@ -105,6 +109,7 @@ func TestForExitWithExitCodeMatcherAcceptsResult(t *testing.T) {
 }
 
 func TestForExitWaitsWhileContainerRuns(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(
 		exitResult{status: ExitStatus{State: StateRunning}},
 		exitResult{status: ExitStatus{State: StateRunning}},
@@ -123,6 +128,7 @@ func TestForExitWaitsWhileContainerRuns(t *testing.T) {
 }
 
 func TestForExitReportsMissingExitCode(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateStopped}})
 	err := ForExit().
 		WithStartupTimeout(time.Second).
@@ -140,6 +146,7 @@ func TestForExitReportsMissingExitCode(t *testing.T) {
 }
 
 func TestForExitFailsImmediatelyOnTerminalState(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StatePaused}})
 	start := time.Now()
 	err := ForExit().
@@ -158,6 +165,7 @@ func TestForExitFailsImmediatelyOnTerminalState(t *testing.T) {
 }
 
 func TestForExitRetriesTransientError(t *testing.T) {
+	t.Parallel()
 	transient := errors.New("temporary inspect failure")
 	target := newScriptedExitTarget(
 		exitResult{err: transient},
@@ -176,6 +184,7 @@ func TestForExitRetriesTransientError(t *testing.T) {
 }
 
 func TestForExitReturnsPermanentTargetError(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{err: ErrTargetNotFound})
 	err := ForExit().
 		WithStartupTimeout(time.Second).
@@ -190,6 +199,7 @@ func TestForExitReturnsPermanentTargetError(t *testing.T) {
 }
 
 func TestForExitStartupTimeout(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateRunning}})
 	err := ForExit().
 		WithStartupTimeout(40*time.Millisecond).
@@ -207,6 +217,7 @@ func TestForExitStartupTimeout(t *testing.T) {
 // backoff starts at 100ms and does not extend a shorter wait budget: no
 // second check runs inside a startup timeout shorter than the first delay.
 func TestForExitDefaultBackoffRespectsStartupTimeout(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateRunning}})
 	start := time.Now()
 	err := ForExit().
@@ -224,6 +235,7 @@ func TestForExitDefaultBackoffRespectsStartupTimeout(t *testing.T) {
 }
 
 func TestNextExitPollIntervalBacksOffToCap(t *testing.T) {
+	t.Parallel()
 	interval := defaultExitPollInterval
 	want := []time.Duration{
 		200 * time.Millisecond,
@@ -241,6 +253,7 @@ func TestNextExitPollIntervalBacksOffToCap(t *testing.T) {
 }
 
 func TestForExitPreservesCallerCancellation(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExitTarget(exitResult{status: ExitStatus{State: StateRunning}})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -253,6 +266,7 @@ func TestForExitPreservesCallerCancellation(t *testing.T) {
 }
 
 func TestForExitRequiresExitCodeTarget(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	err := ForExit().
 		WithStartupTimeout(time.Second).
@@ -273,6 +287,7 @@ func TestForExitRequiresExitCodeTarget(t *testing.T) {
 }
 
 func TestForExitRejectsInvalidConfiguration(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy *ExitStrategy
@@ -314,6 +329,7 @@ func TestForExitRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestForExitBuildersDoNotMutateReceiver(t *testing.T) {
+	t.Parallel()
 	base := ForExit()
 	derived := base.WithExitCode(2).
 		WithStartupTimeout(time.Second).

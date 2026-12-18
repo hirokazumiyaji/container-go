@@ -183,6 +183,7 @@ func TestRunForLogDefersInspectUntilFinalLifecycleCheck(t *testing.T) {
 // external so Run keeps registering containers with the reaper, and
 // around a test double it must not claim externalness.
 func TestCountingRunnerExternalForwarding(t *testing.T) {
+	t.Parallel()
 	double := newCountingRunner(newTestRunner())
 	if double.External() {
 		t.Error("countingRunner around a test double reports external, want false")
@@ -274,6 +275,7 @@ func TestReuseAttachInvocationUpperBounds(t *testing.T) {
 // post-create observation answers dynamic reads and the first wait lifecycle
 // probe without spawning another inspect.
 func TestVerifyCreatedOwnershipSeedsDynamicSnapshot(t *testing.T) {
+	t.Parallel()
 	f := newTestRunner()
 	f.creations = map[string]string{"myctr": testAppleCreationA}
 	r := newCountingRunner(f)
@@ -313,6 +315,7 @@ func TestVerifyCreatedOwnershipSeedsDynamicSnapshot(t *testing.T) {
 // never reuses a cached observation while the optional initial-probe
 // extension exposes one only inside the short reuse window.
 func TestWaitTargetStateAlwaysFreshWhileReusedStateIsBounded(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	var inspects atomic.Int32
 	runner := waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {
@@ -358,6 +361,7 @@ func TestWaitTargetStateAlwaysFreshWhileReusedStateIsBounded(t *testing.T) {
 // cached Created observation is not returned as LifecycleState's result; the
 // adapter re-inspects until it can reuse a Running observation.
 func TestWaitTargetLifecycleStateRefreshesCachedNonRunning(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	responses := []string{
 		fmt.Sprintf(`[{"Id":%q,"Name":"/myctr","State":{"Status":"created"}}]`, validUID),
@@ -398,6 +402,7 @@ func TestWaitTargetLifecycleStateRefreshesCachedNonRunning(t *testing.T) {
 // monitor, child initial probes, and composite final checks share one fresh
 // observation per child instead of inspecting three times at each boundary.
 func TestWaitForAllSharesLifecycleObservationAcrossChildren(t *testing.T) {
+	t.Parallel()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -498,6 +503,7 @@ func TestRunForAllSharesLifecycleInspects(t *testing.T) {
 // default ForExit poll backs off from 100ms to 1s so an exit inside a 900ms
 // startup timeout is still observed, while the timeout remains a hard budget.
 func TestForExitDefaultBackoffFindsQuickExitAndPreservesTimeout(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	inspects := 0
 	r := newCountingRunner(waitRunnerFunc(func(context.Context, ...string) ([]byte, []byte, error) {

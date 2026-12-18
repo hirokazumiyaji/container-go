@@ -127,6 +127,7 @@ func TestReuseStopSignalCompatibility(t *testing.T) {
 }
 
 func TestReuseFlightKeyIncludesConfiguration(t *testing.T) {
+	t.Parallel()
 	base := newConfig()
 	base.eng = dockerEngine{}
 	base.name = "shared"
@@ -156,6 +157,7 @@ func TestReuseFlightKeyIncludesConfiguration(t *testing.T) {
 }
 
 func TestReuseFlightKeyIncludesImage(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	cfg.name = "shared"
@@ -169,6 +171,7 @@ func TestReuseFlightKeyIncludesImage(t *testing.T) {
 // leader even though the configuration fingerprint already treats them as
 // equal.
 func TestReuseFlightKeyCanonicalizesShmSize(t *testing.T) {
+	t.Parallel()
 	first, second := newConfig(), newConfig()
 	for _, cfg := range []*config{first, second} {
 		cfg.eng = dockerEngine{}
@@ -195,6 +198,7 @@ func TestReuseFlightKeyCanonicalizesShmSize(t *testing.T) {
 }
 
 func TestReuseConfigurationCanonicalization(t *testing.T) {
+	t.Parallel()
 	first, second := newConfig(), newConfig()
 	first.memory, second.memory = testByteSize(t, "512M"), testByteSize(t, "536870912")
 	first.cmd, second.cmd = []string{"ab", "c"}, []string{"a", "bc"}
@@ -215,6 +219,7 @@ func TestReuseConfigurationCanonicalization(t *testing.T) {
 }
 
 func TestReuseGroupMustMatch(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = appleEngine{}
 	cfg.name = "shared"
@@ -230,6 +235,7 @@ func TestReuseGroupMustMatch(t *testing.T) {
 }
 
 func TestReuseFingerprintPreservesInvalidUTF8(t *testing.T) {
+	t.Parallel()
 	first, second := newConfig(), newConfig()
 	first.cmd, second.cmd = []string{"\xff"}, []string{"\xfe"}
 	if first.reuseConfigHash() == second.reuseConfigHash() {
@@ -243,6 +249,7 @@ func TestReuseFingerprintPreservesInvalidUTF8(t *testing.T) {
 }
 
 func TestReuseFingerprintAlwaysPresentAndReserved(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.reuse = true
 	if cfg.allLabels()[domain.LabelReuseConfig] == "" {
@@ -255,6 +262,7 @@ func TestReuseFingerprintAlwaysPresentAndReserved(t *testing.T) {
 }
 
 func TestReuseMismatchPrecedesPortPolling(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	cfg.name = "shared"
@@ -399,6 +407,7 @@ func TestReuseConcurrentDifferentConfigurations(t *testing.T) {
 }
 
 func TestReuseCompatibilityErrorsUseSentinel(t *testing.T) {
+	t.Parallel()
 	for name, option := range map[string]Option{
 		"cpus":       WithCPUs(2),
 		"privileged": WithPrivileged(),
@@ -438,6 +447,7 @@ func TestReuseRunningPortMismatchIsConfigurationError(t *testing.T) {
 }
 
 func TestReuseIdentityFailuresAreNotConfigurationMismatches(t *testing.T) {
+	t.Parallel()
 	backend := reuseBackendFixtures()[0]
 	for name, mutate := range map[string]func(*engineInfo){
 		"foreign":            func(info *engineInfo) { delete(info.labels, managedLabel) },

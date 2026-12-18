@@ -79,6 +79,7 @@ func (f *fakeTarget) ExecCommand(_ context.Context, cmd []string) (int, error) {
 }
 
 func TestForListeningPortSucceedsWhenPortOpen(t *testing.T) {
+	t.Parallel()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +100,7 @@ func TestForListeningPortSucceedsWhenPortOpen(t *testing.T) {
 }
 
 func TestForExposedPortSucceedsWhenPortOpen(t *testing.T) {
+	t.Parallel()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +117,7 @@ func TestForExposedPortSucceedsWhenPortOpen(t *testing.T) {
 }
 
 func TestForListeningPortRejectsInvalidConfiguration(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		port string
@@ -167,6 +170,7 @@ func TestForListeningPortRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestForListeningPortTimesOut(t *testing.T) {
+	t.Parallel()
 	// A listener that is immediately closed leaves a port nobody
 	// answers on.
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
@@ -190,6 +194,7 @@ func TestForListeningPortTimesOut(t *testing.T) {
 }
 
 func TestForListeningPortFailsFastWhenContainerStops(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.endpoint = "127.0.0.1:1" // nothing listens
 	target.state.Store(StateStopped)
@@ -209,6 +214,7 @@ func TestForListeningPortFailsFastWhenContainerStops(t *testing.T) {
 }
 
 func TestForListeningPortFailsFastWhenContainerPaused(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.endpoint = "127.0.0.1:1" // nothing listens
 	target.state.Store(StatePaused)
@@ -228,6 +234,7 @@ func TestForListeningPortFailsFastWhenContainerPaused(t *testing.T) {
 }
 
 func TestPollRetriesCreatedUntilRunning(t *testing.T) {
+	t.Parallel()
 	target := &firstStateTarget{fakeTarget: newFakeTarget(), first: StateCreated}
 	checks := 0
 	err := poll(
@@ -252,6 +259,7 @@ func TestPollRetriesCreatedUntilRunning(t *testing.T) {
 }
 
 func TestPollRetriesRestartingUntilRunning(t *testing.T) {
+	t.Parallel()
 	target := &firstStateTarget{fakeTarget: newFakeTarget(), first: StateRestarting}
 	checks := 0
 	err := poll(
@@ -276,6 +284,7 @@ func TestPollRetriesRestartingUntilRunning(t *testing.T) {
 }
 
 func TestPollRetriesUnknownAndTransientInspectErrorUntilTimeout(t *testing.T) {
+	t.Parallel()
 	cases := map[string]error{
 		"unknown state": nil,
 		"inspect error": errors.New("temporary inspect failure"),
@@ -307,6 +316,7 @@ func TestPollRetriesUnknownAndTransientInspectErrorUntilTimeout(t *testing.T) {
 }
 
 func TestTerminalWaitStatePolicy(t *testing.T) {
+	t.Parallel()
 	cases := map[State]bool{
 		StateCreated:    false,
 		StateRunning:    false,
@@ -324,6 +334,7 @@ func TestTerminalWaitStatePolicy(t *testing.T) {
 }
 
 func TestForLogFindsSubstring(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	pr, pw := io.Pipe()
 	target.logs = pr
@@ -339,6 +350,7 @@ func TestForLogFindsSubstring(t *testing.T) {
 }
 
 func TestForLogCountsOccurrences(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	pr, pw := io.Pipe()
 	target.logs = pr
@@ -355,6 +367,7 @@ func TestForLogCountsOccurrences(t *testing.T) {
 }
 
 func TestForLogRejectsOversizedPattern(t *testing.T) {
+	t.Parallel()
 	strategy := ForLog(strings.Repeat("x", maxLogLineSize+1))
 	err := strategy.validate()
 	if !errors.Is(err, ErrInvalidConfiguration) {
@@ -367,6 +380,7 @@ func TestForLogRejectsOversizedPattern(t *testing.T) {
 }
 
 func TestForLogAsRegexp(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	pr, pw := io.Pipe()
 	target.logs = pr
@@ -379,6 +393,7 @@ func TestForLogAsRegexp(t *testing.T) {
 }
 
 func TestForLogTimesOutWhenPatternNeverAppears(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.logs = newBlockingPipeReader()
 
@@ -426,6 +441,7 @@ func (r *delayedTerminalLogReader) finish() {
 }
 
 func TestForLogRejectsMatchingLineWhenTerminalErrorAlreadySettled(t *testing.T) {
+	t.Parallel()
 	terminalErr := errors.New("terminal CLI failure")
 	reader := &delayedTerminalLogReader{
 		reader:   strings.NewReader("diagnostic matching line\n"),
@@ -446,6 +462,7 @@ func TestForLogRejectsMatchingLineWhenTerminalErrorAlreadySettled(t *testing.T) 
 }
 
 func TestForLogObservesTerminalStatusAfterMatchingLine(t *testing.T) {
+	t.Parallel()
 	terminalErr := errors.New("terminal CLI failure after match")
 	reader := &delayedTerminalLogReader{
 		reader:       strings.NewReader("diagnostic matching line\n"),
@@ -463,6 +480,7 @@ func TestForLogObservesTerminalStatusAfterMatchingLine(t *testing.T) {
 }
 
 func TestForLogPreservesTerminalReaderError(t *testing.T) {
+	t.Parallel()
 	terminalErr := errors.New("reader terminal failure")
 	target := newFakeTarget()
 	target.logs = &errorAfterReader{Reader: strings.NewReader("no match\n"), err: terminalErr}
@@ -489,6 +507,7 @@ func (r *errorAfterReader) Read(p []byte) (int, error) {
 func (r *errorAfterReader) Close() error { return nil }
 
 func TestForLogStreamsHugeLinesWithoutScannerBufferLimit(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.logs = io.NopCloser(strings.NewReader(strings.Repeat("x", 8*1024*1024)))
 
@@ -502,6 +521,7 @@ func TestForLogStreamsHugeLinesWithoutScannerBufferLimit(t *testing.T) {
 }
 
 func TestForLogPreservesTerminalReadError(t *testing.T) {
+	t.Parallel()
 	readErr := errors.New("log transport failed")
 	target := newFakeTarget()
 	target.logs = io.NopCloser(&securityTerminalLogReader{err: readErr})
@@ -526,6 +546,7 @@ func (r *securityTerminalLogReader) Read(p []byte) (int, error) {
 }
 
 func TestForHTTPMatchesStatusCode(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/health" {
@@ -552,6 +573,7 @@ func TestForHTTPMatchesStatusCode(t *testing.T) {
 }
 
 func TestForHTTPCustomStatusMatcher(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -569,6 +591,7 @@ func TestForHTTPCustomStatusMatcher(t *testing.T) {
 }
 
 func TestForExecWaitsForExitCode(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 0
 
@@ -582,6 +605,7 @@ func TestForExecWaitsForExitCode(t *testing.T) {
 }
 
 func TestForExecTimesOutOnPersistentFailure(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 
@@ -592,6 +616,7 @@ func TestForExecTimesOutOnPersistentFailure(t *testing.T) {
 }
 
 func TestForListeningPortProbesStateDuringPoll(t *testing.T) {
+	t.Parallel()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -615,6 +640,7 @@ func TestForListeningPortProbesStateDuringPoll(t *testing.T) {
 }
 
 func TestForExecProbesStateDuringPoll(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 
@@ -634,6 +660,7 @@ func TestForExecProbesStateDuringPoll(t *testing.T) {
 }
 
 func TestForExecFailsImmediatelyOnLaunchError(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = &exec.Error{Name: "container", Err: errors.New("executable file not found in $PATH")}
 
@@ -660,6 +687,7 @@ func TestForExecFailsImmediatelyOnLaunchError(t *testing.T) {
 }
 
 func TestForExecRetriesTransientErrors(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = errors.New("temporary exec failure")
 
@@ -679,6 +707,7 @@ func TestForExecRetriesTransientErrors(t *testing.T) {
 }
 
 func TestForExecReportsStoppedAtTimeout(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 	target.state.Store(StateStopped)
@@ -696,6 +725,7 @@ func TestForExecReportsStoppedAtTimeout(t *testing.T) {
 }
 
 func TestForExecFinalStateProbeRespectsCallerCancel(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 
@@ -721,6 +751,7 @@ func TestForExecFinalStateProbeRespectsCallerCancel(t *testing.T) {
 }
 
 func TestForExecStateProbeHonorsDeadline(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 	// State ignores progress until its context ends; a probe must not
@@ -789,6 +820,7 @@ func (s *slowRunningTarget) State(ctx context.Context) (State, error) {
 }
 
 func TestForAllRunsStrategiesInOrder(t *testing.T) {
+	t.Parallel()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -811,6 +843,7 @@ func TestForAllRunsStrategiesInOrder(t *testing.T) {
 }
 
 func TestForAllFailsWhenAnyFails(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 1
 
@@ -823,6 +856,7 @@ func TestForAllFailsWhenAnyFails(t *testing.T) {
 }
 
 func TestForAnySucceedsWhenOneSucceeds(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execCode = 0
 	target.endpoint = "127.0.0.1:1" // dead port
@@ -837,6 +871,7 @@ func TestForAnySucceedsWhenOneSucceeds(t *testing.T) {
 }
 
 func TestForAllWithStartupTimeout(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.endpoint = "127.0.0.1:1" // dead port
 
@@ -859,6 +894,7 @@ func TestForAllWithStartupTimeout(t *testing.T) {
 }
 
 func TestForAnyWithStartupTimeout(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.endpoint = "127.0.0.1:1" // dead port
 
@@ -885,6 +921,7 @@ func TestForAnyWithStartupTimeout(t *testing.T) {
 // wait. Returning only the termination reason hid a backend CLIError from the
 // leaf-by-leaf redaction path.
 func TestWaitErrorUnwrapExposesEveryRetainedChild(t *testing.T) {
+	t.Parallel()
 	checkErr := errors.New("check failed")
 	probeErr := errors.New("probe failed")
 	causeErr := errors.New("terminal cause")
@@ -908,6 +945,7 @@ func TestWaitErrorUnwrapExposesEveryRetainedChild(t *testing.T) {
 }
 
 func TestForExecRejectsEmptyCommand(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		cmd  []string
@@ -934,6 +972,7 @@ func TestForExecRejectsEmptyCommand(t *testing.T) {
 }
 
 func TestForAnyEmptyStrategiesIsConfigurationError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	target := newFakeTarget()
 	err := ForAny().WaitUntilReady(ctx, target)

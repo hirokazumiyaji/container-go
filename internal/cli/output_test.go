@@ -67,6 +67,7 @@ func (w *repeatedlyFailingTestWriter) Write([]byte) (int, error) {
 }
 
 func TestRunToAdaptsLegacyRunner(t *testing.T) {
+	t.Parallel()
 	runner := &legacyOutputRunner{stdout: []byte("out-data"), stderr: []byte("err-data")}
 	stdout := &cappedTestWriter{max: 3}
 	stderr := &cappedTestWriter{max: 3}
@@ -84,6 +85,7 @@ func TestRunToAdaptsLegacyRunner(t *testing.T) {
 }
 
 func TestRunToLegacyPreservesTerminalAndWriterErrors(t *testing.T) {
+	t.Parallel()
 	sinkErr := errors.New("stdout sink failed")
 	terminal := &CLIError{Args: []string{"exec"}, ExitCode: 7, Stderr: "command failed"}
 	runner := &legacyOutputRunner{stdout: []byte("out"), stderr: []byte("err"), err: terminal}
@@ -170,6 +172,7 @@ func TestExecRunnerRunToReportsWriterErrorAfterSuccess(t *testing.T) {
 }
 
 func TestCountingWriterRetainsOneRepeatedWriterError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("sink is closed")
 	writer := &countingWriter{dst: &repeatedlyFailingTestWriter{cause: cause}}
 	for range 4096 {
@@ -220,6 +223,7 @@ func (w *countingTestWriter) Write([]byte) (int, error) {
 }
 
 func TestCountingWriterStopsWritingAfterSinkError(t *testing.T) {
+	t.Parallel()
 	dst := &countingTestWriter{}
 	writer := &countingWriter{dst: dst}
 	for range 3 {

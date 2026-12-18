@@ -10,6 +10,7 @@ import (
 )
 
 func TestDockerNetworkArgs(t *testing.T) {
+	t.Parallel()
 	eng := dockerEngine{}
 	create := eng.networkCreateArgs("testnet", map[string]string{
 		managedLabel:  "true",
@@ -55,6 +56,7 @@ func TestDockerNetworkArgs(t *testing.T) {
 }
 
 func TestDockerParseNetworkInspect(t *testing.T) {
+	t.Parallel()
 	data := []byte(fmt.Sprintf(`[{"Id":%q,"Name":"testnet","Driver":"bridge","Created":"2026-01-02T03:04:05Z","Labels":{%q:"true",%q:"0123456789abcdef"},"Containers":{"a":{}}}]`,
 		networkTestID, managedLabel, creationLabel))
 	for _, target := range []string{networkTestID, "testnet"} {
@@ -96,6 +98,7 @@ func TestDockerParseNetworkInspect(t *testing.T) {
 }
 
 func TestDockerNetworkMissingClassification(t *testing.T) {
+	t.Parallel()
 	eng := dockerEngine{}
 	tests := []struct {
 		name string
@@ -143,6 +146,7 @@ func TestDockerNetworkMissingClassification(t *testing.T) {
 }
 
 func TestDockerNetworkInUseClassification(t *testing.T) {
+	t.Parallel()
 	eng := dockerEngine{}
 	inUse := &cli.CLIError{
 		Binary:   "docker",
@@ -162,6 +166,7 @@ func TestDockerNetworkInUseClassification(t *testing.T) {
 }
 
 func TestNetworkOperationsAreParsedAsNetworkCommands(t *testing.T) {
+	t.Parallel()
 	args := []string{"network", "inspect", "net"}
 	if got := cli.CommandOperation(args); got != "network inspect" {
 		t.Fatalf("CommandOperation = %q, want network inspect", got)

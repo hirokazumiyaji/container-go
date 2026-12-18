@@ -203,6 +203,7 @@ func TestAppleOrdinaryOneVariantIndexWorksForPullNever(t *testing.T) {
 }
 
 func TestAppleSyntheticRequiresReliableSignal(t *testing.T) {
+	t.Parallel()
 	host := freshHostPlatform()
 	ordinaryLookup := (appleEngine{}).parseImageIdentity(ordinaryScopedIndexJSON(host), "registry.example/team/demo:stable", host)
 	ordinary := ordinaryLookup.identity
@@ -234,6 +235,7 @@ func TestAppleOrdinaryOneVariantPullNeverRejectsMissingRootWithoutLabelingSynthe
 }
 
 func TestReconcileFixtureHasSyntheticAnnotation(t *testing.T) {
+	t.Parallel()
 	lookup := (appleEngine{}).parseImageIdentity(finalFixture(t), "team/demo:stable", "")
 	if !lookup.found() || !lookup.identity.appleSynthetic {
 		t.Fatalf("single-manifest fixture identity = %+v, found=%v, want annotated synthetic index", lookup.identity, lookup.found())

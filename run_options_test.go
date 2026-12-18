@@ -58,6 +58,7 @@ func TestWithShmSizeValidation(t *testing.T) {
 }
 
 func TestCapabilityOptionValidationAndNormalization(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithCapAdd("NET_ADMIN", "CAP_SYS_PTRACE", "NET_ADMIN", "CAP_NET_ADMIN")(cfg); err != nil {
 		t.Fatalf("WithCapAdd: %v", err)
@@ -92,6 +93,7 @@ func TestCapabilityOptionValidationAndNormalization(t *testing.T) {
 }
 
 func TestWithUlimitValidation(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithUlimit("nofile", 1024, 2048)(cfg); err != nil {
 		t.Fatalf("WithUlimit: %v", err)
@@ -131,6 +133,7 @@ func TestWithUlimitValidation(t *testing.T) {
 }
 
 func TestWithExtraHostValidation(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := WithExtraHost("api.example.com", "host-gateway")(cfg); err != nil {
 		t.Fatalf("WithExtraHost host-gateway: %v", err)
@@ -170,6 +173,7 @@ func TestWithExtraHostValidation(t *testing.T) {
 }
 
 func TestWithHostnameValidation(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"db", "api.example.com", "UPPER-1", "a"} {
 		t.Run("valid "+name, func(t *testing.T) {
 			cfg := newConfig()
@@ -191,6 +195,7 @@ func TestWithHostnameValidation(t *testing.T) {
 }
 
 func TestWithCPUsValidationAndFormatting(t *testing.T) {
+	t.Parallel()
 	for _, cpus := range []float64{0.5, 1.25, 2, 0.01} {
 		t.Run("valid "+formatCPUs(cpus), func(t *testing.T) {
 			cfg := newConfig()
@@ -229,6 +234,7 @@ func TestWithCPUsValidationAndFormatting(t *testing.T) {
 }
 
 func TestDockerRunArgsCarryNewRunOptions(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t,
 		WithCPUs(0.5), WithShmSize("256M"), WithPrivileged(),
 		WithCapAdd("NET_ADMIN"), WithCapDrop("MKNOD"),
@@ -275,6 +281,7 @@ func TestAppleRejectsUnsupportedRunOptions(t *testing.T) {
 }
 
 func TestAppleAcceptsSupportedRunOptions(t *testing.T) {
+	t.Parallel()
 	cfg := appleCapabilityConfig(t,
 		WithCPUs(2), WithShmSize("64M"),
 		WithCapAdd("NET_ADMIN"), WithCapDrop("MKNOD"),
@@ -299,6 +306,7 @@ func TestAppleAcceptsSupportedRunOptions(t *testing.T) {
 }
 
 func TestReuseFlightKeyIncludesRunOptions(t *testing.T) {
+	t.Parallel()
 	base := func() *config {
 		cfg := newConfig()
 		cfg.eng = dockerEngine{}
@@ -399,6 +407,7 @@ func TestReuseFlightKeyIncludesRunOptions(t *testing.T) {
 }
 
 func TestReuseRunOptionCompatibility(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	cfg.name = "myctr"
@@ -477,6 +486,7 @@ func TestReuseRunOptionCompatibility(t *testing.T) {
 }
 
 func TestReuseRunOptionCompatibilityOrderInsensitive(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	cfg.name = "myctr"
@@ -507,6 +517,7 @@ func TestReuseRunOptionCompatibilityOrderInsensitive(t *testing.T) {
 }
 
 func TestReuseCapabilityCompatibilityFollowsRequestedSubset(t *testing.T) {
+	t.Parallel()
 	dockerCfg := func(t *testing.T, opts ...Option) *config {
 		t.Helper()
 		cfg := newConfig()
@@ -593,6 +604,7 @@ func TestReuseCapabilityCompatibilityFollowsRequestedSubset(t *testing.T) {
 }
 
 func TestDockerExtraHostIPv6Forms(t *testing.T) {
+	t.Parallel()
 	parsed := parseDockerExtraHosts([]string{
 		"host:2001:db8::1",
 		"bracketed:[2001:db8::1]",
@@ -625,6 +637,7 @@ func TestDockerExtraHostIPv6Forms(t *testing.T) {
 }
 
 func TestDockerParseInspectRunOptions(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"Id": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
 		"Name": "/myctr",
@@ -674,6 +687,7 @@ func TestDockerParseInspectRunOptions(t *testing.T) {
 }
 
 func TestAppleParseInspectRunOptions(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{
 		"id": "myctr",
 		"configuration": {
@@ -711,6 +725,7 @@ func TestAppleParseInspectRunOptions(t *testing.T) {
 // means "no limit configured", not "the backend did not report the resource".
 // Reuse must therefore report a mismatch rather than an unverifiable limit.
 func TestParseInspectReportsExplicitZeroResources(t *testing.T) {
+	t.Parallel()
 	fixtures := []struct {
 		name string
 		eng  engine
@@ -781,6 +796,7 @@ func TestParseInspectReportsExplicitZeroResources(t *testing.T) {
 }
 
 func TestParseInspectLeavesOmittedResourcesUnreported(t *testing.T) {
+	t.Parallel()
 	fixtures := []struct {
 		name string
 		eng  engine
@@ -825,6 +841,7 @@ func TestParseInspectLeavesOmittedResourcesUnreported(t *testing.T) {
 }
 
 func TestWithUlimitUnlimited(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		soft int64
@@ -855,6 +872,7 @@ func TestWithUlimitUnlimited(t *testing.T) {
 }
 
 func TestReuseFlightKeyIncludesAliasesWithRunOptions(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithNetwork("test-net"), WithNetworkAliases("db"), WithCPUs(0.5))
 	original := reuseFlightKey(cfg, "image")
 	cfg.networkAliases = []string{"cache"}

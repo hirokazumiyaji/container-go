@@ -6,6 +6,7 @@ import (
 )
 
 func TestTruncateOutputRetainsHeadAndDecisiveTail(t *testing.T) {
+	t.Parallel()
 	tail := "Cannot connect to the Docker daemon"
 	input := strings.Repeat("diagnostic prefix\n", 8000) + tail
 	got := truncateOutput(input)
@@ -21,6 +22,7 @@ func TestTruncateOutputRetainsHeadAndDecisiveTail(t *testing.T) {
 }
 
 func TestWithStdoutRetainsDecisiveTail(t *testing.T) {
+	t.Parallel()
 	tail := "Error response from daemon: no such object: myctr"
 	input := strings.Repeat("stdout prefix\n", 8000) + tail
 	err := WithStdout(&CLIError{

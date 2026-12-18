@@ -158,6 +158,7 @@ func TestFollowLogsRequiresStreamingRunner(t *testing.T) {
 }
 
 func TestForLogUsesReadErrorFromStatuslessStream(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -184,6 +185,7 @@ func TestForLogUsesReadErrorFromStatuslessStream(t *testing.T) {
 }
 
 func TestFollowLogsDaemonNotFoundPreservesTerminalNotFoundWithoutProbe(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -366,6 +368,7 @@ func TestFollowLogsRedactsHandleSecretsFromFailures(t *testing.T) {
 }
 
 func TestLogsWithOptionsBackendMatrix(t *testing.T) {
+	t.Parallel()
 	since := time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
 	sinceArg := since.Format(time.RFC3339)
 	const testDockerUID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -422,6 +425,7 @@ func TestLogsWithOptionsBackendMatrix(t *testing.T) {
 // RFC3339Nano, so truncating to whole seconds made an incremental caller
 // replay entries already delivered from the same second.
 func TestDockerLogsSnapshotSincePreservesSubsecondPrecision(t *testing.T) {
+	t.Parallel()
 	since := time.Date(2026, 1, 2, 15, 4, 5, 123456789, time.FixedZone("JST", 9*60*60))
 	wantArgs := []string{"logs", "--since", "2026-01-02T06:04:05.123456789Z", testDockerUID}
 	newDockerHandle := func(f *fakeRunner) *Container {
@@ -657,6 +661,7 @@ func (r *lateTerminalReader) setTerminalError(err error) {
 }
 
 func TestClassifyingStreamTerminalErrorDoesNotLatchNil(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -678,6 +683,7 @@ func TestClassifyingStreamTerminalErrorDoesNotLatchNil(t *testing.T) {
 }
 
 func TestClassifyingStreamReadKeepsErrorAfterEarlyNilTerminal(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -706,6 +712,7 @@ func TestClassifyingStreamReadKeepsErrorAfterEarlyNilTerminal(t *testing.T) {
 // terminal Read classifies and caches the error; without terminalMu, -race
 // reports an unsynchronized read/write.
 func TestClassifyingStreamTerminalErrorRaceFreeAcrossRead(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -766,6 +773,7 @@ func (*settledNilTerminalStatus) TerminalError() error    { return nil }
 // check that asks the status after Read already classified the CLI failure:
 // the late nil status must not hide the cached error.
 func TestClassifyingStatusStreamKeepsReadCachedTerminalError(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"logs", "--follow", testDockerUID},
@@ -796,6 +804,7 @@ func TestClassifyingStatusStreamKeepsReadCachedTerminalError(t *testing.T) {
 // TestLogsOptionsTimestamps fixes the snapshot argv for the added Timestamps
 // field on both backends. Apple Container has no --timestamps equivalent.
 func TestLogsOptionsTimestamps(t *testing.T) {
+	t.Parallel()
 	const testDockerUID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	t.Run("docker", func(t *testing.T) {
@@ -829,6 +838,7 @@ func TestLogsOptionsTimestamps(t *testing.T) {
 }
 
 func TestFollowLogsWithOptionsBackendMatrix(t *testing.T) {
+	t.Parallel()
 	since := time.Date(2026, 9, 11, 3, 4, 5, 600000000, time.UTC)
 	sinceArg := since.Format(time.RFC3339Nano)
 	const testDockerUID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -894,6 +904,7 @@ func TestFollowLogsWithOptionsBackendMatrix(t *testing.T) {
 }
 
 func TestFollowLogsToWithOptionsUsesFollowArgs(t *testing.T) {
+	t.Parallel()
 	f := &streamRunner{fakeRunner: newTestRunner(), streamData: "line\n"}
 	ctr := &Container{id: "myctr", creation: "bbbbbbbbbbbbbbbb", runner: f, eng: dockerEngine{}}
 	ctr.setImmutableID(testDockerUID)
@@ -913,6 +924,7 @@ func TestFollowLogsToWithOptionsUsesFollowArgs(t *testing.T) {
 }
 
 func TestFollowLogsToWithOptionsRejectsUnsupportedAppleLogOptions(t *testing.T) {
+	t.Parallel()
 	f := &streamRunner{fakeRunner: newTestRunner()}
 	ctr := &Container{id: "myctr", creation: "bbbbbbbbbbbbbbbb", runner: f, eng: appleEngine{}}
 

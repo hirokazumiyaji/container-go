@@ -40,6 +40,7 @@ func procNetLargeTable(ipv4Lines int, ipv6Tail bool) string {
 }
 
 func TestWaitTargetContainerPortStatusScansPastExecCaptureLimit(t *testing.T) {
+	t.Parallel()
 	// The combined /proc/net/tcp output used to be truncated at 1MiB, so a
 	// busy container's IPv6 table never reached the parser and an IPv6-only
 	// listener timed out. The streaming scan must see the tail.
@@ -105,6 +106,7 @@ func TestProcNetScannerDoesNotAllocate(t *testing.T) {
 }
 
 func TestProcNetScannerStopsParsingAfterMatch(t *testing.T) {
+	t.Parallel()
 	scanner := newProcNetScanner(6379)
 	if _, err := scanner.Write([]byte(procNetHeader + procNetLine(6379, "0A"))); err != nil {
 		t.Fatalf("Write: %v", err)
@@ -149,6 +151,7 @@ func BenchmarkProcNetScannerFullScan(b *testing.B) {
 }
 
 func TestProcNetScannerHandlesChunkBoundaries(t *testing.T) {
+	t.Parallel()
 	// The overlong row spans Write calls at every chunk size, exercising
 	// the skip-until-newline branch, and the row after it must still match.
 	table := procNetHeader + strings.Repeat("x", procNetMaxLineBytes+1) + "\n" + procNetIPv6Line(6379, "0A")
@@ -170,6 +173,7 @@ func TestProcNetScannerHandlesChunkBoundaries(t *testing.T) {
 }
 
 func TestProcNetScannerSkipsOverlongLine(t *testing.T) {
+	t.Parallel()
 	// A malformed line must not grow the retained buffer or hide the rows
 	// that follow it.
 	table := procNetHeader + strings.Repeat("x", procNetMaxLineBytes+1) + "\n" + procNetLine(6379, "0A")

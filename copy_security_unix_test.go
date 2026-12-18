@@ -217,6 +217,7 @@ func TestCopyFileFromContainerRemovesPrivateDirectoryAfterRejectedTarget(t *test
 }
 
 func TestOpenCopyFileRejectsSymlinkReplacementAfterLstat(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	payload := filepath.Join(dir, "payload")
 	target := filepath.Join(dir, "host-secret")
@@ -247,6 +248,7 @@ func TestOpenCopyFileRejectsSymlinkReplacementAfterLstat(t *testing.T) {
 }
 
 func TestOpenCopyFileDoesNotBlockOnFIFOReplacementAfterLstat(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	payload := filepath.Join(dir, "payload")
 	if err := os.WriteFile(payload, []byte("safe"), 0o600); err != nil {

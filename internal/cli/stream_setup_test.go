@@ -35,6 +35,7 @@ func TestStreamClassifiesExecutableFormatStartErrorAsSetup(t *testing.T) {
 }
 
 func TestStreamClassifiesRelativePermissionStartErrorAsSetup(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not enforce Unix executable permission bits")
 	}
@@ -68,6 +69,7 @@ func TestStreamClassifiesRelativePermissionStartErrorAsSetup(t *testing.T) {
 }
 
 func TestStreamClassifiesRelativeMissingStartErrorAsSetup(t *testing.T) {
+	t.Parallel()
 	relative := filepath.Join("testdata", "missing-stream-backend")
 	stream, err := (&ExecRunner{Binary: relative}).Stream(context.Background(), "logs", "--follow", "x")
 	if err == nil {

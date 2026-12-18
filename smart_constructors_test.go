@@ -7,6 +7,7 @@ import (
 )
 
 func TestFileFromContentNormalizesNilContent(t *testing.T) {
+	t.Parallel()
 	f := FileFromContent("/app/empty.txt", nil)
 	if f.Content == nil {
 		t.Fatal("FileFromContent(nil) stored a nil Content; an empty file must remain distinguishable from an unset source")
@@ -34,6 +35,7 @@ func TestFileFromContentNormalizesNilContent(t *testing.T) {
 }
 
 func TestFileFromContentKeepsContentAndMode(t *testing.T) {
+	t.Parallel()
 	f := FileFromContent("/etc/secret", []byte("value"), 0o640)
 	if string(f.Content) != "value" {
 		t.Fatalf("Content = %q, want value", f.Content)
@@ -47,6 +49,7 @@ func TestFileFromContentKeepsContentAndMode(t *testing.T) {
 }
 
 func TestFileFromHostResolvesHostPathOnApply(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "config.txt")
 	if err := os.WriteFile(source, []byte("key=value"), 0o600); err != nil {
 		t.Fatal(err)
@@ -74,6 +77,7 @@ func TestFileFromHostResolvesHostPathOnApply(t *testing.T) {
 }
 
 func TestFileFromHostKeepsMode(t *testing.T) {
+	t.Parallel()
 	source := filepath.Join(t.TempDir(), "config.txt")
 	if err := os.WriteFile(source, []byte("key=value"), 0o600); err != nil {
 		t.Fatal(err)
@@ -86,6 +90,7 @@ func TestFileFromHostKeepsMode(t *testing.T) {
 
 // The constructors shape a valid source but do not skip option validation.
 func TestFileConstructorsStillValidate(t *testing.T) {
+	t.Parallel()
 	if err := WithFiles(FileFromContent("relative", nil))(newConfig()); err == nil {
 		t.Fatal("FileFromContent accepted a relative container path")
 	}
@@ -99,6 +104,7 @@ func TestFileConstructorsStillValidate(t *testing.T) {
 }
 
 func TestMountConstructors(t *testing.T) {
+	t.Parallel()
 	hostSource := t.TempDir()
 	tests := []struct {
 		name  string
@@ -169,6 +175,7 @@ func TestMountConstructors(t *testing.T) {
 // The smart constructors cannot express the invalid combinations the raw
 // struct still can; option validation remains the backstop for those.
 func TestMountConstructorsAvoidInvalidCombinations(t *testing.T) {
+	t.Parallel()
 	if m := TmpfsMount("/tmp"); m.Source != "" {
 		t.Fatalf("TmpfsMount source = %q, want empty", m.Source)
 	}

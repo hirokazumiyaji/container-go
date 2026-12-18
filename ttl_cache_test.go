@@ -7,6 +7,7 @@ import (
 )
 
 func TestTTLCacheExpiresOnRead(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	c := newTTLCache[string, string](time.Minute, 0)
 	c.now = func() time.Time { return now }
@@ -26,6 +27,7 @@ func TestTTLCacheExpiresOnRead(t *testing.T) {
 }
 
 func TestTTLCacheStorePurgesExpiredEntries(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	c := newTTLCache[string, string](time.Minute, 0)
 	c.now = func() time.Time { return now }
@@ -43,6 +45,7 @@ func TestTTLCacheStorePurgesExpiredEntries(t *testing.T) {
 }
 
 func TestTTLCacheEvictsEarliestExpiry(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	c := newTTLCache[string, string](time.Minute, 2)
 	c.now = func() time.Time { return now }
@@ -70,6 +73,7 @@ func TestTTLCacheEvictsEarliestExpiry(t *testing.T) {
 }
 
 func TestTTLCacheForgetRemovesOnlyThatKey(t *testing.T) {
+	t.Parallel()
 	c := newTTLCache[string, string](time.Minute, 0)
 	c.store("first", "one")
 	c.store("second", "two")
@@ -84,6 +88,7 @@ func TestTTLCacheForgetRemovesOnlyThatKey(t *testing.T) {
 }
 
 func TestTTLCacheDisabledAndNilAreInert(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]*ttlCache[string, string]{
 		"zero ttl":     newTTLCache[string, string](0, 1),
 		"negative ttl": newTTLCache[string, string](-time.Second, 1),
@@ -103,6 +108,7 @@ func TestTTLCacheDisabledAndNilAreInert(t *testing.T) {
 }
 
 func TestTTLCacheConcurrentAccess(t *testing.T) {
+	t.Parallel()
 	c := newTTLCache[string, string](time.Minute, 8)
 	const workers = 16
 	var wg sync.WaitGroup

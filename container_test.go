@@ -753,6 +753,7 @@ func TestPublishedPortParseErrors(t *testing.T) {
 // The domain parser owns the syntax, but the root package owns the public
 // ValidationError contract: option field, legacy message, and empty Value.
 func TestPublishedPortParseErrorContract(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		spec    string
 		option  string
@@ -827,6 +828,7 @@ func TestExposedPortParseErrors(t *testing.T) {
 }
 
 func TestIsNotFoundRecognizesDockerWording(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{Binary: "docker", Args: []string{"inspect", "myctr"}, ExitCode: 1, Stderr: "Error: No such object: myctr"}
 	if !isNotFound(err) {
 		t.Fatal("want isNotFound for docker 'No such object'")

@@ -11,6 +11,7 @@ import (
 )
 
 func TestFlightGroupSharesExecution(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[int]
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -71,6 +72,7 @@ func TestFlightGroupSharesExecution(t *testing.T) {
 }
 
 func TestFlightGroupCallerCancellationDoesNotCancelOthers(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[string]
 	started := make(chan struct{})
 	block := make(chan struct{})
@@ -135,6 +137,7 @@ func TestFlightGroupCallerCancellationDoesNotCancelOthers(t *testing.T) {
 }
 
 func TestFlightGroupReportsLeaderAndWaiters(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[int]
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -187,6 +190,7 @@ func TestFlightGroupReportsLeaderAndWaiters(t *testing.T) {
 }
 
 func TestFlightGroupRecoversFromPanic(t *testing.T) {
+	t.Parallel()
 	var g flightGroup[int]
 	_, err := g.do(context.Background(), "panic-key", func() (int, error) {
 		panic("flight crashed")

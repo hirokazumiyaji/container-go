@@ -50,7 +50,7 @@ func TestNativeReaperNetworkRetryReleasesWorkersAndBacksOff(t *testing.T) {
 	busyA, busyB, empty := nativeReaperID('a'), nativeReaperID('b'), nativeReaperID('c')
 	t.Setenv(testNativeReaperBusyTargets, busyA+","+busyB)
 	t.Setenv(testNativeReaperBusyFails, "100000")
-	t.Setenv(reaperBudgetEnv, "2")
+	cfg.budget = time.Second
 	t.Setenv(reaperParallelEnv, "2")
 
 	stream := "+\t" + busyA + "\n+\t" + busyB + "\n+\t" + empty + "\n"
@@ -59,8 +59,8 @@ func TestNativeReaperNetworkRetryReleasesWorkersAndBacksOff(t *testing.T) {
 	if code := runNativeReaper(cfg, strings.NewReader(stream), &stderr); code != 0 {
 		t.Fatalf("runNativeReaper = %d; stderr: %s", code, stderr.String())
 	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("reaper took %v with a 2s budget", elapsed)
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("reaper took %v with a 1s budget", elapsed)
 	}
 	got := readNativeReaperLog(t, logPath)
 	want := []string{"rm " + empty}
@@ -73,7 +73,7 @@ func TestNativeReaperNetworkRetryReleasesWorkersAndBacksOff(t *testing.T) {
 			t.Fatalf("network %s had no delete attempts", id)
 		}
 		if len(attempts) > 20 {
-			t.Fatalf("network %s made %d delete attempts in 2s; retry backoff is missing", id, len(attempts))
+			t.Fatalf("network %s made %d delete attempts in 1s; retry backoff is missing", id, len(attempts))
 		}
 	}
 }
@@ -109,6 +109,7 @@ func TestNativeReaperKeepsNetworkGenerationGuard(t *testing.T) {
 }
 
 func TestParseNativeReaperNetworkInspect(t *testing.T) {
+	t.Parallel()
 	creation := strings.Repeat("a", 16)
 	id := nativeReaperID('b')
 	gotID, gotCreation := parseNativeReaperInspect([]byte(nativeReaperNetworkInspect(id, creation)), dockerNetworkReaperSubcommand, creationLabel)

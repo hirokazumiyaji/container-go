@@ -65,6 +65,7 @@ func newScriptedExecTarget(results ...execResult) *scriptedExecTarget {
 }
 
 func TestForExecWithoutMatcherDiscardsOutput(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExecTarget(execResult{output: "PONG\n"})
 	err := ForExec([]string{"redis-cli", "ping"}).
 		WithStartupTimeout(time.Second).
@@ -80,6 +81,7 @@ func TestForExecWithoutMatcherDiscardsOutput(t *testing.T) {
 }
 
 func TestForExecOutputContainsAcceptsReadyOutput(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExecTarget(execResult{output: "PONG\n"})
 	err := ForExec([]string{"redis-cli", "ping"}).
 		WithOutputContains("PONG").
@@ -96,6 +98,7 @@ func TestForExecOutputContainsAcceptsReadyOutput(t *testing.T) {
 }
 
 func TestForExecOutputMatcherRetriesRejectedOutput(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExecTarget(
 		execResult{output: "LOADING"},
 		execResult{output: "PONG"},
@@ -115,6 +118,7 @@ func TestForExecOutputMatcherRetriesRejectedOutput(t *testing.T) {
 }
 
 func TestForExecOutputMatcherRunsOnlyAfterAcceptedExitCode(t *testing.T) {
+	t.Parallel()
 	var matcherCalls int
 	target := newScriptedExecTarget(execResult{code: 1, output: "PONG"})
 	target.fallback = execResult{code: 1, output: "PONG"}
@@ -138,6 +142,7 @@ func TestForExecOutputMatcherRunsOnlyAfterAcceptedExitCode(t *testing.T) {
 }
 
 func TestForExecOutputMatcherRequiresOutputTarget(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	err := ForExec([]string{"redis-cli", "ping"}).
 		WithOutputContains("PONG").
@@ -159,6 +164,7 @@ func TestForExecOutputMatcherRequiresOutputTarget(t *testing.T) {
 }
 
 func TestForExecOutputMatcherTimeoutReportsRejection(t *testing.T) {
+	t.Parallel()
 	target := newScriptedExecTarget(execResult{output: "LOADING"})
 	target.fallback = execResult{output: "LOADING"}
 	err := ForExec([]string{"probe"}).
@@ -178,6 +184,7 @@ func TestForExecOutputMatcherTimeoutReportsRejection(t *testing.T) {
 }
 
 func TestForExecOutputProbeRetriesBoundedAttempts(t *testing.T) {
+	t.Parallel()
 	target := &blockingExecOutputTarget{fakeTarget: newFakeTarget()}
 	err := ForExec([]string{"probe"}).
 		WithOutputContains("READY").
@@ -217,6 +224,7 @@ func (t *blockingExecOutputTarget) callCount() int {
 }
 
 func TestExecOutputSetters(t *testing.T) {
+	t.Parallel()
 	base := ForExec([]string{"probe"})
 	withContains := base.WithOutputContains("READY")
 	if withContains.outputMatcher == nil || withContains.outputContains != "READY" || !withContains.outputContainsSet {

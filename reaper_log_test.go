@@ -263,6 +263,7 @@ func TestReaperGiveUpNoticeSurvivesUnusableLogFile(t *testing.T) {
 // TestReaperLogHelperProcess is the child entry point for the multi-process
 // contention test below; it is a no-op when run by the normal suite.
 func TestReaperLogHelperProcess(t *testing.T) {
+	t.Parallel()
 	id := os.Getenv(testReaperLogHelperEnv)
 	if id == "" {
 		t.Skip("helper process")

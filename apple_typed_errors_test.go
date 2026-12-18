@@ -32,6 +32,7 @@ func appleFixtureError(t *testing.T, name, operation, target string) error {
 }
 
 func TestApple13TypedErrorsMatchTheirOperations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		fixture   string
@@ -80,6 +81,7 @@ func TestApple13TypedErrorsMatchTheirOperations(t *testing.T) {
 }
 
 func TestApple13ApplicationPrefixedErrorsAreRejected(t *testing.T) {
+	t.Parallel()
 	fixture := readApple13Fixture(t, "apple_1.3_application_prefixed.txt")
 	cases := []struct {
 		name string
@@ -119,6 +121,7 @@ func TestApple13ApplicationPrefixedErrorsAreRejected(t *testing.T) {
 }
 
 func TestApple13TypedImageTargetKeepsCaseSensitivity(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container", Args: []string{"image", "inspect", "redis:ALPINE"}, ExitCode: 1,
 		Stderr: "Error: notFound: \"image not found: redis:ALPINE\"",
@@ -132,6 +135,7 @@ func TestApple13TypedImageTargetKeepsCaseSensitivity(t *testing.T) {
 }
 
 func TestAppleClassifiersIgnoreUnrelatedJoinedTargetBranches(t *testing.T) {
+	t.Parallel()
 	otherConflict := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "other"}, ExitCode: 1,
 		Stderr: "Error: exists: \"container with id other already exists\"",
@@ -167,6 +171,7 @@ func TestAppleClassifiersIgnoreUnrelatedJoinedTargetBranches(t *testing.T) {
 }
 
 func TestAppleClassifiersStillMatchCurrentTargetBranch(t *testing.T) {
+	t.Parallel()
 	err := errors.Join(
 		&cli.CLIError{Binary: "container", Args: []string{"run", "--name", "other"}, Stderr: "Error: exists: \"container with id other already exists\""},
 		&cli.CLIError{Binary: "container", Args: []string{"run", "--name", "myctr"}, Stderr: "Error: exists: \"container with id myctr already exists\""},
@@ -180,6 +185,7 @@ func TestAppleClassifiersStillMatchCurrentTargetBranch(t *testing.T) {
 // spellings, preserves message case for target matching, and bounds cause
 // recursion.
 func TestAppleContainerizationErrorParserIsSharedAndBounded(t *testing.T) {
+	t.Parallel()
 	escaped := `internalError: "failed to get container" (cause: "notFound: \"container not found: Web\"")`
 	unescaped := `internalError: "failed to get container" (cause: "notFound: "container not found: Web"")`
 	for name, line := range map[string]string{"escaped": escaped, "unescaped": unescaped} {

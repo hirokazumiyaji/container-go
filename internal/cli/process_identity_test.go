@@ -51,6 +51,7 @@ func (*freshBarrierIdentity) groupID() (int, bool) {
 func (*freshBarrierIdentity) close() {}
 
 func TestUnixTerminationFallsBackWhenStopIsNotObserved(t *testing.T) {
+	t.Parallel()
 	identity := &freshBarrierIdentity{}
 	result := terminateProcessIdentity(identity, 12345)
 	if result.active || result.err == nil {

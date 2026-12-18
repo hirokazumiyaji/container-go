@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestReaperSkipsReplacedGeneration(t *testing.T) {
@@ -28,11 +27,7 @@ func TestReaperSkipsReplacedGeneration(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	r.closeStdin()
-	// Give the reaper a moment to run; it must NOT delete.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForReaperTestExit(t, r)
 	if data, _ := os.ReadFile(logPath); len(data) != 0 && strings.Contains(string(data), "myctr") {
 		t.Fatalf("reaper deleted replaced container: %q", data)
 	}

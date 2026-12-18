@@ -78,6 +78,7 @@ func (t *cancelingPortListenTarget) ContainerPortStatus(ctx context.Context, por
 }
 
 func TestForListeningPortRejectsProxyOnlyConnection(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -116,6 +117,7 @@ func TestForListeningPortRejectsProxyOnlyConnection(t *testing.T) {
 }
 
 func TestForListeningPortWaitsForContainerListen(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &portListenTarget{
 		fakeTarget: newFakeTarget(),
@@ -136,6 +138,7 @@ func TestForListeningPortWaitsForContainerListen(t *testing.T) {
 }
 
 func TestForExposedPortChecksResolvedContainerPort(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &portListenTarget{
 		fakeTarget: newFakeTarget(),
@@ -158,6 +161,7 @@ func TestForExposedPortChecksResolvedContainerPort(t *testing.T) {
 }
 
 func TestForListeningPortUnsupportedContainerCheckUsesHostDial(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &portListenTarget{fakeTarget: newFakeTarget(), statuses: []PortListenStatus{PortListenUnsupported}}
 	target.endpoint = ln.Addr().String()
@@ -174,6 +178,7 @@ func TestForListeningPortUnsupportedContainerCheckUsesHostDial(t *testing.T) {
 }
 
 func TestForListeningPortWithHostOnlySkipsContainerCheck(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &portListenTarget{fakeTarget: newFakeTarget(), statuses: []PortListenStatus{PortListenClosed}}
 	target.endpoint = ln.Addr().String()
@@ -191,6 +196,7 @@ func TestForListeningPortWithHostOnlySkipsContainerCheck(t *testing.T) {
 }
 
 func TestForListeningPortRetriesContainerCheckErrors(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &portListenTarget{
 		fakeTarget: newFakeTarget(),
@@ -224,6 +230,7 @@ func (t *blockingListenTarget) ContainerPortStatus(ctx context.Context, _ string
 }
 
 func TestForListeningPortContainerCheckHonorsCancellation(t *testing.T) {
+	t.Parallel()
 	ln := startProxyOnlyListener(t)
 	target := &blockingListenTarget{fakeTarget: newFakeTarget(), started: make(chan struct{})}
 	target.endpoint = ln.Addr().String()

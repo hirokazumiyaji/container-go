@@ -259,6 +259,7 @@ func TestRunWaitValidationErrorKeepsOptionAndValue(t *testing.T) {
 }
 
 func TestConfigDiagnosticShortValuesMatchAtBoundaries(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = appleEngine{}
 	if err := WithEnv(map[string]string{"DEBUG": "1", "MODE": "on"})(cfg); err != nil {
@@ -272,6 +273,7 @@ func TestConfigDiagnosticShortValuesMatchAtBoundaries(t *testing.T) {
 }
 
 func TestConfigMetadataValuesMatchAtTokenBoundaries(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = appleEngine{}
 	for _, opt := range []Option{
@@ -356,6 +358,7 @@ func (r *reuseLogsRunner) Run(ctx context.Context, args ...string) ([]byte, []by
 }
 
 func TestLogTailRedactsBeforeFinalTruncation(t *testing.T) {
+	t.Parallel()
 	const secret = "tail-boundary-secret-117"
 	data := strings.Repeat("a", logTailLimit-4) + secret + strings.Repeat("b", 128)
 	runner := &fixedTailRunner{data: []byte(data)}

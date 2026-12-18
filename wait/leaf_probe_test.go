@@ -12,6 +12,7 @@ import (
 )
 
 func TestLeafPollRejectsStopDuringSuccessfulCheck(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -34,6 +35,7 @@ func TestLeafPollRejectsStopDuringSuccessfulCheck(t *testing.T) {
 }
 
 func TestForLogRejectsStopDuringMatch(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -69,6 +71,7 @@ func (r *transientTailReader) Read(p []byte) (int, error) {
 func (*transientTailReader) Close() error { return nil }
 
 func TestTransientScannerErrorDoesNotCommitReplayOrOccurrence(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		&transientTailReader{},
@@ -109,6 +112,7 @@ func (t *cancelingMissingTarget) State(context.Context) (State, error) {
 }
 
 func TestLeafStateProbePrefersCallerCancellation(t *testing.T) {
+	t.Parallel()
 	t.Run("poll", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		target := &cancelingMissingTarget{cancel: cancel}
@@ -155,6 +159,7 @@ func (t *deadlineMissingTarget) State(ctx context.Context) (State, error) {
 }
 
 func TestLeafStateProbePrefersDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("poll", func(t *testing.T) {
 		target := &deadlineMissingTarget{}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -249,6 +254,7 @@ func (t *reusableStateOverrideTarget) LifecycleState(context.Context) (State, er
 // re-inspects even when the target offers a cached Running observation, so a
 // stop during the readiness check is detected through wrapper targets too.
 func TestFinalLifecycleProbeIgnoresReusableState(t *testing.T) {
+	t.Parallel()
 	target := &reusableStateOverrideTarget{
 		fakeTarget: newFakeTarget(),
 		reused:     StateRunning,

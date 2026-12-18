@@ -23,6 +23,7 @@ func (s *countingSuccessStrategy) WaitUntilReady(context.Context, Target) error 
 }
 
 func TestForAllCancellationPrecedesLifecycleProbe(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	target := newLifecycleTarget(StateRunning)
@@ -41,6 +42,7 @@ func TestForAllCancellationPrecedesLifecycleProbe(t *testing.T) {
 }
 
 func TestCompositeCancellationPrecedesEmptyFastPath(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := ForAll().WaitUntilReady(ctx, newLifecycleTarget(StateRunning)); !errors.Is(err, context.Canceled) {
@@ -49,6 +51,7 @@ func TestCompositeCancellationPrecedesEmptyFastPath(t *testing.T) {
 }
 
 func TestLogReplayKeepsCursorAcrossEmptyAndPartialReconnects(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("boot\nready\n")),
@@ -87,6 +90,7 @@ func (*permanentStreamSetupTarget) ExecCommand(context.Context, []string) (int, 
 }
 
 func TestForLogDoesNotRetryPermanentStreamSetup(t *testing.T) {
+	t.Parallel()
 	target := &permanentStreamSetupTarget{}
 	err := ForLog("ready").
 		WithStartupTimeout(300*time.Millisecond).
@@ -112,6 +116,7 @@ func (s stopThenSuccessStrategy) WaitUntilReady(context.Context, Target) error {
 }
 
 func TestCompositeRejectsSuccessAfterLifecycleStop(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(Strategy) Strategy{
 		"all": func(strategy Strategy) Strategy { return ForAll(strategy) },
 		"any": func(strategy Strategy) Strategy { return ForAny(strategy) },
@@ -164,6 +169,7 @@ func (s waitForFirstStateStrategy) WaitUntilReady(context.Context, Target) error
 }
 
 func TestCompositeFinalLifecycleCheckIsBounded(t *testing.T) {
+	t.Parallel()
 	target := &slowFinalStateTarget{firstStateDone: make(chan struct{})}
 	start := time.Now()
 	err := ForAll(waitForFirstStateStrategy{done: target.firstStateDone}).WithStartupTimeout(100*time.Millisecond).WaitUntilReady(context.Background(), target)
@@ -198,6 +204,7 @@ func (s *blockingChildStrategy) WaitUntilReady(ctx context.Context, _ Target) er
 }
 
 func TestForAllCancelsChildOnLifecycleFailure(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateStopped)
 	child := newBlockingChildStrategy()
 
@@ -218,6 +225,7 @@ func TestForAllCancelsChildOnLifecycleFailure(t *testing.T) {
 }
 
 func TestForAllStopsLifecycleMonitorAfterSuccess(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	if err := ForAll(&countingSuccessStrategy{}).WaitUntilReady(context.Background(), target); err != nil {
 		t.Fatalf("WaitUntilReady: %v", err)

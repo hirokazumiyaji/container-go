@@ -9,6 +9,7 @@ import (
 )
 
 func TestDockerContextOptionsRejectFlagShapedNames(t *testing.T) {
+	t.Parallel()
 	invalid := []string{
 		`--format=[{"Name":"x","Endpoints":{"docker":{"Host":"unix:///var/run/docker.sock"}}}]`,
 		"-x",
@@ -48,6 +49,7 @@ func TestDockerContextOptionsRejectFlagShapedNames(t *testing.T) {
 }
 
 func TestDockerContextOptionsAcceptTheContextGrammar(t *testing.T) {
+	t.Parallel()
 	valid := []string{"", "default", "my-ctx_1.2", "A1"}
 	for _, name := range valid {
 		if err := WithDockerContext(name)(newConfig()); err != nil {
@@ -63,6 +65,7 @@ func TestDockerContextOptionsAcceptTheContextGrammar(t *testing.T) {
 }
 
 func TestDockerContextInspectUsesSeparatorAndChecksName(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("named context", func(t *testing.T) {

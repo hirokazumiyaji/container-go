@@ -612,6 +612,7 @@ func (c *createdThenRunningRunner) Run(ctx context.Context, args ...string) ([]b
 }
 
 func TestImagesCompatible(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		req, act string
 		ok       bool
@@ -636,6 +637,7 @@ func TestImagesCompatible(t *testing.T) {
 }
 
 func TestPruneReuseGroupRemovesLabeled(t *testing.T) {
+	t.Parallel()
 	lsJSON := `[
   {"id":"g1","configuration":{"labels":{"com.github.hirokazumiyaji.container-go":"true","com.github.hirokazumiyaji.container-go.reuse":"true", "com.github.hirokazumiyaji.container-go.reuse-config": "` + defaultReuseFingerprint + `","com.github.hirokazumiyaji.container-go.creation":"0123456789abcdef","com.github.hirokazumiyaji.container-go.reuse-group":"integration"}},"status":{"state":"running","networks":[]}},
   {"id":"g2","configuration":{"labels":{"com.github.hirokazumiyaji.container-go":"true","com.github.hirokazumiyaji.container-go.reuse":"true", "com.github.hirokazumiyaji.container-go.reuse-config": "` + defaultReuseFingerprint + `","com.github.hirokazumiyaji.container-go.creation":"0123456789abcdef","com.github.hirokazumiyaji.container-go.reuse-group":"other"}},"status":{"state":"running","networks":[]}},
@@ -652,6 +654,7 @@ func TestPruneReuseGroupRemovesLabeled(t *testing.T) {
 }
 
 func TestAppleNameConflict(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{Binary: "container", Args: []string{"run", "--name", "x"}, Stderr: `Error: container with id x already exists`}
 	if !(appleEngine{}).nameConflict(err) {
 		t.Error("want nameConflict")
@@ -659,6 +662,7 @@ func TestAppleNameConflict(t *testing.T) {
 }
 
 func TestDockerNameConflict(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{Binary: "docker", Args: []string{"run", "--name", "x"}, Stderr: `Conflict. The container name "/x" is already in use by container`}
 	if !(dockerEngine{}).nameConflict(err) {
 		t.Error("want nameConflict")

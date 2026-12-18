@@ -11,6 +11,7 @@ import (
 )
 
 func TestCLIErrorRedactsSecretsAndControlCharacters(t *testing.T) {
+	t.Parallel()
 	const (
 		password = "s3cret-password"
 		token    = "tok-abc-123"
@@ -46,6 +47,7 @@ func TestCLIErrorRedactsSecretsAndControlCharacters(t *testing.T) {
 }
 
 func TestCLIErrorRedactsBareRunAndExecPayloadValues(t *testing.T) {
+	t.Parallel()
 	const (
 		runSecret  = "run-bare-secret"
 		execSecret = "exec-bare-secret"
@@ -63,6 +65,7 @@ func TestCLIErrorRedactsBareRunAndExecPayloadValues(t *testing.T) {
 }
 
 func TestWithRedactorTreatsExplicitValuesAsContext(t *testing.T) {
+	t.Parallel()
 	const secret = "xy"
 	raw := &CLIError{Args: []string{"inspect", "prefix" + secret + "suffix"}}
 	err := WithRedactor(raw, NewRedactor(secret))
@@ -72,6 +75,7 @@ func TestWithRedactorTreatsExplicitValuesAsContext(t *testing.T) {
 }
 
 func TestWithRedactorKeepsRawDiagnosticExplicit(t *testing.T) {
+	t.Parallel()
 	const secret = "command-secret-value"
 	raw := &CLIError{Args: []string{"run", "image", secret}, Stderr: secret, ExitCode: 1}
 	err := WithRedactor(raw, NewRedactor(secret))
@@ -95,6 +99,7 @@ func TestWithRedactorKeepsRawDiagnosticExplicit(t *testing.T) {
 }
 
 func TestWithRedactorComposesAcrossWrappedErrors(t *testing.T) {
+	t.Parallel()
 	const (
 		first  = "first-boundary-secret"
 		second = "second-boundary-secret"
@@ -115,6 +120,7 @@ func TestWithRedactorComposesAcrossWrappedErrors(t *testing.T) {
 }
 
 func TestDiagnosticWrapperDoesNotExposeRawCLIError(t *testing.T) {
+	t.Parallel()
 	const secret = "diagnostic-wrapper-raw-117"
 	raw := &CLIError{Args: []string{"run", secret}, Stderr: secret, ExitCode: 1}
 	safe := diagnostic.WithRedactor(fmt.Errorf("context: %w", raw), diagnostic.NewRedactor(secret))
@@ -131,6 +137,7 @@ func TestDiagnosticWrapperDoesNotExposeRawCLIError(t *testing.T) {
 }
 
 func TestDiagnosticAndCLIWrappersComposeRedactors(t *testing.T) {
+	t.Parallel()
 	const (
 		first  = "cross-wrapper-first-secret"
 		second = "cross-wrapper-second-secret"
@@ -151,6 +158,7 @@ func TestDiagnosticAndCLIWrappersComposeRedactors(t *testing.T) {
 }
 
 func TestSafeWrappersDoNotExposeRawThroughUnwrapOrAs(t *testing.T) {
+	t.Parallel()
 	const secret = "safe-wrapper-secret-117"
 	raw := &CLIError{Args: []string{"run", "image", secret}, Stderr: secret, ExitCode: 1}
 	safe := WithRedactor(fmt.Errorf("outer: %w", raw), NewRedactor(secret))
@@ -178,6 +186,7 @@ func TestSafeWrappersDoNotExposeRawThroughUnwrapOrAs(t *testing.T) {
 }
 
 func TestSafeSystemNotRunningCloneRedactsBothChildren(t *testing.T) {
+	t.Parallel()
 	const originalSecret = "original-system-secret-117"
 	const probeSecret = "probe-system-secret-117"
 	original := &CLIError{Args: []string{"run", "image", originalSecret}, Stderr: originalSecret, ExitCode: 1}
@@ -210,6 +219,7 @@ func TestSafeSystemNotRunningCloneRedactsBothChildren(t *testing.T) {
 }
 
 func TestClassifyPreservesOriginalAndProbeChains(t *testing.T) {
+	t.Parallel()
 	original := &CLIError{Args: []string{"run", "image"}, Stderr: "original-secret", ExitCode: 1}
 	probe := &CLIError{Args: []string{"system", "status"}, Stderr: "probe-secret", ExitCode: 1}
 	r := &fakeRunner{results: map[string]fakeResult{
@@ -234,6 +244,7 @@ func TestClassifyPreservesOriginalAndProbeChains(t *testing.T) {
 }
 
 func TestClassificationTreePreservesWrapperShapeAndIdentity(t *testing.T) {
+	t.Parallel()
 	leaf := errors.New("private-value")
 	safe := WithRedactor(leaf, NewRedactor("private-value"))
 	wrapper := fmt.Errorf("TLS certificate verification failed: %w", safe)
@@ -254,6 +265,7 @@ func TestClassificationTreePreservesWrapperShapeAndIdentity(t *testing.T) {
 }
 
 func TestClassificationTreeClonesMutableJoinedChildren(t *testing.T) {
+	t.Parallel()
 	leaf := errors.New("private-value")
 	safe := WithRedactor(leaf, NewRedactor("private-value"))
 	original := errors.Join(safe, errors.New("other"))
@@ -279,6 +291,7 @@ func (e *timeoutClassificationJoin) Unwrap() []error { return e.children }
 func (*timeoutClassificationJoin) Timeout() bool     { return true }
 
 func TestClassificationTreePreservesJoinedWrapperType(t *testing.T) {
+	t.Parallel()
 	safe := WithRedactor(errors.New("private-value"), NewRedactor("private-value"))
 	wrapper := &timeoutClassificationJoin{children: []error{safe}}
 	tree := classificationErrorTree(wrapper)
@@ -296,6 +309,7 @@ type callerSinkError struct{ path string }
 func (e *callerSinkError) Error() string { return "sink closed: " + e.path }
 
 func TestSafeErrorExposesCallerSinkErrorThroughErrorsAs(t *testing.T) {
+	t.Parallel()
 	sink := &callerSinkError{path: "/var/log/app.log"}
 	raw := errors.Join(
 		&CLIError{Binary: "docker", Args: []string{"logs"}, ExitCode: 1, Stderr: "failed"},
@@ -314,6 +328,7 @@ func TestSafeErrorExposesCallerSinkErrorThroughErrorsAs(t *testing.T) {
 }
 
 func TestSafeErrorStillHidesNonSinkErrorsFromErrorsAs(t *testing.T) {
+	t.Parallel()
 	err := WithRedactor(fmt.Errorf("probe: %w", &callerSinkError{path: "secret"}), NewRedactor())
 
 	var got *callerSinkError
@@ -323,6 +338,7 @@ func TestSafeErrorStillHidesNonSinkErrorsFromErrorsAs(t *testing.T) {
 }
 
 func TestSafeErrorExposesOutputErrorThroughErrorsAs(t *testing.T) {
+	t.Parallel()
 	sink := &callerSinkError{path: "/var/log/app.log"}
 	raw := fmt.Errorf("delivery: %w", &OutputError{Stream: "stdout", Err: sink})
 	err := WithRedactor(raw, NewHashedContextRedactor("app"))

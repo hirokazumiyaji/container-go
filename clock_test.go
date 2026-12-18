@@ -8,6 +8,7 @@ import (
 )
 
 func TestSleepWithContext(t *testing.T) {
+	t.Parallel()
 	if err := sleepWithContext(context.Background(), time.Millisecond); err != nil {
 		t.Errorf("sleepWithContext = %v, want nil", err)
 	}

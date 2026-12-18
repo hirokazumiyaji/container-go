@@ -207,6 +207,7 @@ func TestApplePreservesCustomDefaultRegistryForPinnedReference(t *testing.T) {
 }
 
 func TestAppleConfigurationPlatformAndVariantIdentity(t *testing.T) {
+	t.Parallel()
 	data := finalContainerJSON("registry.example/team/demo:stable", finalRoot, finalVariant, "linux/arm64/v8", "0123456789abcdef")
 	info, err := (appleEngine{}).parseInspect(data, "myctr")
 	if err != nil {
@@ -227,6 +228,7 @@ func TestAppleConfigurationPlatformAndVariantIdentity(t *testing.T) {
 }
 
 func TestAppleUnselectedPlatformMetadataDoesNotBlockReuse(t *testing.T) {
+	t.Parallel()
 	requested := imageIdentity{
 		reference:  "registry.example/team/demo:stable@" + finalRoot,
 		digest:     finalRoot,
@@ -253,6 +255,7 @@ func TestAppleUnselectedPlatformMetadataDoesNotBlockReuse(t *testing.T) {
 }
 
 func TestRejectsKnownDifferentDockerImageIDs(t *testing.T) {
+	t.Parallel()
 	root := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	a := imageIdentity{reference: "registry.example/team/demo@" + root, digest: root, rootDigest: root, repository: "registry.example/team/demo", id: "sha256:" + strings.Repeat("1", 64), pinned: true}
 	b := a
@@ -269,6 +272,7 @@ func TestRejectsKnownDifferentDockerImageIDs(t *testing.T) {
 }
 
 func TestImageMissingReasonIsAnchored(t *testing.T) {
+	t.Parallel()
 	imageName := "not-found-image"
 	args := []string{"image", "inspect", imageName}
 	if (appleEngine{}).imageMissing(&cli.CLIError{Binary: "container", Args: args, Stderr: "failed to inspect " + imageName}) {

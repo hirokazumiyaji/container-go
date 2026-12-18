@@ -30,6 +30,7 @@ func (r *latestExecVerificationRunner) Run(_ context.Context, args ...string) ([
 }
 
 func TestExecVerificationPreservesInspectFailures(t *testing.T) {
+	t.Parallel()
 	originalExec := &cli.CLIError{
 		Binary: "container", Args: []string{"exec", "myctr", "query"},
 		ExitCode: 7, Stderr: "daemon unavailable",
@@ -125,6 +126,7 @@ func TestExecVerificationPreservesInspectFailures(t *testing.T) {
 }
 
 func TestJoinedDefinitiveFailureVetoesAbsenceMatchers(t *testing.T) {
+	t.Parallel()
 	containerAbsence := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"},
 		ExitCode: 1, Stderr: "Error: container not found: myctr",
@@ -174,6 +176,7 @@ func TestJoinedDefinitiveFailureVetoesAbsenceMatchers(t *testing.T) {
 }
 
 func TestProbePredicateInspectsAllJoinedBranches(t *testing.T) {
+	t.Parallel()
 	ordinary := &cli.CLIError{
 		Binary: "docker", Args: []string{"version"},
 		ExitCode: 1, Stderr: "client returned an unrelated status",
@@ -219,6 +222,7 @@ func (r *latestProbeRunner) Run(_ context.Context, _ ...string) ([]byte, []byte,
 }
 
 func TestPureReturnedProbeTimeoutIsLivenessUnlessJoinedVeto(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "myctr"},
 		ExitCode: 1, Stderr: "command failed",
@@ -251,6 +255,7 @@ func TestPureReturnedProbeTimeoutIsLivenessUnlessJoinedVeto(t *testing.T) {
 }
 
 func TestTextualCancellationAndAmbiguousNoSuchErrors(t *testing.T) {
+	t.Parallel()
 	cancelled := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "myctr"},
 		ExitCode: 1, Stderr: "Error: operation canceled",
@@ -280,6 +285,7 @@ func TestTextualCancellationAndAmbiguousNoSuchErrors(t *testing.T) {
 }
 
 func TestImageTargetMatchingIsCaseSensitive(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		eng  engine
@@ -335,6 +341,7 @@ func (r *latestInspectRunner) Run(_ context.Context, args ...string) ([]byte, []
 }
 
 func TestDirectStructuredAbsenceStillMatches(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"},
 		ExitCode: 1, Stderr: "Error: container not found: myctr",
@@ -349,6 +356,7 @@ func TestDirectStructuredAbsenceStillMatches(t *testing.T) {
 }
 
 func TestInspectTargetValidationWrapsConfirmedAbsence(t *testing.T) {
+	t.Parallel()
 	const appleValid = `[{"id":"myctr","configuration":{"id":"myctr","image":{"reference":"redis"},"labels":{}},"status":{"state":"running","networks":[]}}]`
 	const appleOther = `[{"id":"other","configuration":{"id":"other","image":{"reference":"redis"},"labels":{}},"status":{"state":"running","networks":[]}}]`
 	const dockerValidByName = `[{"Id":"` + dockerFixtureID + `","Name":"/myctr","State":{"Status":"running"},"Config":{"Image":"redis","Labels":{}},"NetworkSettings":{}}]`

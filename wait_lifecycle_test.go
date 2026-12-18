@@ -112,6 +112,7 @@ func appleInspectWithNetwork(state, address string) string {
 }
 
 func TestEndpointRefreshesIncompleteCreatedInspect(t *testing.T) {
+	t.Parallel()
 	created := appleInspectWithNetwork("created", "")
 	running := appleInspectWithNetwork("running", "192.168.64.3/24")
 	runner := newInspectSequenceRunner([]inspectStep{{data: created}, {data: running}})
@@ -153,6 +154,7 @@ func dockerInspectWithBinding(id, state, address string, hostPort int) string {
 }
 
 func TestEndpointRefreshesIncompleteDockerBinding(t *testing.T) {
+	t.Parallel()
 	validUID := strings.Repeat("a", 64)
 	created := dockerInspectWithBinding(validUID, "created", "", 0)
 	running := dockerInspectWithBinding(validUID, "running", "172.17.0.2", 49153)
@@ -213,6 +215,7 @@ func TestForHTTPRefreshesCreatedEndpointAndRecoversFromInspectError(t *testing.T
 }
 
 func TestContainerStateCanonicalizesUnknownAppleState(t *testing.T) {
+	t.Parallel()
 	runner := newInspectSequenceRunner([]inspectStep{{
 		data: appleInspectWithNetwork("future-state", "192.168.64.3/24"),
 	}})

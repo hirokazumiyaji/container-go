@@ -12,6 +12,7 @@ import (
 )
 
 func TestErrPortNotExposedDescribesAllFailureCases(t *testing.T) {
+	t.Parallel()
 	const want = "port is not declared or has no usable host binding"
 	if got := ErrPortNotExposed.Error(); got != want {
 		t.Fatalf("ErrPortNotExposed = %q, want %q", got, want)
@@ -19,6 +20,7 @@ func TestErrPortNotExposedDescribesAllFailureCases(t *testing.T) {
 }
 
 func TestDockerNetworkErrorsAreDiscriminable(t *testing.T) {
+	t.Parallel()
 	if err := dockerNetworkModeError("bridge", "host", nil); !errors.Is(err, ErrNetworkMismatch) {
 		t.Fatalf("mode error = %v, want ErrNetworkMismatch", err)
 	}
@@ -85,6 +87,7 @@ func (n *execNotFoundRunner) Run(_ context.Context, args ...string) ([]byte, []b
 }
 
 func TestErrGenerationReplacedDescribesHandleMismatch(t *testing.T) {
+	t.Parallel()
 	message := ErrGenerationReplaced.Error()
 	if !strings.Contains(message, "handle") || !strings.Contains(message, "replaced") {
 		t.Fatalf("ErrGenerationReplaced = %q, want handle/replaced wording", message)
@@ -95,6 +98,7 @@ func TestErrGenerationReplacedDescribesHandleMismatch(t *testing.T) {
 }
 
 func TestCleanupErrorUnwrapsOperationAndCleanup(t *testing.T) {
+	t.Parallel()
 	operationErr := errors.New("operation failed")
 	cleanupErr := errors.New("cleanup failed")
 	err := withCleanupError(operationErr, &CleanupError{Container: "myctr", Err: cleanupErr})
@@ -127,6 +131,7 @@ func TestCLIErrorAliasUsableWithErrorsAs(t *testing.T) {
 }
 
 func TestAppleInspectTargetedNotFound(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{Args: []string{"inspect", "myctr"}, ExitCode: 1, Stderr: `Error: container not found: "myctr"`}
 	if !isNotFoundFor(appleEngine{}, err) {
 		t.Fatal("targeted Apple inspect not-found was not recognized")
@@ -136,6 +141,7 @@ func TestAppleInspectTargetedNotFound(t *testing.T) {
 // Typed Apple 1.3 create-race forms from main; the overlapping flat-form
 // matrix lives in error_classification_test.go under the historical name.
 func TestCreateRaceMissingAcceptsTypedAppleEnvelopes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  *cli.CLIError
@@ -213,6 +219,7 @@ func TestCreateRaceMissingAcceptsTypedAppleEnvelopes(t *testing.T) {
 }
 
 func TestApplicationNotFoundOutputIsNotContainerMissing(t *testing.T) {
+	t.Parallel()
 	appleErr := &cli.CLIError{
 		Args:   []string{"exec", "myctr", "true"},
 		Stderr: "Error: application: container not found: myctr",
@@ -231,6 +238,7 @@ func TestApplicationNotFoundOutputIsNotContainerMissing(t *testing.T) {
 }
 
 func TestDockerVolumeNotFoundIsNotContainerMissing(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"rm", "--force", "--volumes", "container-id"},
@@ -245,6 +253,7 @@ func TestDockerVolumeNotFoundIsNotContainerMissing(t *testing.T) {
 }
 
 func TestDockerVolumeErrorMentioningContainerIsNotContainerMissing(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"rm", "--force", "--volumes", "container-id"},
@@ -256,6 +265,7 @@ func TestDockerVolumeErrorMentioningContainerIsNotContainerMissing(t *testing.T)
 }
 
 func TestDockerVolumeInspectNotFoundIsNotContainerMissing(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"volume", "inspect", "named-volume"},
@@ -267,6 +277,7 @@ func TestDockerVolumeInspectNotFoundIsNotContainerMissing(t *testing.T) {
 }
 
 func TestDockerMatcherRequiresDockerBinary(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{Args: []string{"inspect", "myctr"}, Stderr: "Error: No such object: myctr"}
 	if (dockerEngine{}).containerMissing(err) {
 		t.Fatal("empty binary was accepted as a Docker error")
@@ -274,6 +285,7 @@ func TestDockerMatcherRequiresDockerBinary(t *testing.T) {
 }
 
 func TestDockerMissingContainerTargetIsExact(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"rm", "--force", "abc"},
@@ -285,6 +297,7 @@ func TestDockerMissingContainerTargetIsExact(t *testing.T) {
 }
 
 func TestDockerPreciseDeleteNotFoundIsContainerMissing(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"rm", "--force", "--volumes", "container-id"},
@@ -296,6 +309,7 @@ func TestDockerPreciseDeleteNotFoundIsContainerMissing(t *testing.T) {
 }
 
 func TestDockerCopyToContainerNotFoundSkipsWindowsDrive(t *testing.T) {
+	t.Parallel()
 	err := &cli.CLIError{
 		Binary: "docker",
 		Args:   []string{"cp", `C:\tmp\file`, dockerFixtureID + ":/tmp/file"},

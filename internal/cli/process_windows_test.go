@@ -58,6 +58,7 @@ func stopProcessHelper(cmd *exec.Cmd, waitDone <-chan struct{}) error {
 }
 
 func TestTerminateProcessTreeUsesRetainedProcessHandle(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestTerminateProcessTreeHelper$")
 	cmd.Env = append(os.Environ(), terminateProcessTreeHelperEnv+"=1")
 	stdout, err := cmd.StdoutPipe()
@@ -109,6 +110,7 @@ func TestTerminateProcessTreeUsesRetainedProcessHandle(t *testing.T) {
 }
 
 func TestRetainedProcessTreeExitCancelHandoffUsesOriginalHandle(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	readyPath := filepath.Join(dir, "ready")
 	releasePath := filepath.Join(dir, "release")
@@ -164,6 +166,7 @@ func waitForRetainedHandoffFile(t *testing.T, path string) {
 }
 
 func TestRetainedProcessTreeExitHelper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(retainedHandoffHelperEnv) != "1" {
 		return
 	}
@@ -179,6 +182,7 @@ func TestRetainedProcessTreeExitHelper(t *testing.T) {
 }
 
 func TestCancellationEvidenceSuppressesWindowsKillExitOneOnly(t *testing.T) {
+	t.Parallel()
 	exitErr := terminalErrorExitErrorWithCode(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -215,6 +219,7 @@ func TestCancellationEvidenceSuppressesWindowsKillExitOneOnly(t *testing.T) {
 }
 
 func TestTerminateProcessTreeHelper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(terminateProcessTreeHelperEnv) != "1" {
 		return
 	}
@@ -225,6 +230,7 @@ func TestTerminateProcessTreeHelper(t *testing.T) {
 }
 
 func TestTerminateProcessTreeRejectsMissingProcess(t *testing.T) {
+	t.Parallel()
 	if err := terminateProcessTree(&exec.Cmd{}); !errors.Is(err, os.ErrProcessDone) {
 		t.Fatalf("terminateProcessTree without Process = %v, want os.ErrProcessDone", err)
 	}

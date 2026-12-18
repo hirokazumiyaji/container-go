@@ -16,6 +16,7 @@ import (
 )
 
 func TestClientExplicitTargets(t *testing.T) {
+	t.Parallel()
 	clientA, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -51,6 +52,7 @@ func TestClientExplicitTargets(t *testing.T) {
 }
 
 func TestTargetPullFlightIsolation(t *testing.T) {
+	t.Parallel()
 	clientA, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -76,6 +78,7 @@ func TestTargetPullFlightIsolation(t *testing.T) {
 }
 
 func TestTargetReuseFlightIsolation(t *testing.T) {
+	t.Parallel()
 	clientA, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -101,6 +104,7 @@ func TestTargetReuseFlightIsolation(t *testing.T) {
 }
 
 func TestFlightKeysSeparateBackendsWithoutExplicitTarget(t *testing.T) {
+	t.Parallel()
 	appleKey := flightKey(appleEngine{}, "redis:7-alpine", flightPull, "")
 	dockerKey := flightKey(dockerEngine{}, "redis:7-alpine", flightPull, "")
 	if appleKey == dockerKey {
@@ -109,6 +113,7 @@ func TestFlightKeysSeparateBackendsWithoutExplicitTarget(t *testing.T) {
 }
 
 func TestCloneRunnerIsolatesBinaryOverride(t *testing.T) {
+	t.Parallel()
 	orig := &cli.ExecRunner{Binary: "docker", Env: []string{"DOCKER_HOST=tcp://daemon-a:2375"}}
 	cloned, ok := cloneRunner(orig).(*cli.ExecRunner)
 	if !ok {
@@ -214,6 +219,7 @@ func TestEndpointNotDriftingOnEnvChange(t *testing.T) {
 }
 
 func TestReaperTargetKeyDifferentiation(t *testing.T) {
+	t.Parallel()
 	cfgA := &config{
 		eng:    newDockerEngine("tcp://daemon-a:2375", "", "", ""),
 		runner: &cli.ExecRunner{Binary: "docker", Env: []string{"DOCKER_HOST=tcp://daemon-a:2375"}},
@@ -235,6 +241,7 @@ func TestReaperTargetKeyDifferentiation(t *testing.T) {
 }
 
 func TestWithDockerHostOptionOnRun(t *testing.T) {
+	t.Parallel()
 	cfg := &config{}
 	if err := WithDockerHost("tcp://custom-daemon:2375")(cfg); err != nil {
 		t.Fatalf("WithDockerHost: %v", err)
@@ -436,6 +443,7 @@ func TestClientRunRejectsPerRunDockerTargetOverrides(t *testing.T) {
 }
 
 func TestClientAppleBackend(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "darwin" {
 		t.Skip("Apple Container is available only on macOS")
 	}
@@ -598,6 +606,7 @@ func TestRunPinsAbsentDockerEnvComponents(t *testing.T) {
 }
 
 func TestClientBinaryIsTrimmed(t *testing.T) {
+	t.Parallel()
 	client, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -616,6 +625,7 @@ func TestClientBinaryIsTrimmed(t *testing.T) {
 }
 
 func TestDockerTargetValuesRejectUnsafeInput(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	long := strings.Repeat("a", cli.MaxStreamOverlap+1)
 
@@ -635,6 +645,7 @@ func TestDockerTargetValuesRejectUnsafeInput(t *testing.T) {
 }
 
 func TestDockerTargetValuesAreRedacted(t *testing.T) {
+	t.Parallel()
 	const host = "tcp://user:secret-token@daemon-a:2375"
 
 	cfg := &config{}
@@ -648,6 +659,7 @@ func TestDockerTargetValuesAreRedacted(t *testing.T) {
 }
 
 func TestClientTargetValuesAreRedacted(t *testing.T) {
+	t.Parallel()
 	const host = "tcp://user:secret-token@daemon-a:2375"
 
 	client, err := NewClient(
@@ -668,6 +680,7 @@ func TestClientTargetValuesAreRedacted(t *testing.T) {
 }
 
 func TestOversizedDockerTargetValueIsNotRegisteredForRedaction(t *testing.T) {
+	t.Parallel()
 	huge := "tcp://" + strings.Repeat("a", cli.MaxStreamOverlap)
 	cfg := &config{eng: newDockerEngine(huge, "", "", "")}
 	for _, value := range cfg.diagnosticValues() {
@@ -689,6 +702,7 @@ func TestOversizedDockerTargetValueIsNotRegisteredForRedaction(t *testing.T) {
 }
 
 func TestDockerTargetValidationNamesTheOption(t *testing.T) {
+	t.Parallel()
 	dockerCtx, dir := "remote-ctx", "/custom/cfg"
 
 	contextOnly := &config{eng: appleEngine{}, dockerContext: &dockerCtx}
@@ -739,6 +753,7 @@ func TestClientPullAndPrune(t *testing.T) {
 }
 
 func TestNewClientRejectsNilOption(t *testing.T) {
+	t.Parallel()
 	_, err := NewClient(nil)
 	assertPublicValidationError(t, err, "NewClient", "NewClient", 0, "option 0 is nil")
 
@@ -747,6 +762,7 @@ func TestNewClientRejectsNilOption(t *testing.T) {
 }
 
 func TestClientOptionsReturnValidationErrors(t *testing.T) {
+	t.Parallel()
 	var typedNil *recordingRunner
 
 	for _, tt := range []struct {
@@ -800,6 +816,7 @@ func TestClientOptionsReturnValidationErrors(t *testing.T) {
 }
 
 func TestNewClientReturnsTypedErrorForUnsafeOption(t *testing.T) {
+	t.Parallel()
 	_, err := NewClient(WithClientBinary("   "))
 	assertPublicValidationError(t, err, "WithClientBinary", "WithClientBinary", "", "binary must not be empty")
 }
@@ -819,6 +836,7 @@ func (r *contextRecordingRunner) Run(ctx context.Context, args ...string) ([]byt
 }
 
 func TestNewClientContextBoundsTargetResolution(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -907,6 +925,7 @@ func TestPullOptionsAreHonored(t *testing.T) {
 }
 
 func TestPullDockerTargetRequiresDockerBackend(t *testing.T) {
+	t.Parallel()
 	host := "tcp://daemon-a:2375"
 	_, err := (pullConfig{dockerHost: &host}).applyDockerTarget(appleEngine{})
 	assertPublicValidationError(t, err, "WithPullDockerHost", "WithPullDockerHost", nil,
@@ -944,6 +963,7 @@ func TestClientPullHonorsOptionsAndRejectsTargetOverride(t *testing.T) {
 }
 
 func TestClientPruneHonorsOptions(t *testing.T) {
+	t.Parallel()
 	pinned := &recordingRunner{}
 	override := &recordingRunner{}
 	client, err := NewClient(
@@ -985,6 +1005,7 @@ func TestClientPruneHonorsOptions(t *testing.T) {
 }
 
 func TestClientPruneRejectsNilOption(t *testing.T) {
+	t.Parallel()
 	client, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -1194,6 +1215,7 @@ func TestPullTimeoutBoundsWaitingOnSharedFlight(t *testing.T) {
 }
 
 func TestPinRunnerTargetEnvAnchorsPruneRunner(t *testing.T) {
+	t.Parallel()
 	eng := newDockerEngine("tcp://daemon-a:2375", "", "", "")
 	runner := &cli.ExecRunner{Binary: "docker"}
 
@@ -1216,6 +1238,7 @@ func TestPinRunnerTargetEnvAnchorsPruneRunner(t *testing.T) {
 }
 
 func TestPinRunnerTargetEnvWithoutTargetKeepsRunner(t *testing.T) {
+	t.Parallel()
 	runner := &cli.ExecRunner{Binary: "docker", Env: []string{"DOCKER_HOST=tcp://ambient:2375"}}
 
 	pinned, ok := pinRunnerTargetEnv(nil, runner).(*cli.ExecRunner)
@@ -1228,6 +1251,7 @@ func TestPinRunnerTargetEnvWithoutTargetKeepsRunner(t *testing.T) {
 }
 
 func TestClientTargetDiagnosticValuesRequiresTargetScope(t *testing.T) {
+	t.Parallel()
 	cfg := &clientConfig{}
 	runner := &cli.ExecRunner{Binary: "docker", Env: []string{"DOCKER_HOST=tcp://runner-secret:2375"}}
 	const secret = "tcp://runner-secret:2375"
@@ -1294,6 +1318,7 @@ func TestPullTimeoutNearMaxDurationDoesNotOverflow(t *testing.T) {
 }
 
 func TestClientPruneParsesOptionsOnce(t *testing.T) {
+	t.Parallel()
 	client, err := NewClient(
 		WithClientBackend("docker"),
 		WithClientDockerHost("tcp://daemon-a:2375"),
@@ -1346,6 +1371,7 @@ func TestNewClientRedactsRunnerDockerTarget(t *testing.T) {
 }
 
 func TestPruneWithConfigDefaultsZeroValues(t *testing.T) {
+	t.Parallel()
 	f := &lsRunner{fakeRunner: newTestRunner(), lsJSON: "[]"}
 	removed, err := pruneWithConfig(context.Background(), f, appleEngine{}, pruneConfig{})
 	if err != nil {

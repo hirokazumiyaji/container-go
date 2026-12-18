@@ -20,6 +20,7 @@ func boundaryStderrScript(secret string, exit int) string {
 }
 
 func TestCommandErrorRedactsSecretSplitAtRawTailBoundary(t *testing.T) {
+	t.Parallel()
 	const secret = "private-boundary-value"
 	stderr := []byte("password=" + secret + strings.Repeat(" ", maxStderr-len(secret)))
 	if len(stderr) <= maxStderr {
@@ -49,6 +50,7 @@ func TestCommandErrorRedactsSecretSplitAtRawTailBoundary(t *testing.T) {
 }
 
 func TestCommandErrorRedactsPrivateKeyHeaderOutsideRetainedTail(t *testing.T) {
+	t.Parallel()
 	const secret = "private-key-body-must-not-survive"
 	key := "-----BEGIN RSA PRIVATE KEY-----\n" +
 		secret + "\n" +
@@ -70,6 +72,7 @@ func TestCommandErrorRedactsPrivateKeyHeaderOutsideRetainedTail(t *testing.T) {
 }
 
 func TestCommandErrorStderrRetainsLineStructure(t *testing.T) {
+	t.Parallel()
 	stderr := []byte("password=secret-value\nError response from daemon: No such container: myctr\n")
 	err := commandError(context.Background(), "docker", "docker", []string{"inspect", "myctr"}, nil, stderr, &exec.ExitError{})
 	if err == nil {
@@ -200,6 +203,7 @@ func TestStreamTerminalErrorRedactsStructuralSecretsBeforeTruncation(t *testing.
 }
 
 func TestFormatCLIErrorKeepsDiagnosticTailWhenRedactorValueIsOversized(t *testing.T) {
+	t.Parallel()
 	huge := strings.Repeat("x", MaxStreamOverlap+1)
 	stderr := "opening diagnostic\n" + huge + "\n" + strings.Repeat("p", maxStderr) + "\nclosing diagnostic"
 	got := formatCLIError(&CLIError{Stderr: stderr}, NewRedactor(huge))
@@ -223,6 +227,7 @@ func tailOf(s string) string {
 }
 
 func TestSafeErrorRedactsCallerValueSplitAtRenderedTailBoundary(t *testing.T) {
+	t.Parallel()
 	const secret = "zq-caller-boundary-934"
 	// The legacy truncation keeps only the last 64 KiB, cutting the caller
 	// value in half. commandError now keeps enough context that the caller
@@ -266,6 +271,7 @@ func TestSafeErrorRedactsCallerValueSplitAtRenderedTailBoundary(t *testing.T) {
 }
 
 func TestCommandErrorDropsPartialLeadingLineAtRetainedWindowBoundary(t *testing.T) {
+	t.Parallel()
 	const secret = "partial-leading-secret"
 	// Put the window cut inside the password value so the prefix is gone.
 	stderr := strings.Repeat("f", maxStderrContext-5) + "password=" + secret + "\nError response from daemon: No such container: myctr\n"
@@ -286,6 +292,7 @@ func TestCommandErrorDropsPartialLeadingLineAtRetainedWindowBoundary(t *testing.
 }
 
 func TestFormatCLIErrorRedactsOrphanedPEMEnd(t *testing.T) {
+	t.Parallel()
 	const secret = "orphaned-key-body"
 	stderr := secret + "\n" + strings.Repeat("A", maxStderr) + "\n-----END RSA PRIVATE KEY-----\nError response from daemon: No such container: myctr\n"
 
@@ -301,6 +308,7 @@ func TestFormatCLIErrorRedactsOrphanedPEMEnd(t *testing.T) {
 }
 
 func TestTailBufferDropsPartialLeadingLineAfterOverflow(t *testing.T) {
+	t.Parallel()
 	buffer := newTailBuffer(maxStderr)
 	payload := strings.Repeat("a", maxStderr) + "partial-secret\nnext diagnostic\n"
 	if _, err := buffer.Write([]byte(payload)); err != nil {
@@ -316,6 +324,7 @@ func TestTailBufferDropsPartialLeadingLineAfterOverflow(t *testing.T) {
 }
 
 func TestCommandErrorRedactsPEMBodySplitAtRetainedWindowBoundary(t *testing.T) {
+	t.Parallel()
 	const secret = "pem-split-body-marker"
 	body := strings.Repeat(secret+"\n", 2*maxStderrContext/len(secret+"\n")+1)
 	stderr := "-----BEGIN RSA PRIVATE KEY-----\n" + body + "-----END RSA PRIVATE KEY-----\nError response from daemon: No such container: myctr\n"
@@ -338,6 +347,7 @@ func TestCommandErrorRedactsPEMBodySplitAtRetainedWindowBoundary(t *testing.T) {
 }
 
 func TestErrorsAsDoesNotExposeOrphanedPEMBody(t *testing.T) {
+	t.Parallel()
 	const body = "orphan-pem-body-line-934"
 	raw := &CLIError{
 		Binary:   "docker",
@@ -360,6 +370,7 @@ func TestErrorsAsDoesNotExposeOrphanedPEMBody(t *testing.T) {
 }
 
 func TestCommandErrorKeepsDiagnosticAfterCarriageReturnProgress(t *testing.T) {
+	t.Parallel()
 	stderr := strings.Repeat("Downloading 50%\r", 8000) + "Error response from daemon: No such container: myctr\n"
 	err := commandError(context.Background(), "docker", "docker", []string{"inspect", "myctr"}, nil, []byte(stderr), &exec.ExitError{})
 	if err == nil {

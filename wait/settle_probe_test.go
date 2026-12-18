@@ -36,6 +36,7 @@ func (r *freshContinuousReader) Close() error {
 }
 
 func TestSettleLogMatchRemainsObservableWithContinuousReader(t *testing.T) {
+	t.Parallel()
 	stream := &freshContinuousReader{closed: make(chan struct{})}
 	t.Cleanup(func() { _ = stream.Close() })
 	// The idle and max settle windows stay far beyond the cancellation, so
@@ -56,6 +57,7 @@ func TestSettleLogMatchRemainsObservableWithContinuousReader(t *testing.T) {
 }
 
 func TestFinalLifecycleProbeRetriesTransientError(t *testing.T) {
+	t.Parallel()
 	transient := errors.New("temporary lifecycle probe failure")
 	target := &stubWaitTarget{runningErrs: []error{transient}}
 	err := poll(
@@ -74,6 +76,7 @@ func TestFinalLifecycleProbeRetriesTransientError(t *testing.T) {
 }
 
 func TestFinalLifecycleProbePreservesPermanentCause(t *testing.T) {
+	t.Parallel()
 	target := &stubWaitTarget{runningErrs: []error{ErrContainerNotFound}}
 	err := poll(
 		context.Background(),
@@ -101,6 +104,7 @@ func (t *freshAlwaysTransientTarget) Running(context.Context) (bool, error) {
 }
 
 func TestFinalLifecycleProbeRetainsTransientCauseAtDeadline(t *testing.T) {
+	t.Parallel()
 	transient := errors.New("lifecycle stayed unavailable")
 	target := &freshAlwaysTransientTarget{
 		stubWaitTarget: &stubWaitTarget{},
@@ -136,6 +140,7 @@ func (t *freshReconnectTarget) Running(context.Context) (bool, error) {
 }
 
 func TestLogReconnectRetainsOnlyLatestProbeError(t *testing.T) {
+	t.Parallel()
 	target := &freshReconnectTarget{}
 	err := ForLog("never").
 		WithPollInterval(time.Microsecond).
@@ -156,6 +161,7 @@ func TestLogReconnectRetainsOnlyLatestProbeError(t *testing.T) {
 }
 
 func TestForLogStopsWhenLifecycleProbeReportsMissingTarget(t *testing.T) {
+	t.Parallel()
 	// The follow stream never closes (for example when an external
 	// `docker rm -f` leaves the stream open). A permanent probe error must
 	// end the wait at the next state probe instead of hanging until the

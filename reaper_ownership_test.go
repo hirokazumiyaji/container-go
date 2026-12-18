@@ -129,11 +129,12 @@ func TestUncertainReuseOwnershipStaysShared(t *testing.T) {
 	}
 	runner := &uncertainExternalRunner{bin: bin}
 	_, err := reuseCreate(context.Background(), "redis:7-alpine", &config{
-		runner:   runner,
-		eng:      appleEngine{},
-		name:     "uncertain",
-		reuse:    true,
-		creation: "0123456789abcdef",
+		runner:       runner,
+		eng:          appleEngine{},
+		name:         "uncertain",
+		reuse:        true,
+		creation:     "0123456789abcdef",
+		queryTimeout: 200 * time.Millisecond,
 	})
 	if err == nil {
 		t.Fatal("reuseCreate succeeded despite uncertain ownership")

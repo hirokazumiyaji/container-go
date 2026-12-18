@@ -25,6 +25,7 @@ func (r *contextRaceRunner) Run(context.Context, ...string) ([]byte, []byte, err
 }
 
 func TestImageExistsContextVetoesMissing(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			cliErr := &cli.CLIError{
@@ -41,6 +42,7 @@ func TestImageExistsContextVetoesMissing(t *testing.T) {
 }
 
 func TestImageExistsChecksContextAtTerminalReturn(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	runner := &contextRaceRunner{stdout: []byte("[]"), cancel: cancel}
 	exists, err := imageExists(ctx, runner, dockerEngine{}, "redis:7-alpine", "")
@@ -50,6 +52,7 @@ func TestImageExistsChecksContextAtTerminalReturn(t *testing.T) {
 }
 
 func TestDeleteContextVetoesNotFoundSuccess(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			cliErr := &cli.CLIError{
@@ -67,6 +70,7 @@ func TestDeleteContextVetoesNotFoundSuccess(t *testing.T) {
 }
 
 func TestTerminateInspectContextVetoesNotFoundSuccess(t *testing.T) {
+	t.Parallel()
 	cliErr := &cli.CLIError{
 		Binary: "container", Args: []string{"inspect", "myctr"},
 		ExitCode: 1, Stderr: "Error: container not found: myctr",
@@ -79,6 +83,7 @@ func TestTerminateInspectContextVetoesNotFoundSuccess(t *testing.T) {
 }
 
 func TestDeleteSuccessWinsCancellationAtTerminalReturn(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	runner := &contextRaceRunner{cancel: cancel}
 	ctr := &Container{id: "myctr", sync: &lockPack{uid: "immutable"}, runner: runner, eng: appleEngine{}}
@@ -117,6 +122,7 @@ func parsePruneIDs(data []byte) ([]string, error) {
 }
 
 func TestPruneContextVetoesRemovedIDs(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		runner *pruneContextRunner
@@ -135,6 +141,7 @@ func TestPruneContextVetoesRemovedIDs(t *testing.T) {
 }
 
 func TestPruneChecksContextAtTerminalReturn(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	runner := &pruneContextRunner{cancel: cancel}
 	removed, err := pruneListed(ctx, runner, dockerEngine{}, []string{"ps"}, parsePruneIDs, "prune")
@@ -198,6 +205,7 @@ func (r *noProbeRunner) Run(context.Context, ...string) ([]byte, []byte, error) 
 }
 
 func TestClassifyAmbiguityPreservesTerminalContext(t *testing.T) {
+	t.Parallel()
 	orig := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "myctr"}, ExitCode: 1,
 		Stderr: "Error: application: container not found: myctr",
@@ -215,6 +223,7 @@ func TestClassifyAmbiguityPreservesTerminalContext(t *testing.T) {
 }
 
 func TestExecChecksContextAtSuccessfulTerminalReturn(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	runner := &contextRaceRunner{stdout: []byte("application output"), cancel: cancel}
 	ctr := &Container{id: "myctr", creation: strings.Repeat("a", 16), runner: runner, eng: appleEngine{}}
@@ -235,6 +244,7 @@ func (r *cancelAfterStreamRunner) Stream(context.Context, ...string) (io.ReadClo
 }
 
 func TestFollowLogsChecksContextAtSuccessfulTerminalReturn(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	ctr := &Container{
 		id: "myctr", creation: strings.Repeat("a", 16),
@@ -247,6 +257,7 @@ func TestFollowLogsChecksContextAtSuccessfulTerminalReturn(t *testing.T) {
 }
 
 func TestContextErrorVetoesBackendMatchers(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			conflict := errors.Join(&cli.CLIError{
@@ -278,6 +289,7 @@ func TestContextErrorVetoesBackendMatchers(t *testing.T) {
 }
 
 func TestBackendMatchersRequireParsedTarget(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		got  bool
@@ -321,6 +333,7 @@ func TestBackendMatchersRequireParsedTarget(t *testing.T) {
 }
 
 func TestInspectEmptyOutputWrapsContainerNotFound(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{appleEngine{}, dockerEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			runner := &contextRaceRunner{stdout: []byte("[]")}
@@ -343,6 +356,7 @@ func TestInspectEmptyOutputWrapsContainerNotFound(t *testing.T) {
 }
 
 func TestEmptyInspectPreservesBackendErrors(t *testing.T) {
+	t.Parallel()
 	cases := []engine{appleEngine{}, dockerEngine{}}
 	for _, eng := range cases {
 		t.Run(eng.name(), func(t *testing.T) {

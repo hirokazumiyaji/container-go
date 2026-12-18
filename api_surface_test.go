@@ -12,6 +12,7 @@ import (
 // exposing internal/diagnostic.Redactor through a public method. Public error
 // types still redact through the registered provider in redaction.go.
 func TestPublicErrorTypesDoNotExposeAsRedacted(t *testing.T) {
+	t.Parallel()
 	types := []reflect.Type{
 		reflect.TypeOf(ConfigError{}),
 		reflect.TypeOf(ValidationError{}),
@@ -37,6 +38,7 @@ func TestPublicErrorTypesDoNotExposeAsRedacted(t *testing.T) {
 }
 
 func TestLifecycleHelpersTakeCallerContext(t *testing.T) {
+	t.Parallel()
 	if got := reflect.TypeOf(TerminateContainer).String(); got != "func(context.Context, *container.Container) error" {
 		t.Errorf("TerminateContainer type = %s", got)
 	}

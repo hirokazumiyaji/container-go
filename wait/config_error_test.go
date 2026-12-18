@@ -12,6 +12,7 @@ import (
 // sentinel, so a caller can detect the whole class with one errors.Is. Before
 // this, only ForListeningPort did.
 func TestAllConfigErrorsShareSentinel(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy string
@@ -118,6 +119,7 @@ func TestAllConfigErrorsShareSentinel(t *testing.T) {
 // so the two cannot drift. A spec the root parser accepts must be accepted
 // here, and one it rejects must be rejected here too.
 func TestPortSpecGrammarMatchesSharedParser(t *testing.T) {
+	t.Parallel()
 	shared := []struct {
 		port   string
 		accept bool
@@ -149,6 +151,7 @@ func TestPortSpecGrammarMatchesSharedParser(t *testing.T) {
 // fmt.Errorf, so errors.As could not recover the type from option and HTTP
 // validation failures.
 func TestInvalidConfigPathsReturnConfigError(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy string
@@ -272,6 +275,7 @@ func TestInvalidConfigPathsReturnConfigError(t *testing.T) {
 // that requires a newline can never match. Validation rejects it up front
 // instead of waiting for the startup timeout.
 func TestForLogRejectsRequiredNewlinePatterns(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy Strategy
@@ -347,6 +351,7 @@ func TestForLogRejectsRequiredNewlinePatterns(t *testing.T) {
 // Expressions that mention newlines without requiring one, and patterns with
 // carriage returns, can still match a log line and must stay valid.
 func TestForLogAcceptsLineCompatiblePatterns(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strategy Strategy
@@ -381,6 +386,7 @@ func TestForLogAcceptsLineCompatiblePatterns(t *testing.T) {
 // A rejected header value is not echoed: the field names the header and the
 // value stays empty because the value itself is redacted configuration.
 func TestHTTPHeaderValueErrorKeepsNameInField(t *testing.T) {
+	t.Parallel()
 	err := Validate(ForHTTP("/").WithHeader("X-Test", "bad\x01value"))
 	var configErr *ConfigError
 	if !errors.As(err, &configErr) {
@@ -416,6 +422,7 @@ func (s hostileValidationStrategy) validate() error {
 }
 
 func TestValidateRedactsAndSanitizesConfigError(t *testing.T) {
+	t.Parallel()
 	const secret = "validate-secret-value"
 	err := Validate(hostileValidationStrategy{secret: secret})
 	if err == nil {
@@ -437,6 +444,7 @@ func TestValidateRedactsAndSanitizesConfigError(t *testing.T) {
 }
 
 func TestValidateRedactsSecretShapedLogPattern(t *testing.T) {
+	t.Parallel()
 	const secret = "token=validate-regexp-secret["
 	err := Validate(ForLog(secret).AsRegexp())
 	if err == nil {
@@ -455,6 +463,7 @@ func TestValidateRedactsSecretShapedLogPattern(t *testing.T) {
 }
 
 func TestValidateShowsNonSecretLogPattern(t *testing.T) {
+	t.Parallel()
 	const pattern = "not-a-regexp["
 	err := Validate(ForLog(pattern).AsRegexp())
 	if err == nil {
@@ -476,6 +485,7 @@ func TestValidateShowsNonSecretLogPattern(t *testing.T) {
 // succeeds, so a child that waits for the container to stop can never satisfy
 // the composite. Validate must reject it statically, at any depth.
 func TestValidateRejectsExitWaitStrategiesInComposites(t *testing.T) {
+	t.Parallel()
 	noop := func(context.Context, Target) error { return nil }
 	noExitCheck := ForFunc(noop).WithExitCheck(false)
 	tests := []struct {
@@ -557,6 +567,7 @@ func TestValidateRejectsExitWaitStrategiesInComposites(t *testing.T) {
 }
 
 func TestValidateAllowsForFuncWithExitCheckInComposite(t *testing.T) {
+	t.Parallel()
 	noop := func(context.Context, Target) error { return nil }
 	for name, strategy := range map[string]Strategy{
 		"direct":       ForFunc(noop),
@@ -576,6 +587,7 @@ func TestValidateAllowsForFuncWithExitCheckInComposite(t *testing.T) {
 // that became empty while a composition was assembled. It is invalid
 // configuration, like the other statically broken Wait calls.
 func TestValidateRejectsEmptyForAny(t *testing.T) {
+	t.Parallel()
 	err := Validate(ForAny())
 	if err == nil || !errors.Is(err, ErrInvalidConfiguration) {
 		t.Fatalf("Validate error = %v, want ErrInvalidConfiguration", err)

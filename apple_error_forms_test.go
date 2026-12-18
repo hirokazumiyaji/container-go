@@ -19,6 +19,7 @@ type appleErrorFixture struct {
 }
 
 func TestAppleContainerMissingFixtures(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/cli_stderr_apple_1.3.0.json")
 	if err != nil {
 		t.Fatal(err)

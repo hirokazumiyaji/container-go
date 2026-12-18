@@ -43,6 +43,7 @@ func (*streamSetupTarget) ExecCommand(context.Context, []string) (int, error) {
 }
 
 func TestForLogFailsFastForNonExecutableAbsoluteBackend(t *testing.T) {
+	t.Parallel()
 	backend := filepath.Join(t.TempDir(), "docker")
 	if err := os.WriteFile(backend, []byte("not executable"), 0o600); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestForLogFailsFastForNonExecutableAbsoluteBackend(t *testing.T) {
 }
 
 func TestReuseInfoRejectsCanceledCachedReadyInfo(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cfg := &config{}
@@ -83,6 +85,7 @@ func TestReuseInfoRejectsCanceledCachedReadyInfo(t *testing.T) {
 }
 
 func TestReuseWaitRejectsCancellationWithoutStrategy(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := reuseWait(ctx, &config{}, &Container{}); !errors.Is(err, context.Canceled) {
@@ -100,6 +103,7 @@ func (s cancelOnSuccessStrategy) WaitUntilReady(context.Context, wait.Target) er
 }
 
 func TestReuseWaitRejectsCancellationAfterStrategySuccess(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cfg := &config{waitStrategy: cancelOnSuccessStrategy{cancel: cancel}}
 	if err := reuseWait(ctx, cfg, &Container{}); !errors.Is(err, context.Canceled) {

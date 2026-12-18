@@ -13,6 +13,7 @@ import (
 )
 
 func TestForHTTPAllowInsecureTLS(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -38,6 +39,7 @@ func TestForHTTPAllowInsecureTLS(t *testing.T) {
 }
 
 func TestForHTTPAllowInsecureTLSClonesCallerConfig(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -62,6 +64,7 @@ func TestForHTTPAllowInsecureTLSClonesCallerConfig(t *testing.T) {
 }
 
 func TestForHTTPFollowRedirects(t *testing.T) {
+	t.Parallel()
 	var readyHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {
@@ -109,6 +112,7 @@ func TestForHTTPFollowRedirects(t *testing.T) {
 }
 
 func TestForHTTPFollowRedirectsFalseDoesNotMutateCustomClient(t *testing.T) {
+	t.Parallel()
 	var readyHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {
@@ -141,6 +145,7 @@ func TestForHTTPFollowRedirectsFalseDoesNotMutateCustomClient(t *testing.T) {
 }
 
 func TestForHTTPRequestTimeoutBoundsEachRequest(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {
@@ -167,6 +172,7 @@ func TestForHTTPRequestTimeoutBoundsEachRequest(t *testing.T) {
 }
 
 func TestForHTTPRequestTimeoutOverridesCustomClientWithoutMutation(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {
@@ -195,6 +201,7 @@ func TestForHTTPRequestTimeoutOverridesCustomClientWithoutMutation(t *testing.T)
 }
 
 func TestForHTTPRequestTimeoutRejectsNonPositive(t *testing.T) {
+	t.Parallel()
 	for _, d := range []time.Duration{0, -time.Millisecond} {
 		t.Run(d.String(), func(t *testing.T) {
 			err := Validate(ForHTTP("/").WithRequestTimeout(d))
@@ -213,6 +220,7 @@ func TestForHTTPRequestTimeoutRejectsNonPositive(t *testing.T) {
 }
 
 func TestForHTTPHostPreservedOnSameOriginRedirect(t *testing.T) {
+	t.Parallel()
 	hosts := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {

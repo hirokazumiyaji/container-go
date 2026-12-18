@@ -92,6 +92,7 @@ func (t *optionsExecTarget) recordedOptions() []ExecOptions {
 }
 
 func TestForExecPassesUserWorkDirAndEnv(t *testing.T) {
+	t.Parallel()
 	target := newOptionsExecTarget(execResult{})
 	err := ForExec([]string{"pg_isready"}).
 		WithUser("app").
@@ -118,6 +119,7 @@ func TestForExecPassesUserWorkDirAndEnv(t *testing.T) {
 }
 
 func TestForExecPassesOptionsToOutputProbe(t *testing.T) {
+	t.Parallel()
 	target := newOptionsExecTarget(execResult{output: "READY\n"})
 	err := ForExec([]string{"probe"}).
 		WithUser("app").
@@ -140,6 +142,7 @@ func TestForExecPassesOptionsToOutputProbe(t *testing.T) {
 }
 
 func TestForExecWithOptionsRequiresExecOptionsTarget(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	for _, strategy := range []*ExecStrategy{
 		ForExec([]string{"probe"}).WithUser("app"),
@@ -166,6 +169,7 @@ func TestForExecWithOptionsRequiresExecOptionsTarget(t *testing.T) {
 }
 
 func TestForExecEnvValuesAreDiagnosticSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "exec-environment-secret-117"
 	strategy := ForExec([]string{"probe"}).WithEnv(map[string]string{"TOKEN": secret})
 	values := strings.Join(DiagnosticValues(strategy), "\x00")
@@ -187,6 +191,7 @@ func TestForExecEnvValuesAreDiagnosticSecrets(t *testing.T) {
 }
 
 func TestForExecWithEnvCopiesAndMergesMaps(t *testing.T) {
+	t.Parallel()
 	caller := map[string]string{"TOKEN": "one"}
 	base := ForExec([]string{"probe"}).WithEnv(caller)
 	caller["TOKEN"] = "mutated"
@@ -218,6 +223,7 @@ func TestForExecWithEnvCopiesAndMergesMaps(t *testing.T) {
 }
 
 func TestForExecOptionsBuildersDoNotMutateReceiver(t *testing.T) {
+	t.Parallel()
 	base := ForExec([]string{"probe"})
 	derived := base.WithUser("app").
 		WithWorkDir("/srv").

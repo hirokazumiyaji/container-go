@@ -96,6 +96,7 @@ func TestCopyToContainerRejectsDevice(t *testing.T) {
 }
 
 func TestCopyStagingRootAndDirectoryAreCurrentUserOnly(t *testing.T) {
+	t.Parallel()
 	root, _, err := prepareCopyStagingRoot()
 	if err != nil {
 		t.Fatal(err)

@@ -31,6 +31,7 @@ func readDockerContainerdPlatformFixture(t *testing.T, path string) []byte {
 }
 
 func TestDockerContainerdPlatformInspectDescriptorRegression(t *testing.T) {
+	t.Parallel()
 	data := readDockerContainerdPlatformFixture(t, issue447ContainerInspect)
 	info, err := (dockerEngine{}).parseInspect(data, "issue447-probe2")
 	if err != nil {
@@ -63,6 +64,7 @@ func TestDockerContainerdPlatformInspectDescriptorRegression(t *testing.T) {
 }
 
 func TestDockerContainerdPlatformImageIdentityRegression(t *testing.T) {
+	t.Parallel()
 	imageData := readDockerContainerdPlatformFixture(t, issue447ImageInspect)
 	lookup := (dockerEngine{}).parseImageIdentity(imageData, "redis:7-alpine", "linux/arm64")
 	if !lookup.found() || lookup.availability != imageAvailable {
@@ -108,6 +110,7 @@ func TestDockerContainerdPlatformImageIdentityRegression(t *testing.T) {
 }
 
 func TestDockerContainerdPlatformLegacyFallbackRegression(t *testing.T) {
+	t.Parallel()
 	data := []byte(`[{"Id":"` + strings.Repeat("a", 64) + `","Name":"/myctr","Platform":"linux/arm64","State":{"Status":"running"}}]`)
 	info, err := (dockerEngine{}).parseInspect(data, "myctr")
 	if err != nil {

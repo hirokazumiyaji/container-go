@@ -314,6 +314,7 @@ func TestPruneReuseGroupValidatesBeforeEngineDetection(t *testing.T) {
 }
 
 func TestUnknownMountNeverBuildsPartialArg(t *testing.T) {
+	t.Parallel()
 	m := Mount{Type: MountType(99), Source: "volume", Target: "/data"}
 	if got := m.arg(); got != "" {
 		t.Fatalf("unknown mount arg = %q, want empty", got)
@@ -321,6 +322,7 @@ func TestUnknownMountNeverBuildsPartialArg(t *testing.T) {
 }
 
 func TestMountArg(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		mount Mount
@@ -371,6 +373,7 @@ func TestMountArg(t *testing.T) {
 // Docker target errors must name the option the caller actually set, both in
 // validate (engine already pinned) and after Run detects the engine.
 func TestDockerTargetBackendErrorNamesTheSetOption(t *testing.T) {
+	t.Parallel()
 	host := "tcp://daemon-a:2375"
 	contextName := "remote-ctx"
 	configDir := "/docker/config"

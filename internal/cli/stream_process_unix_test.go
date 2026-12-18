@@ -19,6 +19,7 @@ import (
 )
 
 func TestStreamCloseReapsDirectChild(t *testing.T) {
+	t.Parallel()
 	sleepPath, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skipf("sleep is unavailable: %v", err)
@@ -47,6 +48,7 @@ func TestStreamCloseReapsDirectChild(t *testing.T) {
 }
 
 func TestStreamCancellationReapsDirectChildWithoutReadOrClose(t *testing.T) {
+	t.Parallel()
 	sleepPath, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skipf("sleep is unavailable: %v", err)
@@ -122,6 +124,7 @@ func TestStreamExitReapStress(t *testing.T) {
 }
 
 func TestTerminateProcessTreePinsChildBeforeWaitInterleaving(t *testing.T) {
+	t.Parallel()
 	cmd := exec.CommandContext(context.Background(), "sleep", "5")
 	configureProcessTree(cmd)
 	if err := cmd.Start(); err != nil {
@@ -182,6 +185,7 @@ func TestTerminateProcessTreePinsChildBeforeWaitInterleaving(t *testing.T) {
 }
 
 func TestUnixCancellationPreservesGenuinePositiveExit(t *testing.T) {
+	t.Parallel()
 	exitErr := terminalErrorExitErrorWithCode(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -195,6 +195,7 @@ func terminalErrorExitErrorWithCode(t *testing.T, code int) *exec.ExitError {
 }
 
 func TestTerminalErrorExitHelper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(terminalErrorExitHelperEnv) == "1" {
 		code := 17
 		if value := os.Getenv(terminalErrorExitCodeHelperEnv); value != "" {
@@ -209,6 +210,7 @@ func TestTerminalErrorExitHelper(t *testing.T) {
 }
 
 func TestTerminalErrorResultJoinsContextAndExit(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ps := &processStream{
@@ -273,6 +275,7 @@ func TestTerminalErrorDrainsStderrWhenPublicReaderIsBlocked(t *testing.T) {
 }
 
 func TestDrainTimeoutWaitsForPumpsBeforeReturning(t *testing.T) {
+	t.Parallel()
 	sourceRead, sourceWrite, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -575,6 +578,7 @@ func TestStreamLifecyclePathsDoNotDoubleWait(t *testing.T) {
 }
 
 func TestTerminalErrorRetainsSettledProcessErrorWithoutPositiveTermination(t *testing.T) {
+	t.Parallel()
 	exitErr := terminalErrorExitError(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -602,6 +606,7 @@ func TestTerminalErrorRetainsSettledProcessErrorWithoutPositiveTermination(t *te
 }
 
 func TestTerminalErrorReturnsContextOnlyAfterPositiveTermination(t *testing.T) {
+	t.Parallel()
 	exitErr := terminalErrorExitError(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -625,6 +630,7 @@ func TestTerminalErrorReturnsContextOnlyAfterPositiveTermination(t *testing.T) {
 }
 
 func TestTerminalErrorDoesNotTurnSuccessfulSettledProcessIntoCancellation(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ps := &processStream{
@@ -641,6 +647,7 @@ func TestTerminalErrorDoesNotTurnSuccessfulSettledProcessIntoCancellation(t *tes
 }
 
 func TestCancelCallbackDoesNotSynthesizeFailureForSettledChild(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	startDone := make(chan struct{})
@@ -702,6 +709,7 @@ func assertStreamDirectChildReaped(t *testing.T, pid int) {
 }
 
 func TestStreamClassifiesNonExecutableAbsolutePath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not enforce Unix executable permission bits")
 	}
@@ -724,6 +732,7 @@ func TestStreamClassifiesNonExecutableAbsolutePath(t *testing.T) {
 }
 
 func TestStreamStartErrorRedactsSensitiveArguments(t *testing.T) {
+	t.Parallel()
 	const secret = "stream-start-secret-329"
 	backend := filepath.Join(t.TempDir(), "missing-backend")
 
@@ -771,6 +780,7 @@ func TestStreamCancellationErrorRedactsSensitiveArguments(t *testing.T) {
 }
 
 func TestStreamTerminalWaitErrorRedactsSensitiveArguments(t *testing.T) {
+	t.Parallel()
 	const secret = "stream-terminal-secret-329"
 	stream := &processStream{
 		ctx:    context.Background(),

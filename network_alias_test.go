@@ -13,6 +13,7 @@ import (
 )
 
 func TestWithNetworkAliasesValidation(t *testing.T) {
+	t.Parallel()
 	valid := []string{"db", "postgres", "a", "A1", "db-1", strings.Repeat("a", 63)}
 	for i, alias := range valid {
 		t.Run(fmt.Sprintf("valid-%d", i), func(t *testing.T) {
@@ -91,6 +92,7 @@ func TestRunRejectsInvalidNetworkAliasesBeforeBackend(t *testing.T) {
 }
 
 func TestWithNetworkAliasesRejectsDuplicates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		opts []Option
@@ -128,6 +130,7 @@ func TestWithNetworkAliasesRejectsDuplicates(t *testing.T) {
 }
 
 func TestDockerRunArgsCarryNetworkAliases(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithNetwork("test-net"), WithNetworkAliases("db", "postgres"))
 
 	args := dockerEngine{}.runArgs(cfg, "redis:7-alpine", "")
@@ -161,6 +164,7 @@ func TestDockerRunPassesNetworkAliasesToCLI(t *testing.T) {
 }
 
 func TestDockerRunArgsSkipAliasesWithoutExplicitNetwork(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t, WithNetworkAliases("db"))
 	if got := argvValues(dockerEngine{}.runArgs(cfg, "redis:7-alpine", ""), "--network-alias"); len(got) != 0 {
 		t.Fatalf("--network-alias = %v, want none without --network", got)
@@ -214,6 +218,7 @@ func TestDockerRejectsNetworkAliasesOnNonUserDefinedNetworks(t *testing.T) {
 }
 
 func TestDockerAcceptsNetworkAliasesOnUserDefinedNetwork(t *testing.T) {
+	t.Parallel()
 	cfg := dockerTestConfig(t,
 		WithName("myctr"), WithNetwork("test-net"), WithNetworkAliases("db"))
 	if err := (dockerEngine{}).checkConfig(context.Background(), cfg); err != nil {
@@ -246,6 +251,7 @@ func TestAppleRejectsNetworkAliasesBeforeBackend(t *testing.T) {
 }
 
 func TestDockerInspectReportsNetworkAliases(t *testing.T) {
+	t.Parallel()
 	data := fmt.Sprintf(`[{
 		"Id": %q,
 		"Name": "/myctr",
@@ -271,6 +277,7 @@ func TestDockerInspectReportsNetworkAliases(t *testing.T) {
 }
 
 func TestReuseFlightKeyIncludesNetworkAliases(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.eng = dockerEngine{}
 	cfg.name = "myctr"
@@ -299,6 +306,7 @@ func TestReuseFlightKeyIncludesNetworkAliases(t *testing.T) {
 }
 
 func TestDockerReuseNetworkAliasCompatibility(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		reported []string
@@ -496,6 +504,7 @@ func TestCommonRunArgsFlagsKeepImageVisibleToRedaction(t *testing.T) {
 }
 
 func TestDockerReuseRejectsAliasOnAnotherNetwork(t *testing.T) {
+	t.Parallel()
 	data := fmt.Sprintf(`[{
 		"Id": %q, "Name": "/myctr", "State": {"Status": "running"},
 		"Config": {"Image": "redis:7-alpine"},
@@ -519,6 +528,7 @@ func TestDockerReuseRejectsAliasOnAnotherNetwork(t *testing.T) {
 // so a networkAliasMap left shallow-copied would let one handle mutate another
 // snapshot's aliases.
 func TestCloneEngineInfoDeepCopiesNetworkAliasMap(t *testing.T) {
+	t.Parallel()
 	info := &engineInfo{
 		networkAliases:  []string{"db"},
 		networkAliasMap: map[string][]string{"test-net": {"db", "myctr"}},

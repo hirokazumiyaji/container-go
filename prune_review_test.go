@@ -14,6 +14,7 @@ import (
 )
 
 func TestPruneDeleteArgsProtectRunningContainers(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		if slices.Contains(pruneDeleteArgs(eng, "candidate", ""), "--force") {
 			t.Fatalf("%s ordinary prune forces deletion", eng.name())
@@ -25,6 +26,7 @@ func TestPruneDeleteArgsProtectRunningContainers(t *testing.T) {
 }
 
 func TestPruneAppleDoesNotCountAlreadyRemoved(t *testing.T) {
+	t.Parallel()
 	fixture := pruneFixture("already-gone", "0123456789abcdef", "stopped", "", true)
 	runner := &pruneSafetyRunner{list: []pruneFixtureContainer{fixture}, inspects: []pruneFixtureContainer{fixture}, deleteErr: &cli.CLIError{Args: []string{"delete", "already-gone"}, ExitCode: 1, Stderr: `Error: container not found: "already-gone"`}}
 	removed, err := pruneWith(context.Background(), runner, appleEngine{})
@@ -37,6 +39,7 @@ func TestPruneAppleDoesNotCountAlreadyRemoved(t *testing.T) {
 }
 
 func TestPruneSkipsCandidateRestartedDuringDelete(t *testing.T) {
+	t.Parallel()
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprint(running), func(t *testing.T) {
 			stopped := pruneFixture("restart-race", "0123456789abcdef", "stopped", "", true)
@@ -87,6 +90,7 @@ func (r *dockerPruneDeleteRaceRunner) Run(_ context.Context, args ...string) ([]
 }
 
 func TestPruneDockerSkipsRestartedCandidate(t *testing.T) {
+	t.Parallel()
 	r := &dockerPruneDeleteRaceRunner{running: true}
 	removed, err := pruneWith(context.Background(), r, dockerEngine{})
 	if err != nil || len(removed) != 0 {
@@ -95,6 +99,7 @@ func TestPruneDockerSkipsRestartedCandidate(t *testing.T) {
 }
 
 func TestPruneDockerForceDeleteEmptyOutputIsAlreadyAbsent(t *testing.T) {
+	t.Parallel()
 	for _, output := range []string{"", cleanupDockerIDOne + "\n"} {
 		r := &dockerPruneDeleteRaceRunner{group: "race-group", deleteOutput: []byte(output)}
 		removed, err := pruneReuseGroupWith(context.Background(), r, dockerEngine{}, r.group)
@@ -112,6 +117,7 @@ func TestPruneDockerForceDeleteEmptyOutputIsAlreadyAbsent(t *testing.T) {
 }
 
 func TestNestedNonCLIBranchesVetoAbsenceConsistently(t *testing.T) {
+	t.Parallel()
 	for depth := 0; depth < 4; depth++ {
 		for _, veto := range []error{errors.New("TLS certificate verification failed"), errors.New("workload says no such container")} {
 			absent := &cli.CLIError{Binary: "container", Args: []string{"inspect", "candidate"}, ExitCode: 1, Stderr: `Error: notFound: "container not found: candidate"`}
@@ -180,6 +186,7 @@ func (r *refusalRaceRunner) Run(ctx context.Context, args ...string) ([]byte, []
 }
 
 func TestPruneDeleteRefusalRaces(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		for _, after := range []string{"paused", "restarting", "missing", "cancel", "stopped", "unknown", "created", "stopping", "inspect-error"} {
 			t.Run(eng.name()+"/"+after, func(t *testing.T) {
@@ -221,6 +228,7 @@ func TestPruneDeleteRefusalRaces(t *testing.T) {
 }
 
 func TestPruneDockerNonForceAcceptsRunnerWithoutStdout(t *testing.T) {
+	t.Parallel()
 	r := &dockerPruneDeleteRaceRunner{}
 	removed, err := pruneWith(context.Background(), r, dockerEngine{})
 	if err != nil || len(removed) != 1 {
@@ -229,6 +237,7 @@ func TestPruneDockerNonForceAcceptsRunnerWithoutStdout(t *testing.T) {
 }
 
 func TestNonCLIPureWrapperTextVetoesAbsence(t *testing.T) {
+	t.Parallel()
 	absent := &cli.CLIError{Binary: "docker", Args: []string{"inspect", "missing"}, ExitCode: 1, Stderr: "Error: No such container: missing"}
 	transport := fmt.Errorf("TLS certificate verification failed: %w", fmt.Errorf("dial: %w", errors.Join(io.EOF, io.ErrUnexpectedEOF)))
 	if isNotFoundFor(dockerEngine{}, errors.Join(absent, transport)) {
@@ -241,6 +250,7 @@ func TestNonCLIPureWrapperTextVetoesAbsence(t *testing.T) {
 }
 
 func TestPruneDeleteRaceRequiresProvenRevival(t *testing.T) {
+	t.Parallel()
 	for _, state := range []State{StateUnknown, StateCreated, StateStopping, StateStopped, StateRunning, StateRestarting, StatePaused} {
 		t.Run(fmt.Sprint(state), func(t *testing.T) {
 			skip, absent, err := pruneDeleteRace(context.Background(), dockerEngine{}, func(context.Context) (*engineInfo, error) { return &engineInfo{state: state}, nil })
@@ -258,6 +268,7 @@ func TestPruneDeleteRaceRequiresProvenRevival(t *testing.T) {
 }
 
 func TestRedactedJoinedVetoPreventsAbsence(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		message := "Error: No such container: candidate"
 		if eng.name() == "apple" {
@@ -272,6 +283,7 @@ func TestRedactedJoinedVetoPreventsAbsence(t *testing.T) {
 }
 
 func TestRedactedNotFoundKeepsDistinctTargets(t *testing.T) {
+	t.Parallel()
 	for _, stderr := range []string{"Error: No such container: secret-b", "Error: No such container: secret-a"} {
 		t.Run(stderr, func(t *testing.T) {
 			raw := &cli.CLIError{Binary: "docker", Args: []string{"inspect", "secret-a"}, ExitCode: 1, Stderr: stderr}
@@ -308,6 +320,7 @@ func TestRedactedNotFoundKeepsDistinctTargets(t *testing.T) {
 }
 
 func TestRedactedWrapperTextVetoPreventsAbsence(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		message := "Error: No such container: candidate"
 		if eng.name() == "apple" {
@@ -323,6 +336,7 @@ func TestRedactedWrapperTextVetoPreventsAbsence(t *testing.T) {
 }
 
 func TestRedactedBackendClassifiersKeepTargetIdentities(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		for _, target := range []string{"secret-a", "secret-b"} {
 			imageMessage := "Error: No such image: " + target
@@ -365,6 +379,7 @@ func TestRedactedBackendClassifiersKeepTargetIdentities(t *testing.T) {
 }
 
 func TestBackendClassificationPreservesSafeReturnedCause(t *testing.T) {
+	t.Parallel()
 	raw := &cli.CLIError{Binary: "docker", Args: []string{"inspect", "secret-a"}, ExitCode: 1, Stderr: "Error: No such container: secret-b"}
 	safe := cli.WithRedactor(raw, cli.NewRedactor("secret-a", "secret-b"))
 	got := classifyErrorFor(context.Background(), nil, safe, dockerEngine{}, "inspect", "secret-a")
@@ -382,6 +397,7 @@ type detailClassificationError struct{ detail any }
 func (detailClassificationError) Error() string { return "detail error" }
 
 func TestClassificationHandlesNonComparableDetails(t *testing.T) {
+	t.Parallel()
 	for _, detail := range []any{[]string{"a"}, map[string]string{"a": "b"}} {
 		t.Run(fmt.Sprintf("%T", detail), func(t *testing.T) {
 			err := fmt.Errorf("outer: %w", detailClassificationError{detail: detail})
@@ -398,6 +414,7 @@ func (e timeoutClassificationWrapper) Unwrap() error { return e.error }
 func (timeoutClassificationWrapper) Timeout() bool   { return true }
 
 func TestRedactedWrapperTimeoutVetoPreventsAbsence(t *testing.T) {
+	t.Parallel()
 	for _, eng := range []engine{dockerEngine{}, appleEngine{}} {
 		t.Run(eng.name(), func(t *testing.T) {
 			message := "Error: No such container: candidate"

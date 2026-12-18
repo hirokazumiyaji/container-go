@@ -106,6 +106,7 @@ func managedNetworkJSON(id, name, creation, created string, extra map[string]str
 }
 
 func TestPruneRemovesManagedDockerNetwork(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	r := &networkPruneRunner{
 		fakeRunner: newDockerTestRunner(),
@@ -134,6 +135,7 @@ func TestPruneRemovesManagedDockerNetwork(t *testing.T) {
 }
 
 func TestPruneSkipsUnmanagedAttachedAndUnverifiedNetworks(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	unmanagedID := "2222222222222222222222222222222222222222222222222222222222222222"
 	attachedID := "3333333333333333333333333333333333333333333333333333333333333333"
@@ -162,6 +164,7 @@ func TestPruneSkipsUnmanagedAttachedAndUnverifiedNetworks(t *testing.T) {
 }
 
 func TestPruneNetworkSkipsRemovalRace(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	r := &networkPruneRunner{
 		fakeRunner: newDockerTestRunner(),
@@ -185,6 +188,7 @@ func TestPruneNetworkSkipsRemovalRace(t *testing.T) {
 }
 
 func TestPruneNetworkSkipsContainerReferences(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	for _, dryRun := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dry-run=%v", dryRun), func(t *testing.T) {
@@ -223,6 +227,7 @@ func TestPruneNetworkSkipsContainerReferences(t *testing.T) {
 }
 
 func TestPruneNetworkReferenceErrorSkipsOnlyThatNetwork(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	const otherID = "8888888888888888888888888888888888888888888888888888888888888888"
 	const thirdID = "9999999999999999999999999999999999999999999999999999999999999999"
@@ -260,6 +265,7 @@ func TestPruneNetworkReferenceErrorSkipsOnlyThatNetwork(t *testing.T) {
 }
 
 func TestPruneNetworkInspectAndRemoveErrorsContinue(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	inspectFailID := strings.Repeat("a", 64)
 	removeFailID := strings.Repeat("b", 64)
@@ -307,6 +313,7 @@ func TestPruneNetworkInspectAndRemoveErrorsContinue(t *testing.T) {
 }
 
 func TestPruneNetworkMinimumAgeProtectsNewNetwork(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -340,6 +347,7 @@ func TestPruneNetworkMinimumAgeProtectsNewNetwork(t *testing.T) {
 }
 
 func TestPruneNetworkDryRun(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	r := &networkPruneRunner{
 		fakeRunner: newDockerTestRunner(),
@@ -420,6 +428,7 @@ func (r *pruneEquivalenceRunner) Run(_ context.Context, args ...string) ([]byte,
 }
 
 func TestPruneNetworkDryRunMatchesRealPruneForStoppedContainer(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	newRunner := func() *pruneEquivalenceRunner {
 		return &pruneEquivalenceRunner{
@@ -466,6 +475,7 @@ func TestPruneNetworkDryRunMatchesRealPruneForStoppedContainer(t *testing.T) {
 }
 
 func TestPruneNetworkLabelFilter(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	for _, tc := range []struct {
 		name      string
@@ -498,6 +508,7 @@ func TestPruneNetworkLabelFilter(t *testing.T) {
 }
 
 func TestPruneNetworkOlderThanUsesCreatedTime(t *testing.T) {
+	t.Parallel()
 	const creation = "0123456789abcdef"
 	oldID := "6666666666666666666666666666666666666666666666666666666666666666"
 	newID := "7777777777777777777777777777777777777777777777777777777777777777"
@@ -523,6 +534,7 @@ func TestPruneNetworkOlderThanUsesCreatedTime(t *testing.T) {
 }
 
 func TestApplePruneDoesNotSweepNetworks(t *testing.T) {
+	t.Parallel()
 	r := &lsRunner{fakeRunner: newTestRunner(), lsJSON: "[]"}
 	if _, err := pruneWith(context.Background(), r, appleEngine{}); err != nil {
 		t.Fatalf("prune: %v", err)

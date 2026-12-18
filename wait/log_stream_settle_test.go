@@ -47,6 +47,7 @@ func TestForLogSucceedsAfterRealStreamSettleClose(t *testing.T) {
 // An unterminated final line may still be extended by the next follow
 // stream, so a running container cannot make it readiness evidence yet.
 func TestForLogDefersCleanUnterminatedFinalLineWhileRunning(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{io.NopCloser(strings.NewReader("ready"))}
 
@@ -76,6 +77,7 @@ func (r *trackedReadCloser) Close() error {
 }
 
 func TestForLogSettlesBeforeAcceptingBackpressuredMatch(t *testing.T) {
+	t.Parallel()
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { _ = pw.Close() })
 	tracked := &trackedReadCloser{ReadCloser: pr, closed: make(chan struct{})}
@@ -101,6 +103,7 @@ func TestForLogSettlesBeforeAcceptingBackpressuredMatch(t *testing.T) {
 }
 
 func TestForLogDiscardsUnterminatedFinalToken(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.logStreams = []io.ReadCloser{
 		io.NopCloser(strings.NewReader("ready\npartial")),
@@ -121,6 +124,7 @@ func TestForLogDiscardsUnterminatedFinalToken(t *testing.T) {
 }
 
 func TestPollDoesNotExtendDeadlineForFinalStateProbe(t *testing.T) {
+	t.Parallel()
 	target := newLifecycleTarget(StateRunning)
 	target.stateScript = []struct {
 		state State
@@ -179,6 +183,7 @@ func (s waitForStateStartStrategy) WaitUntilReady(context.Context, Target) error
 }
 
 func TestCompositeStartsChildrenWhileInitialStateProbeIsSlow(t *testing.T) {
+	t.Parallel()
 	target := &slowInitialStateTarget{started: make(chan struct{})}
 	strategy := waitForStateStartStrategy{target: target}
 	err := ForAll(strategy).WithStartupTimeout(200*time.Millisecond).WaitUntilReady(context.Background(), target)
@@ -188,6 +193,7 @@ func TestCompositeStartsChildrenWhileInitialStateProbeIsSlow(t *testing.T) {
 }
 
 func TestFinalSuccessRequiresRunning(t *testing.T) {
+	t.Parallel()
 	for _, state := range []State{StateCreated, StateRestarting, StateUnknown} {
 		t.Run(string(state), func(t *testing.T) {
 			target := newLifecycleTarget(StateRunning)

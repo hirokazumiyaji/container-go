@@ -126,6 +126,7 @@ func (*contextOnlyClassWrapper) Unwrap() error        { return context.Canceled 
 func (*contextOnlyClassWrapper) Is(target error) bool { return target == errCustomWaitClass }
 
 func TestPollRetainsCheckErrorWhenContextCompletes(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "backend failed at deadline"}
 	ctx, cancel := context.WithCancel(context.Background())
 	err := poll(ctx, options{startupTimeout: time.Hour}, &noopTarget{}, "wait", func(context.Context) error {
@@ -156,6 +157,7 @@ func TestPollRetainsCheckErrorWhenContextCompletes(t *testing.T) {
 }
 
 func TestPollRetainsCheckErrorAtCallerDeadline(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "backend failed at deadline"}
 	caller := newManualDeadlineContext(time.Now().Add(time.Hour))
 	started := make(chan struct{})
@@ -189,6 +191,7 @@ func TestPollRetainsCheckErrorAtCallerDeadline(t *testing.T) {
 }
 
 func TestPollSkipsDiagnosticProbeAfterCallerTermination(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "readiness backend failure"}
 	ctx, cancel := context.WithCancel(context.Background())
 	target := newExecTarget(cause, true)
@@ -215,6 +218,7 @@ func TestPollSkipsDiagnosticProbeAfterCallerTermination(t *testing.T) {
 }
 
 func TestPollMixedContextCauseDoesNotMatchCancellation(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "backend unavailable"}
 	err := poll(
 		context.Background(),
@@ -244,6 +248,7 @@ func TestPollMixedContextCauseDoesNotMatchCancellation(t *testing.T) {
 }
 
 func TestPollCustomWrapperKeepsIsAsWithoutContext(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "backend unavailable"}
 	wrapped := &customCauseWrapper{cause: errors.Join(context.Canceled, cause)}
 	err := poll(
@@ -275,6 +280,7 @@ func TestPollCustomWrapperKeepsIsAsWithoutContext(t *testing.T) {
 }
 
 func TestPollSanitizingWrapperKeepsSafeText(t *testing.T) {
+	t.Parallel()
 	secret := &typedCause{message: "super-secret-token"}
 	err := poll(
 		context.Background(),
@@ -307,6 +313,7 @@ func TestPollSanitizingWrapperKeepsSafeText(t *testing.T) {
 }
 
 func TestPollContextOnlyPermanentLaunchRetries(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = &exec.Error{Name: "container", Err: context.Canceled}
 	err := ForExec([]string{"probe"}).
@@ -328,6 +335,7 @@ func TestPollContextOnlyPermanentLaunchRetries(t *testing.T) {
 }
 
 func TestPollPermanentLaunchWrappedInContextFailsFast(t *testing.T) {
+	t.Parallel()
 	launch := &exec.Error{Name: "container", Err: errors.New("executable file not found in $PATH")}
 	target := newFakeTarget()
 	target.execErr = errors.Join(context.Canceled, launch)
@@ -357,6 +365,7 @@ func TestPollPermanentLaunchWrappedInContextFailsFast(t *testing.T) {
 }
 
 func TestNonContextCauseJoinsRetainedCauses(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "backend failure"}
 	got := nonContextCause(fmt.Errorf("readiness check: %w", errors.Join(context.Canceled, cause)))
 	if got == nil {
@@ -381,6 +390,7 @@ func TestNonContextCauseJoinsRetainedCauses(t *testing.T) {
 }
 
 func TestNonContextCauseDropsContextOnlyBranches(t *testing.T) {
+	t.Parallel()
 	cases := []error{
 		context.Canceled,
 		context.DeadlineExceeded,
@@ -396,6 +406,7 @@ func TestNonContextCauseDropsContextOnlyBranches(t *testing.T) {
 }
 
 func TestNonContextCauseCustomWrapperOnlyContextClassification(t *testing.T) {
+	t.Parallel()
 	got := nonContextCause(&contextOnlyClassWrapper{})
 	if got == nil {
 		t.Fatal("classified wrapper dropped")
@@ -412,6 +423,7 @@ func TestNonContextCauseCustomWrapperOnlyContextClassification(t *testing.T) {
 }
 
 func TestNonContextCauseSanitizingWrapper(t *testing.T) {
+	t.Parallel()
 	secret := errors.New("super-secret-token")
 	got := nonContextCause(&sanitizingWrapper{err: errors.Join(context.Canceled, secret)})
 	if got == nil {
@@ -429,6 +441,7 @@ func TestNonContextCauseSanitizingWrapper(t *testing.T) {
 }
 
 func TestNonContextCauseRedactedFacade(t *testing.T) {
+	t.Parallel()
 	const secret = "super-secret-token"
 	cliErr := &cli.CLIError{
 		Args:     []string{"logs", "--follow", "ctr"},
@@ -456,6 +469,7 @@ func TestNonContextCauseRedactedFacade(t *testing.T) {
 }
 
 func TestNonContextCauseContextOnlyRedactedFacadeDropped(t *testing.T) {
+	t.Parallel()
 	facade := cli.WithRedactor(
 		&exec.Error{Name: "container", Err: context.Canceled},
 		cli.NewRedactor("secret"),
@@ -466,6 +480,7 @@ func TestNonContextCauseContextOnlyRedactedFacadeDropped(t *testing.T) {
 }
 
 func TestStructuredWaitErrorKeepsPartsSeparate(t *testing.T) {
+	t.Parallel()
 	check := &typedCause{message: "check failed"}
 	probe := &typedCause{message: "probe failed"}
 	joined := nonContextCause(errors.Join(context.Canceled, check))
@@ -488,6 +503,7 @@ func TestStructuredWaitErrorKeepsPartsSeparate(t *testing.T) {
 }
 
 func TestWaitFailureRedactsRetainedCause(t *testing.T) {
+	t.Parallel()
 	const secret = "retained-secret-value"
 	raw := &cli.CLIError{Args: []string{"exec", secret}, ExitCode: 1, Stderr: secret}
 	err := wrapWaitCause("wait for exec", raw)
@@ -533,6 +549,7 @@ func (*logStreamTarget) ExecCommand(context.Context, []string) (int, error) {
 }
 
 func TestForLogRetainsStreamCauseAcrossReconnect(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "scanner backend failure"}
 	caller := newManualDeadlineContext(time.Now().Add(time.Hour))
 	target := &logStreamTarget{cause: cause, started: make(chan struct{})}
@@ -564,6 +581,7 @@ func TestForLogRetainsStreamCauseAcrossReconnect(t *testing.T) {
 }
 
 func TestForLogMixedStreamCauseDropsContext(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "scanner backend failure"}
 	caller := newManualDeadlineContext(time.Now().Add(time.Hour))
 	target := &logStreamTarget{
@@ -615,6 +633,7 @@ func (*joinedTerminalTarget) ExecCommand(context.Context, []string) (int, error)
 }
 
 func TestForLogTerminalJoinedContextFailsFast(t *testing.T) {
+	t.Parallel()
 	terminal := &cli.CLIError{Args: []string{"logs", "--follow", "ctr"}, ExitCode: 17, Stderr: "container exited"}
 	target := &joinedTerminalTarget{err: errors.Join(context.Canceled, terminal)}
 	err := ForLog("never").
@@ -661,6 +680,7 @@ func (t *finalJoinedTarget) ExecCommand(context.Context, []string) (int, error) 
 }
 
 func TestFinalLifecycleJoinedContextFailsFast(t *testing.T) {
+	t.Parallel()
 	err := ForExec([]string{"probe"}).
 		WithStartupTimeout(time.Second).
 		WithPollInterval(5*time.Millisecond).
@@ -709,6 +729,7 @@ func (t *finalRetryTarget) ExecCommand(context.Context, []string) (int, error) {
 }
 
 func TestFinalLifecycleContextOnlyProbeRetries(t *testing.T) {
+	t.Parallel()
 	target := &finalRetryTarget{}
 	err := ForExec([]string{"probe"}).
 		WithStartupTimeout(time.Second).
@@ -757,6 +778,7 @@ func (*compositeJoinedTarget) ExecCommand(context.Context, []string) (int, error
 func (t *compositeJoinedTarget) markChildDone() { t.childDone.Store(true) }
 
 func TestCompositeFinalLifecycleJoinedContextFailsFast(t *testing.T) {
+	t.Parallel()
 	for name, strategy := range map[string]Strategy{
 		"all": ForAll(&markDoneStrategy{}).WithStartupTimeout(time.Second),
 		"any": ForAny(&markDoneStrategy{}).WithStartupTimeout(time.Second),
@@ -802,6 +824,7 @@ func (*compositeRetryTarget) ExecCommand(context.Context, []string) (int, error)
 func (t *compositeRetryTarget) markChildDone() { t.childDone.Store(true) }
 
 func TestCompositeFinalLifecycleContextOnlyProbeRetries(t *testing.T) {
+	t.Parallel()
 	for name, strategy := range map[string]Strategy{
 		"all": ForAll(&markDoneStrategy{}).WithStartupTimeout(time.Second),
 		"any": ForAny(&markDoneStrategy{}).WithStartupTimeout(time.Second),
@@ -840,6 +863,7 @@ func (*compositePermanentTarget) ExecCommand(context.Context, []string) (int, er
 func (t *compositePermanentTarget) markChildDone() { t.childDone.Store(true) }
 
 func TestCompositeFinalLifecyclePermanentCauseFailsFast(t *testing.T) {
+	t.Parallel()
 	for name, strategy := range map[string]Strategy{
 		"all": ForAll(&markDoneStrategy{}).WithStartupTimeout(time.Second),
 		"any": ForAny(&markDoneStrategy{}).WithStartupTimeout(time.Second),
@@ -873,6 +897,7 @@ func (s *contextAwareChild) WaitUntilReady(ctx context.Context, _ Target) error 
 }
 
 func TestCompositeRetainsChildCauseBesideTermination(t *testing.T) {
+	t.Parallel()
 	cause := &typedCause{message: "child backend failure"}
 	cases := []struct {
 		name    string
@@ -927,6 +952,7 @@ func TestCompositeRetainsChildCauseBesideTermination(t *testing.T) {
 }
 
 func TestForExecTimeoutKeepsBackendCauseWithoutContext(t *testing.T) {
+	t.Parallel()
 	backend := &typedCause{message: "backend probe failed"}
 	target := newFakeTarget()
 	target.execErr = errors.Join(context.Canceled, backend)
@@ -949,6 +975,7 @@ func TestForExecTimeoutKeepsBackendCauseWithoutContext(t *testing.T) {
 }
 
 func TestForExecIndependentDNSFailsFast(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = &net.DNSError{
 		Err:        "no such host",
@@ -985,6 +1012,7 @@ func (*opaquePermanentFacade) Is(target error) bool {
 }
 
 func TestForExecOpaquePermanentClassificationFailsFast(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = &opaquePermanentFacade{}
 	err := ForExec([]string{"probe"}).
@@ -1006,6 +1034,7 @@ func TestForExecOpaquePermanentClassificationFailsFast(t *testing.T) {
 }
 
 func TestForExecRedactedContextOnlyPermanentRetries(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.execErr = cli.WithRedactor(
 		&exec.Error{Name: "container", Err: context.Canceled},
@@ -1030,6 +1059,7 @@ func TestForExecRedactedContextOnlyPermanentRetries(t *testing.T) {
 }
 
 func TestConfigErrorAsRedactedRemainsClassifiable(t *testing.T) {
+	t.Parallel()
 	const secret = "config-secret-value"
 	cfg := &ConfigError{
 		Strategy: "ForLog",

@@ -15,6 +15,7 @@ import (
 )
 
 func TestForLogDiagnosticRedactsSecretsAndControlCharacters(t *testing.T) {
+	t.Parallel()
 	const (
 		password = "wait-password-value"
 		token    = "wait-token-value"
@@ -41,6 +42,7 @@ func TestForLogDiagnosticRedactsSecretsAndControlCharacters(t *testing.T) {
 }
 
 func TestForExecDiagnosticRedactsBareCommandSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "bare-command-token-value"
 	target := newFakeTarget()
 	target.execErr = errors.New("backend rejected command")
@@ -54,6 +56,7 @@ func TestForExecDiagnosticRedactsBareCommandSecrets(t *testing.T) {
 }
 
 func TestForExecFailureKeepsSurroundingWordsReadable(t *testing.T) {
+	t.Parallel()
 	target := &scriptedExecTarget{
 		fakeTarget: newFakeTarget(),
 		fallback:   execResult{code: 1, err: errors.New("daemon shutdown in progress; refresh")},
@@ -75,6 +78,7 @@ func TestForExecFailureKeepsSurroundingWordsReadable(t *testing.T) {
 }
 
 func TestForLogFailureKeepsPatternDiagnostic(t *testing.T) {
+	t.Parallel()
 	target := &errorTarget{err: errors.New("log stream unavailable")}
 	err := ForLog("ready").WithStartupTimeout(20*time.Millisecond).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), target)
 	if err == nil {
@@ -86,6 +90,7 @@ func TestForLogFailureKeepsPatternDiagnostic(t *testing.T) {
 }
 
 func TestForListeningPortFailureKeepsPortDiagnostic(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	err := ForListeningPort("5432/tcp").WithStartupTimeout(20*time.Millisecond).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), target)
 	if err == nil {
@@ -97,6 +102,7 @@ func TestForListeningPortFailureKeepsPortDiagnostic(t *testing.T) {
 }
 
 func TestSafeStrategyErrorBoundsShortValues(t *testing.T) {
+	t.Parallel()
 	strategy := ForExec([]string{"probe"}).WithEnv(map[string]string{"DEBUG": "1", "MODE": "on"})
 	err := safeStrategyError(errors.New("connection option 1 on shutdown"), strategy)
 	if got, want := err.Error(), "connection option [REDACTED] [REDACTED] shutdown"; got != want {
@@ -105,6 +111,7 @@ func TestSafeStrategyErrorBoundsShortValues(t *testing.T) {
 }
 
 func TestMetadataStrategiesKeepDiagnosticContextCompatibility(t *testing.T) {
+	t.Parallel()
 	logStrategy := ForLog("ready")
 	portStrategy := ForListeningPort("6379/tcp")
 	var _ DiagnosticContext = logStrategy
@@ -118,6 +125,7 @@ func TestMetadataStrategiesKeepDiagnosticContextCompatibility(t *testing.T) {
 }
 
 func TestHTTPDiagnosticValuesRegisterPathUserinfoPassword(t *testing.T) {
+	t.Parallel()
 	const password = "hunter22"
 	for _, path := range []string{
 		"user:" + password + "@host/x",
@@ -151,6 +159,7 @@ func TestHTTPDiagnosticValuesRegisterPathUserinfoPassword(t *testing.T) {
 }
 
 func TestForLogDiagnosticSanitizesFollowError(t *testing.T) {
+	t.Parallel()
 	target := &errorTarget{err: errors.New("stderr=raw-secret\x1b[31m\r\n")}
 	err := ForLog("ready").WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), target)
 	if err == nil {
@@ -173,6 +182,7 @@ func (t *errorTarget) FollowLogs(context.Context) (io.ReadCloser, error) {
 func (t *errorTarget) ExecCommand(context.Context, []string) (int, error) { return 0, t.err }
 
 func TestDiagnosticValuesCarryCompleteStrategyContext(t *testing.T) {
+	t.Parallel()
 	const (
 		query    = "private-query-token"
 		port     = "8443/tcp"
@@ -217,6 +227,7 @@ func TestDiagnosticValuesCarryCompleteStrategyContext(t *testing.T) {
 }
 
 func TestHTTPDiagnosticValuesDecomposeAuthorization(t *testing.T) {
+	t.Parallel()
 	const (
 		bearerToken = "bearer-token-117"
 		basicUser   = "basic-user-117"
@@ -242,6 +253,7 @@ func TestHTTPDiagnosticValuesDecomposeAuthorization(t *testing.T) {
 }
 
 func TestHTTPWaitErrorRedactsBareAuthorizationToken(t *testing.T) {
+	t.Parallel()
 	const token = "bare-bearer-token-117"
 	target := &errorTarget{err: errors.New("proxy rejected " + token)}
 	err := ForHTTP("/health").
@@ -258,6 +270,7 @@ func TestHTTPWaitErrorRedactsBareAuthorizationToken(t *testing.T) {
 }
 
 func TestHTTPWaitErrorRedactsCLIErrorFromErrorsAs(t *testing.T) {
+	t.Parallel()
 	const secret = "wait-cli-error-secret"
 	raw := &cli.CLIError{Args: []string{"probe", secret}, Stderr: secret, ExitCode: 1}
 	err := ForHTTP("/health").WithStartupTimeout(20*time.Millisecond).WithPollInterval(time.Millisecond).WaitUntilReady(context.Background(), &errorTarget{err: raw})
@@ -277,6 +290,7 @@ func TestHTTPWaitErrorRedactsCLIErrorFromErrorsAs(t *testing.T) {
 }
 
 func TestDiagnosticValuesRegisterCookieComponentsAndEncodings(t *testing.T) {
+	t.Parallel()
 	const (
 		name  = "session"
 		value = "cookie-value-117"
@@ -297,6 +311,7 @@ func TestDiagnosticValuesRegisterCookieComponentsAndEncodings(t *testing.T) {
 }
 
 func TestHTTPDiagnosticValuesRegisterQueryValuesOnly(t *testing.T) {
+	t.Parallel()
 	const (
 		querySecret = "query-secret-117"
 		headerValue = "application/json"
@@ -323,6 +338,7 @@ func TestHTTPDiagnosticValuesRegisterQueryValuesOnly(t *testing.T) {
 }
 
 func TestHTTPWaitErrorRedactsQueryValueButKeepsRequestMetadata(t *testing.T) {
+	t.Parallel()
 	const querySecret = "query-secret-117"
 	target := newFakeTarget()
 	target.endpoint = "bad endpoint"
@@ -343,6 +359,7 @@ func TestHTTPWaitErrorRedactsQueryValueButKeepsRequestMetadata(t *testing.T) {
 }
 
 func TestHTTPDiagnosticValuesSplitQueryBySecretName(t *testing.T) {
+	t.Parallel()
 	strategy := ForHTTP("/healthz?token=tok-secret-1&api_key=k%2Fsecret&mode=standalone&verbose=1&ready=true;sig=abc%zz#frag")
 	secrets := DiagnosticValues(ForAll(strategy))
 	boundary := DiagnosticBoundaryValues(ForAll(strategy))
@@ -375,6 +392,7 @@ func TestHTTPDiagnosticValuesSplitQueryBySecretName(t *testing.T) {
 }
 
 func TestHTTPWaitErrorRedactsNonSecretQueryValuesAtBoundaries(t *testing.T) {
+	t.Parallel()
 	target := newFakeTarget()
 	target.endpoint = "bad endpoint"
 	err := ForHTTP("/healthz?verbose=1&mode=standalone").
@@ -398,6 +416,7 @@ func TestHTTPWaitErrorRedactsNonSecretQueryValuesAtBoundaries(t *testing.T) {
 }
 
 func TestHTTPWaitErrorUsesHeaderAndBasicAuthContext(t *testing.T) {
+	t.Parallel()
 	const (
 		path     = "/private-health"
 		header   = "private-header-value"
@@ -427,6 +446,7 @@ func TestHTTPWaitErrorUsesHeaderAndBasicAuthContext(t *testing.T) {
 }
 
 func TestCompositeWaitRejectsTypedNilStrategyWithoutPanic(t *testing.T) {
+	t.Parallel()
 	var typedNil *LogStrategy
 	for name, strategy := range map[string]Strategy{
 		"all": ForAll(typedNil),
@@ -442,6 +462,7 @@ func TestCompositeWaitRejectsTypedNilStrategyWithoutPanic(t *testing.T) {
 }
 
 func TestDiagnosticHelpersIgnoreTypedNilStrategy(t *testing.T) {
+	t.Parallel()
 	var (
 		httpTypedNil        *HTTPStrategy
 		healthcheckTypedNil *HealthcheckStrategy
@@ -480,6 +501,7 @@ func (panicDiagnosticStrategy) DiagnosticValues() []string {
 // composite strategy, used to collect diagnostic values and build a redactor
 // only to wrap a nil error.
 func TestSafeErrorsSkipDiagnosticsOnSuccess(t *testing.T) {
+	t.Parallel()
 	if err := safeStrategyError(nil, panicDiagnosticStrategy{}); err != nil {
 		t.Fatalf("safeStrategyError(nil) = %v, want nil", err)
 	}

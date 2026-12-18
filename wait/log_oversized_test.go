@@ -13,6 +13,7 @@ import (
 // A replay of an oversized line already counted on the previous connection
 // must not count its retained windows a second time.
 func TestScanLogStreamOversizedReplayDoesNotOverCount(t *testing.T) {
+	t.Parallel()
 	line := "ready" + strings.Repeat("x", maxLogLineSize+1) + "\n"
 	match := func(line string) int { return strings.Count(line, "ready") }
 	first := scanLogStream(
@@ -56,6 +57,7 @@ func TestScanLogStreamOversizedReplayDoesNotOverCount(t *testing.T) {
 // occurrences carry over exactly: the prefix occurrence is counted once and
 // the completed line is reconciled against the retained prefix.
 func TestForLogReconnectCompletesOversizedPartialLine(t *testing.T) {
+	t.Parallel()
 	body := "ready" + strings.Repeat("x", maxLogLineSize)
 	match := func(line string) int { return strings.Count(line, "ready") }
 	first := scanLogStream(
@@ -118,6 +120,7 @@ func TestForLogReconnectCompletesOversizedPartialLine(t *testing.T) {
 // counted from the old suffix must disappear when the new suffix no longer
 // matches.
 func TestScanLogStreamOversizedPartialSuffixDisappears(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("x", maxLogLineSize) + "ready"
 	match := func(line string) int { return strings.Count(line, "ready") }
 	first := scanLogStream(
@@ -164,6 +167,7 @@ func TestScanLogStreamOversizedPartialSuffixDisappears(t *testing.T) {
 // lifecycle observation instead of treating the match as final, and a stopped
 // container accepts that provisional match through the oversized partial path.
 func TestForLogOversizedUnterminatedMatchWaitsForStopped(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("x", maxLogLineSize+1) + "ready"
 	t.Run("running", func(t *testing.T) {
 		target := newLifecycleTarget(StateRunning)
@@ -212,6 +216,7 @@ func oversizedLineWindows(line string) ([]byte, []byte) {
 // The retained prefix and suffix are not adjacent. A pattern that cannot cross
 // the skipped middle must not match by gluing the two windows together.
 func TestOversizedRegexpDoesNotGlueRetainedEdges(t *testing.T) {
+	t.Parallel()
 	window := oversizedLogLineWindow
 	line := "ready " + strings.Repeat("x", window) +
 		" ERROR startup failed " + strings.Repeat("x", window)
@@ -228,6 +233,7 @@ func TestOversizedRegexpDoesNotGlueRetainedEdges(t *testing.T) {
 // A single regexp match spanning the retained edges must not be counted once
 // per window.
 func TestOversizedRegexpMatchesBothEdgesCountOnce(t *testing.T) {
+	t.Parallel()
 	line := "server ready " + strings.Repeat("x", maxLogLineSize) + " server ready"
 	prefix, suffix := oversizedLineWindows(line)
 	for _, pattern := range []string{`.*ready.*`, `ready.*`, `.*server ready`, `^.*server ready`} {
@@ -240,6 +246,7 @@ func TestOversizedRegexpMatchesBothEdgesCountOnce(t *testing.T) {
 }
 
 func TestOversizedRegexpWordBoundaryAtPrefixEdge(t *testing.T) {
+	t.Parallel()
 	window := oversizedLogLineWindow
 	edgeLine := func(prefix, next string) ([]byte, []byte) {
 		line := strings.Repeat("a", window-len(prefix)) + prefix + next + strings.Repeat("x", window)
@@ -274,6 +281,7 @@ func TestOversizedRegexpWordBoundaryAtPrefixEdge(t *testing.T) {
 }
 
 func TestOversizedRegexpWordBoundaryAtSuffixEdge(t *testing.T) {
+	t.Parallel()
 	window := oversizedLogLineWindow
 	suffixEdgeLine := func(suffixStart string) ([]byte, []byte) {
 		line := strings.Repeat("x", window+10) + suffixStart +

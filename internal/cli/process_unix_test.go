@@ -67,6 +67,7 @@ func TestTerminateProcessTreeAfterWaitUsesHandleDoneState(t *testing.T) {
 // retained os.Process reports os.ErrProcessDone, and only an unrecognised
 // failure means the child may still be running.
 func TestProcessAlreadyGoneClassifiesKillResults(t *testing.T) {
+	t.Parallel()
 	gone := []error{
 		os.ErrProcessDone,
 		syscall.ESRCH,

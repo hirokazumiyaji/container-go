@@ -31,6 +31,7 @@ func (r *classifyProbeRunner) Run(_ context.Context, args ...string) ([]byte, []
 }
 
 func TestAppleSystemStatusRealStdoutClassifiesProbeFailure(t *testing.T) {
+	t.Parallel()
 	// Apple Container 1.3.0 reports this diagnostic on stdout while
 	// `system status` exits unsuccessfully.
 	stdout, err := os.ReadFile("testdata/apple_system_status_1.3.0.txt")
@@ -58,6 +59,7 @@ func TestAppleSystemStatusRealStdoutClassifiesProbeFailure(t *testing.T) {
 }
 
 func TestClassifyDaemonDownWithTermsInEndpointPaths(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		diagnostic string
@@ -117,6 +119,7 @@ func TestClassifyDaemonDownWithTermsInEndpointPaths(t *testing.T) {
 }
 
 func TestClassifyDockerDesktopUnableToStart(t *testing.T) {
+	t.Parallel()
 	original := &cli.CLIError{
 		Binary:   "docker",
 		Args:     []string{"run"},
@@ -141,6 +144,7 @@ func TestClassifyDockerDesktopUnableToStart(t *testing.T) {
 }
 
 func TestDockerProbeUnavailableRequiresStructuredDesktopPhrase(t *testing.T) {
+	t.Parallel()
 	for _, stderr := range []string{
 		"Error response from daemon: unable to start",
 		"Error response from daemon: Docker Desktop is unable to startup",
@@ -162,6 +166,7 @@ func TestDockerProbeUnavailableRequiresStructuredDesktopPhrase(t *testing.T) {
 }
 
 func TestClassifyExplicitProbeDoesNotTreatBareConfigAsNonLiveness(t *testing.T) {
+	t.Parallel()
 	orig := &cli.CLIError{
 		Binary: "container", Args: []string{"run", "--name", "myctr"},
 		ExitCode: 1, Stderr: "configuration changed while the command was running",
@@ -184,6 +189,7 @@ func TestClassifyExplicitProbeDoesNotTreatBareConfigAsNonLiveness(t *testing.T) 
 }
 
 func TestClassifyProbeFailureMatrix(t *testing.T) {
+	t.Parallel()
 	backends := []struct {
 		name       string
 		probe      cli.Probe

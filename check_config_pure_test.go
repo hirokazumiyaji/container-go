@@ -11,6 +11,7 @@ import (
 // option contract without spawning a CLI process or normalizing the caller's
 // config.
 func TestAppleValidateConfigIsPure(t *testing.T) {
+	t.Parallel()
 	runner := newCountingRunner(newTestRunner())
 	cfg := appleCapabilityConfig(t, WithPlatform("linux/armel"))
 	cfg.runner = runner
@@ -43,6 +44,7 @@ func TestAppleValidateConfigIsPure(t *testing.T) {
 }
 
 func TestAppleValidateConfigRejectsWithoutBackendIO(t *testing.T) {
+	t.Parallel()
 	runner := newCountingRunner(newTestRunner())
 	cfg := appleCapabilityConfig(t, WithName("a"))
 	cfg.runner = runner
@@ -57,6 +59,7 @@ func TestAppleValidateConfigRejectsWithoutBackendIO(t *testing.T) {
 }
 
 func TestDockerValidateConfigIsPure(t *testing.T) {
+	t.Parallel()
 	runner := newCountingRunner(newTestRunner())
 	cfg := &config{runner: runner, eng: dockerEngine{}}
 	before := *cfg
@@ -73,6 +76,7 @@ func TestDockerValidateConfigIsPure(t *testing.T) {
 }
 
 func TestDockerValidateConfigRejectsBeforeRuntimeProbe(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		cfg     *config

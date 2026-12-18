@@ -76,6 +76,7 @@ func tricklingBodyHandler(t *testing.T, chunks int, delay time.Duration) http.Ha
 // new TCP connection. Reading the body keeps one connection alive for
 // the whole poll.
 func TestForHTTPPollsReuseOneConnection(t *testing.T) {
+	t.Parallel()
 	var probes atomic.Int64
 	srv := newConnCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
 		probes.Add(1)
@@ -87,7 +88,7 @@ func TestForHTTPPollsReuseOneConnection(t *testing.T) {
 
 	// Each probe reads a body that takes ~80ms to arrive, so the
 	// startup timeout has to cover several iterations.
-	s := ForHTTP("/").WithPollInterval(time.Millisecond).WithStartupTimeout(3 * time.Second)
+	s := ForHTTP("/").WithPollInterval(time.Millisecond).WithStartupTimeout(600 * time.Millisecond)
 	if err := s.WaitUntilReady(context.Background(), target); err == nil {
 		t.Fatal("want timeout when the endpoint never becomes ready")
 	}
@@ -109,6 +110,7 @@ func TestForHTTPPollsReuseOneConnection(t *testing.T) {
 // stalled readiness body into a false timeout after the status already
 // said the container was ready.
 func TestForHTTPAcceptedStatusSkipsHangingBody(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	srv := newConnCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -142,6 +144,7 @@ func TestForHTTPAcceptedStatusSkipsHangingBody(t *testing.T) {
 // endpoint cannot turn the drain into unbounded memory growth. The wait
 // still has to terminate and still has to honour the status it received.
 func TestForHTTPDrainIsBounded(t *testing.T) {
+	t.Parallel()
 	// 8MiB, far past the 64KiB cap.
 	body := make([]byte, 8<<20)
 	for i := range body {
@@ -182,6 +185,7 @@ func TestForHTTPDrainIsBounded(t *testing.T) {
 // The response arrived, so the matcher decides the outcome and the drain
 // result is not the wait's verdict.
 func TestForHTTPStatusVerdictSurvivesDrainError(t *testing.T) {
+	t.Parallel()
 	// Announce a reject body, deliver part of it, then abort. The client
 	// sees a 503 and then a body read error while draining for reuse.
 	srv := newConnCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +214,7 @@ func TestForHTTPStatusVerdictSurvivesDrainError(t *testing.T) {
 // swallow the status: a response past the drain cap that the matcher
 // rejects still reports the status, not a drain problem.
 func TestForHTTPRejectsAnOversizedStatusVerdict(t *testing.T) {
+	t.Parallel()
 	body := make([]byte, 8<<20)
 	for i := range body {
 		body[i] = 'x'
@@ -222,7 +227,7 @@ func TestForHTTPRejectsAnOversizedStatusVerdict(t *testing.T) {
 	target := newFakeTarget()
 	target.endpoint = srv.Listener.Addr().String()
 
-	err := ForHTTP("/").WithStartupTimeout(3*time.Second).WaitUntilReady(context.Background(), target)
+	err := ForHTTP("/").WithStartupTimeout(500*time.Millisecond).WaitUntilReady(context.Background(), target)
 	if err == nil {
 		t.Fatal("want an error when the status is 500")
 	}

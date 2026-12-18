@@ -38,6 +38,7 @@ func TestRunRejectsNilOptionBeforeBackend(t *testing.T) {
 }
 
 func TestConfigValidateChecksCrossOptionReuseInvariant(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := (WithReuse())(cfg); err != nil {
 		t.Fatal(err)
@@ -82,6 +83,7 @@ func TestWithFilesRejectsEmptyHostPathBeforeBackend(t *testing.T) {
 }
 
 func TestWithFilesResolvesHostPathToAbsolute(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	if err := (WithFiles(File{HostPath: "testdata/docker_inspect_v29.json", ContainerPath: "/tmp/input"}))(cfg); err != nil {
 		t.Fatalf("WithFiles: %v", err)
@@ -134,6 +136,7 @@ func TestCopyFileFromContainerUsesPOSIXPathNormalization(t *testing.T) {
 }
 
 func TestDockerVolumeGrammarIsCompleteAndBackendNeutral(t *testing.T) {
+	t.Parallel()
 	valid := []string{"ab", "a1", "a_b", "a.b", "a-b", "1a", strings.Repeat("a", maxVolumeNameBytes)}
 	for _, name := range valid {
 		t.Run("valid/"+name, func(t *testing.T) {
@@ -289,6 +292,7 @@ func TestMemoryValidationBoundaries(t *testing.T) {
 }
 
 func TestCommonRunArgsIncludesReachableMountArgument(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	m := Mount{Type: MountVolume, Source: "ab", Target: "/data", ReadOnly: true}
 	if err := (WithMounts(m))(cfg); err != nil {
@@ -316,6 +320,7 @@ func TestStopRejectsNegativeTimeoutBeforeBackend(t *testing.T) {
 }
 
 func TestValidationErrorFieldAndSecretContract(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		option string
@@ -391,6 +396,7 @@ func TestValidationErrorFieldAndSecretContract(t *testing.T) {
 }
 
 func TestValidationErrorMessageTracksErr(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("canonical cause")
 	err := &ValidationError{Option: "Test", Field: "value", Message: "stale message", Err: cause}
 	err.Message = "mutated message"

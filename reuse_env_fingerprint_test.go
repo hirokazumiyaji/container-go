@@ -20,6 +20,7 @@ func applyOptions(t *testing.T, cfg *config, opts ...Option) {
 }
 
 func TestReuseEnvFingerprintValue(t *testing.T) {
+	t.Parallel()
 	first := newConfig()
 	applyOptions(t, first, WithReuseEnvFingerprint(), WithEnv(map[string]string{"A": "1", "B": "2"}))
 	second := newConfig()
@@ -76,6 +77,7 @@ func TestReuseEnvFingerprintRequiresReuse(t *testing.T) {
 }
 
 func TestReuseEnvFingerprintFlightKey(t *testing.T) {
+	t.Parallel()
 	base := newConfig()
 	base.eng = dockerEngine{}
 	base.name = "shared"
@@ -229,6 +231,7 @@ func TestReuseEnvFingerprintAttach(t *testing.T) {
 }
 
 func TestReuseEnvFingerprintReservedLabel(t *testing.T) {
+	t.Parallel()
 	if !domain.IsReservedLabel(domain.LabelReuseEnvFingerprint) {
 		t.Fatal("environment fingerprint label is not reserved")
 	}
@@ -252,6 +255,7 @@ func TestReuseEnvFingerprintReservedLabel(t *testing.T) {
 }
 
 func TestReuseConfigHashIncludesExtendedOptions(t *testing.T) {
+	t.Parallel()
 	base := newConfig()
 	for name, opt := range map[string]Option{
 		"read-only":   WithReadOnlyRootFS(),

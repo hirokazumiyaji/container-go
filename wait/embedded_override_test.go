@@ -22,6 +22,7 @@ func (s *overridingFuncStrategy) WaitUntilReady(context.Context, Target) error {
 }
 
 func TestCompositesCallOverriddenEmbeddedWaitUntilReady(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(Strategy) error{
 		"ForAll": func(s Strategy) error {
 			return ForAll(s).WithStartupTimeout(time.Second).WaitUntilReady(context.Background(), newFakeTarget())

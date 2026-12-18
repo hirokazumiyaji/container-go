@@ -151,6 +151,7 @@ func (s *terminalStream) Done() <-chan struct{} { return s.closed }
 func (s *terminalStream) TerminalError() error  { return s.err }
 
 func TestClassifyingStreamCachesOriginalTerminalCLIError(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{systemUp: false}
 	terminal := &cli.CLIError{Args: []string{"logs", "--follow", "myctr"}, ExitCode: 31, Stderr: "terminal failure"}
 	underlying := &terminalStream{err: terminal, closed: make(chan struct{})}
@@ -180,6 +181,7 @@ func TestClassifyingStreamCachesOriginalTerminalCLIError(t *testing.T) {
 }
 
 func TestReuseRejectsUnmanagedOrUngeneratedAdoption(t *testing.T) {
+	t.Parallel()
 	cases := map[string]map[string]string{
 		"unmanaged": {reuseLabel: "true",
 			reuseConfigLabel: defaultReuseFingerprint, creationLabel: "aaaaaaaaaaaaaaaa"},
@@ -196,6 +198,7 @@ func TestReuseRejectsUnmanagedOrUngeneratedAdoption(t *testing.T) {
 }
 
 func TestDeleteStoppedReuseRefusesEmptyGeneration(t *testing.T) {
+	t.Parallel()
 	runner := &replacementInspectRunner{}
 	err := deleteReuseGeneration(context.Background(), &config{
 		runner: runner, eng: appleEngine{}, name: "shared",
@@ -206,6 +209,7 @@ func TestDeleteStoppedReuseRefusesEmptyGeneration(t *testing.T) {
 }
 
 func TestLazyCacheRejectsReplacementNameLookup(t *testing.T) {
+	t.Parallel()
 	runner := replacementInspectRunner{
 		data: ownedDockerInspect("replacement-uid", "replacement-generation", false, true),
 	}
@@ -229,6 +233,7 @@ func TestLazyCacheRejectsReplacementNameLookup(t *testing.T) {
 }
 
 func TestCacheKeepsIdentityAndEndpointImmutable(t *testing.T) {
+	t.Parallel()
 	original := &engineInfo{
 		state:  StateRunning,
 		labels: map[string]string{managedLabel: "true", sessionLabel: sessionID(), creationLabel: revalidateTestGenA},

@@ -22,6 +22,7 @@ const (
 )
 
 func TestTerminateContainerIsNilSafe(t *testing.T) {
+	t.Parallel()
 	if err := TerminateContainer(context.Background(), nil); err != nil {
 		t.Fatalf("TerminateContainer(nil) = %v, want nil", err)
 	}
@@ -68,6 +69,7 @@ func TestCleanupRunsAtTestEnd(t *testing.T) {
 }
 
 func TestCleanupIsNilSafe(t *testing.T) {
+	t.Parallel()
 	t.Run("inner", func(t *testing.T) {
 		Cleanup(t, nil) // must not panic at cleanup time
 	})
@@ -102,6 +104,7 @@ const pruneLsJSON = `[
 ]`
 
 func TestPruneRemovesOnlyManagedStoppedContainers(t *testing.T) {
+	t.Parallel()
 	f := &lsRunner{fakeRunner: newTestRunner(), lsJSON: pruneLsJSON}
 
 	removed, err := pruneWith(context.Background(), f, appleEngine{})
@@ -157,6 +160,7 @@ func (d *dockerListRunner) Run(ctx context.Context, args ...string) ([]byte, []b
 }
 
 func TestDockerPruneAndReuseGroupUseVolumeCleanup(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(context.Context, *dockerListRunner) ([]string, error)
@@ -207,6 +211,7 @@ func TestDockerPruneAndReuseGroupUseVolumeCleanup(t *testing.T) {
 }
 
 func TestDockerPruneReportsVolumeDeleteFailure(t *testing.T) {
+	t.Parallel()
 	r := &dockerListRunner{
 		fakeRunner: newTestRunner(),
 		output:     cleanupDockerIDOne + "\n",
@@ -229,6 +234,7 @@ func TestDockerPruneReportsVolumeDeleteFailure(t *testing.T) {
 }
 
 func TestDockerPruneAcceptsPreciseContainerNotFound(t *testing.T) {
+	t.Parallel()
 	id := cleanupDockerIDOne
 	r := &dockerListRunner{
 		fakeRunner: newTestRunner(),
@@ -249,6 +255,7 @@ func TestDockerPruneAcceptsPreciseContainerNotFound(t *testing.T) {
 }
 
 func TestDockerPruneSelectsExitedDeadAndCreated(t *testing.T) {
+	t.Parallel()
 	args := (dockerEngine{}).listArgs()
 	for _, want := range []string{"status=exited", "status=dead", "status=created"} {
 		if !slices.Contains(args, want) {
@@ -285,6 +292,7 @@ func (r *cleanupTBRecorder) Errorf(format string, args ...any) {
 }
 
 func TestCleanupFunctionsMarkThemselvesAsHelpers(t *testing.T) {
+	t.Parallel()
 	tb := &cleanupTBRecorder{}
 	Cleanup(tb, nil)
 	if tb.helpers < 2 {
@@ -338,6 +346,7 @@ func TestNonStrictCleanupLogsCleanupFailure(t *testing.T) {
 }
 
 func TestSessionLabelValueIsValid(t *testing.T) {
+	t.Parallel()
 	id := sessionID()
 	if len(id) != 16 || strings.ToLower(id) != id {
 		t.Errorf("sessionID = %q, want 16 lowercase hex chars", id)
@@ -446,6 +455,7 @@ func TestExplicitTerminateIgnoresKeepEnv(t *testing.T) {
 }
 
 func TestPruneOptionsValidation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		opt     PruneOption
@@ -503,6 +513,7 @@ func TestPruneOptionsValidation(t *testing.T) {
 }
 
 func TestWithPruneOlderThanSetsConfig(t *testing.T) {
+	t.Parallel()
 	cfg, err := parsePruneOptions("Prune", []PruneOption{WithPruneOlderThan(2 * time.Hour)})
 	if err != nil {
 		t.Fatalf("parsePruneOptions: %v", err)
@@ -556,6 +567,7 @@ func (r *pruneAgeDockerRunner) deletedIDs() []string {
 }
 
 func TestPruneOlderThanFiltersDockerCandidates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	oldID := cleanupDockerIDOne
 	boundaryID := cleanupDockerIDTwo
@@ -586,6 +598,7 @@ func TestPruneOlderThanFiltersDockerCandidates(t *testing.T) {
 }
 
 func TestPruneOlderThanKeepsDockerCandidateWithoutCreationTime(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	runner := &pruneAgeDockerRunner{
 		fakeRunner: newTestRunner(),
@@ -614,6 +627,7 @@ func pruneFixtureCreated(container pruneFixtureContainer, at time.Time) pruneFix
 }
 
 func TestPruneOlderThanFiltersAppleCandidates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	old := pruneFixtureCreated(
 		pruneFixture("old", "aaaaaaaaaaaaaaaa", string(StateStopped), "", true),
@@ -647,6 +661,7 @@ func TestPruneOlderThanFiltersAppleCandidates(t *testing.T) {
 }
 
 func TestPruneOlderThanUsesAppleInspectTimeWhenListTimeIsMissing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	listed := pruneFixture("old", "aaaaaaaaaaaaaaaa", string(StateStopped), "", true)
 	fresh := pruneFixtureCreated(listed, now.Add(-2*time.Hour))
@@ -668,6 +683,7 @@ func TestPruneOlderThanUsesAppleInspectTimeWhenListTimeIsMissing(t *testing.T) {
 }
 
 func TestPruneOlderThanKeepsAppleCandidateThatBecameRecent(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	listed := pruneFixtureCreated(
 		pruneFixture("shared", "aaaaaaaaaaaaaaaa", string(StateStopped), "", true),
@@ -740,6 +756,7 @@ func (b *blockingPruneRunner) Run(ctx context.Context, args ...string) ([]byte, 
 }
 
 func TestPruneConcurrentDeletion(t *testing.T) {
+	t.Parallel()
 	ids := []string{
 		cleanupDockerIDOne,
 		cleanupDockerIDTwo,
@@ -787,6 +804,7 @@ func TestPruneConcurrentDeletion(t *testing.T) {
 }
 
 func TestPruneOverallTimeoutReportsRemaining(t *testing.T) {
+	t.Parallel()
 	ids := []string{
 		cleanupDockerIDOne,
 		cleanupDockerIDTwo,
@@ -820,6 +838,7 @@ func TestPruneOverallTimeoutReportsRemaining(t *testing.T) {
 }
 
 func TestPruneTimeoutCapsCallerWithLaterDeadline(t *testing.T) {
+	t.Parallel()
 	ids := []string{cleanupDockerIDOne}
 	runner := &blockingPruneRunner{
 		fakeRunner: newTestRunner(),
@@ -872,6 +891,7 @@ func (r *inspectDeadlinePruneRunner) Run(ctx context.Context, args ...string) ([
 // unchanged, so the verify step has to be capped explicitly or a hung inspect
 // runs until the overall deadline instead of queryTimeout.
 func TestPruneDockerCandidateIsBoundedByQueryTimeout(t *testing.T) {
+	t.Parallel()
 	runner := &inspectDeadlinePruneRunner{fakeRunner: newTestRunner()}
 	removed, err := pruneWith(context.Background(), runner, dockerEngine{}, WithPruneTimeout(time.Hour))
 	if err != nil {

@@ -3,6 +3,7 @@ package container
 import "testing"
 
 func TestParseInspectHealthStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		state string

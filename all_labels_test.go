@@ -11,6 +11,7 @@ import (
 // caller-supplied labels from overriding them. The assignment count is
 // tested in internal/domain, where BuildLabels owns it.
 func TestAllLabelsSetsEachInternalLabelOnce(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.creation = "abc123"
 	cfg.reuse = true
@@ -35,6 +36,7 @@ func TestAllLabelsSetsEachInternalLabelOnce(t *testing.T) {
 // A config that activates no optional label must still carry the two
 // labels that are unconditional, and no empty-valued ones.
 func TestAllLabelsOmitsUnsetOptionalLabels(t *testing.T) {
+	t.Parallel()
 	got := newConfig().allLabels()
 	want := map[string]string{
 		managedLabel: "true",
@@ -51,6 +53,7 @@ func TestAllLabelsOmitsUnsetOptionalLabels(t *testing.T) {
 // overwrite is what keeps the generation label trustworthy if that
 // ever stops being the only path.
 func TestAllLabelsInternalLabelsWinOverReserved(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.creation = "real"
 	cfg.reuse = true
@@ -82,6 +85,7 @@ func TestAllLabelsInternalLabelsWinOverReserved(t *testing.T) {
 // request reuse: otherwise an ownership check could accept a container
 // that was never created through the reuse path.
 func TestAllLabelsDropsForgedOptionalReservedLabels(t *testing.T) {
+	t.Parallel()
 	cfg := newConfig()
 	cfg.labels = map[string]string{
 		managedLabel:    "false",

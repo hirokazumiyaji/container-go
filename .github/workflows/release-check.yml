@@ -83,6 +83,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+          # A single small package test: leave the 1.26.0 root module cache
+          # key to ci.yml's test and race jobs instead of claiming it here.
+          cache: false
 
       - name: Docs and CHANGELOG agree on a version
         run: go test ./internal/releasecheck/...
@@ -144,6 +147,19 @@ jobs:
           # and 1.25.0 still reports CVEs fixed in later patch releases.
           # Pin the patch level so the gate does not float.
           go-version: '1.27.5'
+          # Reuse ci.yml lint's cache key: same runner, pinned 1.27.5
+          # toolchain, and dependency selection. verify never runs on pushes to
+          # main, so a key of its own could never be primed there and every PR
+          # would miss and upload a duplicate; lint populates this key on main.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            bench/go.mod
+            bench/go.sum
+            tools/go.mod
+            tools/go.sum
+            Makefile
+            .golangci.yml
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           # v2.13.0 cannot decode Go 1.27 export data (version 5).

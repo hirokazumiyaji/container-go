@@ -5,6 +5,7 @@
 package workflowcheck
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
@@ -39,8 +40,12 @@ var (
 	jobIfKey = regexp.MustCompile(`^    if:\s*(.*)$`)
 	// jobTimeoutKey matches a job-level timeout-minutes: at four-space indentation.
 	jobTimeoutKey = regexp.MustCompile(`^    timeout-minutes:\s*`)
+	// jobRunsOnKey matches a job-level runs-on: at four-space indentation.
+	jobRunsOnKey = regexp.MustCompile(`^    runs-on:\s*(.*)$`)
 	// stepWithKey matches a step-level with: mapping key.
 	stepWithKey = regexp.MustCompile(`^(\s*)with:\s*(?:#.*)?$`)
+	// setupGoMatrixRef matches a with: value that is exactly one matrix lookup.
+	setupGoMatrixRef = regexp.MustCompile(`^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$`)
 	// vetIntegrationVar captures the command the Makefile centralizes as
 	// VET_INTEGRATION, which every tagged vet gate is expected to share.
 	vetIntegrationVar = regexp.MustCompile(`^VET_INTEGRATION\s*:?=\s*(.+)$`)
@@ -1367,6 +1372,447 @@ func TestDependabotTracksToolsModule(t *testing.T) {
 	if !strings.Contains(string(content), `directory: "/tools"`) {
 		t.Fatalf("%s must track directory: \"/tools\"", dependabotPath)
 	}
+}
+
+// setupGoStep is the cache-relevant configuration of one actions/setup-go
+// step: whether caching is enabled, which dependency files build its cache
+// key, and which Go versions and runner OSes it can run with.
+type setupGoStep struct {
+	workflow    string
+	job         string
+	line        int
+	cache       bool
+	explicitDep bool
+	depPatterns []string
+	goVersions  []string
+	runnerOS    []string
+}
+
+// setup-go derives its cache key from the runner OS/architecture, the resolved
+// Go version, and the contents of cache-dependency-path. Two jobs on the same
+// runner and toolchain with the same dependency files therefore share one key:
+// the first to finish saves it and the other's build cache is never stored.
+// Each caching job must select dependency files that no other caching job on
+// the same runner uses, except release-check.yml verify, which deliberately
+// shares ci.yml lint's key so it restores from main.
+func TestSetupGoCacheKeysAreIsolated(t *testing.T) {
+	seen := map[string][]setupGoStep{}
+	for _, step := range allSetupGoSteps(t) {
+		if !step.cache {
+			continue
+		}
+		if !step.explicitDep {
+			t.Errorf("%s:%d: job %q caches setup-go without cache-dependency-path; its key would be the implicit root go.mod default",
+				step.workflow, step.line, step.job)
+			continue
+		}
+		hash := setupGoDependencyHash(t, step.depPatterns)
+		for _, osName := range step.runnerOS {
+			key := osName + "\x00" + hash
+			for _, prev := range seen[key] {
+				if prev.workflow == step.workflow && prev.job == step.job {
+					continue
+				}
+				if setupGoSharesCacheKey(prev, step) {
+					continue
+				}
+				if !goVersionsOverlap(prev.goVersions, step.goVersions) {
+					continue
+				}
+				t.Errorf("%s:%d: job %q and %s:%d: job %q share a setup-go cache key on %s: dependency selection %v with overlapping Go versions %v / %v",
+					step.workflow, step.line, step.job, prev.workflow, prev.line, prev.job, osName,
+					step.depPatterns, prev.goVersions, step.goVersions)
+			}
+			seen[key] = append(seen[key], step)
+		}
+	}
+}
+
+// setupGoSharesCacheKey reports whether two jobs deliberately share one
+// setup-go cache key. release-check's verify job never runs on pushes to main,
+// so a key of its own could never be primed there; it reuses ci.yml lint's key
+// (same runner, pinned 1.27.5 toolchain, and dependency selection), which lint
+// populates on main.
+func setupGoSharesCacheKey(a, b setupGoStep) bool {
+	aID := filepath.Base(a.workflow) + "/" + a.job
+	bID := filepath.Base(b.workflow) + "/" + b.job
+	shared := [][2]string{
+		{"ci.yml/lint", "release-check.yml/verify"},
+	}
+	for _, pair := range shared {
+		if (pair[0] == aID && pair[1] == bID) || (pair[0] == bID && pair[1] == aID) {
+			return true
+		}
+	}
+	return false
+}
+
+// Tool-only jobs must not claim a module cache key, the bench test job keys on
+// the bench module's go.sum, and the heavy build/test jobs must keep caching so
+// their caches can actually be saved under the isolated keys above.
+func TestSetupGoCachesAreScopedByJob(t *testing.T) {
+	byWorkflow := map[string]map[string]setupGoStep{}
+	for _, step := range allSetupGoSteps(t) {
+		name := filepath.Base(step.workflow)
+		if byWorkflow[name] == nil {
+			byWorkflow[name] = map[string]setupGoStep{}
+		}
+		if _, dup := byWorkflow[name][step.job]; dup {
+			t.Errorf("%s: job %q has more than one setup-go step; this check expects one", name, step.job)
+			continue
+		}
+		byWorkflow[name][step.job] = step
+	}
+
+	for _, job := range []string{"govulncheck", "bench-govulncheck", "workflow-lint", "bench-lint"} {
+		step, ok := byWorkflow["ci.yml"][job]
+		if !ok {
+			t.Errorf("ci.yml: no setup-go step for tool-only job %q", job)
+			continue
+		}
+		if !step.cache {
+			continue
+		}
+		if !slices.Equal(step.depPatterns, []string{"tools/go.sum"}) {
+			t.Errorf("ci.yml: tool-only job %q caches setup-go with %v; set cache: false or cache-dependency-path: tools/go.sum",
+				job, step.depPatterns)
+		}
+	}
+
+	crossBuild, ok := byWorkflow["ci.yml"]["cross-build"]
+	if !ok {
+		t.Fatal("ci.yml: no setup-go step for cross-build")
+	}
+	if crossBuild.cache {
+		t.Error("ci.yml: cross-build must keep setup-go caching disabled; its matrix legs share one cache key")
+	}
+
+	benchTest, ok := byWorkflow["ci.yml"]["bench-test"]
+	if !ok {
+		t.Fatal("ci.yml: no setup-go step for bench-test")
+	}
+	if !benchTest.cache {
+		t.Error("ci.yml: bench-test must keep its build cache enabled")
+	}
+	if !slices.Equal(benchTest.depPatterns, []string{"bench/go.sum"}) {
+		t.Errorf("ci.yml: bench-test cache-dependency-path = %v, want [bench/go.sum]", benchTest.depPatterns)
+	}
+
+	for _, want := range []struct {
+		workflow string
+		job      string
+	}{
+		{"ci.yml", "cross-platform"},
+		{"ci.yml", "test"},
+		{"ci.yml", "race"},
+		{"ci.yml", "lint"},
+		{"ci.yml", "vet-integration"},
+		{"ci.yml", "integration-docker"},
+		{"release-check.yml", "verify"},
+	} {
+		step, ok := byWorkflow[want.workflow][want.job]
+		if !ok {
+			t.Errorf("%s: no setup-go step for job %q", want.workflow, want.job)
+			continue
+		}
+		if !step.cache {
+			t.Errorf("%s: job %q must keep its build cache enabled so its isolated key can be saved",
+				want.workflow, want.job)
+		}
+	}
+
+	lint, lintOK := byWorkflow["ci.yml"]["lint"]
+	verify, verifyOK := byWorkflow["release-check.yml"]["verify"]
+	if lintOK && verifyOK {
+		if !slices.Equal(lint.depPatterns, verify.depPatterns) ||
+			!slices.Equal(lint.goVersions, verify.goVersions) ||
+			!slices.Equal(lint.runnerOS, verify.runnerOS) {
+			t.Errorf("release-check.yml: verify must reuse ci.yml lint's setup-go cache key; lint = (%v, %v, %v), verify = (%v, %v, %v)",
+				lint.depPatterns, lint.goVersions, lint.runnerOS,
+				verify.depPatterns, verify.goVersions, verify.runnerOS)
+		}
+	}
+}
+
+// allSetupGoSteps parses every setup-go step in every workflow file.
+func allSetupGoSteps(t *testing.T) []setupGoStep {
+	t.Helper()
+	var out []setupGoStep
+	for _, path := range workflowFiles(t) {
+		out = append(out, setupGoSteps(t, path)...)
+	}
+	return out
+}
+
+func setupGoSteps(t *testing.T, path string) []setupGoStep {
+	t.Helper()
+	lines := readLines(t, path)
+	var out []setupGoStep
+	for i, line := range lines {
+		if !strings.Contains(line, "actions/setup-go@") {
+			continue
+		}
+		job := jobAtLine(lines, i)
+		if job == "" {
+			t.Errorf("%s:%d: setup-go step outside a job", path, i+1)
+			continue
+		}
+		with := stepWithValues(lines, i)
+		step := setupGoStep{
+			workflow: path,
+			job:      job,
+			line:     i + 1,
+			cache:    true,
+		}
+		if v, ok := with["cache"]; ok {
+			if len(v) != 1 || (v[0] != "true" && v[0] != "false") {
+				t.Errorf("%s:%d: job %q cache = %v, want true or false", path, i+1, job, v)
+				continue
+			}
+			step.cache = v[0] == "true"
+		}
+		if v, ok := with["cache-dependency-path"]; ok {
+			step.depPatterns = v
+			step.explicitDep = true
+		} else {
+			// setup-go defaults to the root go.mod.
+			step.depPatterns = []string{"go.mod"}
+		}
+		switch {
+		case len(with["go-version"]) > 0:
+			step.goVersions = expandSetupGoMatrix(t, path, lines, job, with["go-version"])
+		case len(with["go-version-file"]) > 0:
+			if len(with["go-version-file"]) != 1 {
+				t.Errorf("%s:%d: job %q go-version-file = %v, want one path", path, i+1, job, with["go-version-file"])
+				continue
+			}
+			step.goVersions = []string{moduleGoVersion(t, filepath.Join("..", "..", with["go-version-file"][0]))}
+		default:
+			t.Errorf("%s:%d: job %q setup-go has neither go-version nor go-version-file", path, i+1, job)
+			continue
+		}
+		step.runnerOS = setupGoRunnerOS(t, path, lines, job)
+		out = append(out, step)
+	}
+	return out
+}
+
+// expandSetupGoMatrix resolves a single value that may be a ${{ matrix.* }}
+// lookup into the inline matrix list it refers to.
+func expandSetupGoMatrix(t *testing.T, path string, lines []string, job string, values []string) []string {
+	t.Helper()
+	if len(values) != 1 {
+		t.Errorf("%s: job %q setup-go value = %v, want one value", path, job, values)
+		return nil
+	}
+	m := setupGoMatrixRef.FindStringSubmatch(values[0])
+	if m == nil {
+		return []string{values[0]}
+	}
+	out, ok := matrixValues(lines, job, m[1])
+	if !ok {
+		t.Errorf("%s: job %q references matrix.%s but no inline matrix list declares it", path, job, m[1])
+		return nil
+	}
+	return out
+}
+
+// matrixValues returns the entries of an inline matrix list (`key: [a, b]`) in
+// the job's body.
+func matrixValues(lines []string, job, key string) ([]string, bool) {
+	pattern := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `:\s*\[(.*)\]\s*(?:#.*)?$`)
+	for _, line := range jobBodyLines(lines, job) {
+		m := pattern.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		var out []string
+		for _, entry := range strings.Split(m[1], ",") {
+			entry = strings.Trim(strings.TrimSpace(entry), `"'`)
+			if entry != "" {
+				out = append(out, entry)
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// setupGoRunnerOS maps the job's runs-on labels to setup-go's RUNNER_OS key
+// component.
+func setupGoRunnerOS(t *testing.T, path string, lines []string, job string) []string {
+	t.Helper()
+	raw := ""
+	for _, line := range jobBodyLines(lines, job) {
+		if m := jobRunsOnKey.FindStringSubmatch(line); m != nil {
+			raw = strings.TrimSpace(strings.SplitN(m[1], "#", 2)[0])
+			break
+		}
+	}
+	if raw == "" {
+		t.Errorf("%s: job %q has no runs-on", path, job)
+		return nil
+	}
+	var out []string
+	for _, label := range expandSetupGoMatrix(t, path, lines, job, []string{raw}) {
+		label = strings.Trim(label, `"'`)
+		var osName string
+		switch {
+		case strings.HasPrefix(label, "ubuntu-"):
+			osName = "Linux"
+		case strings.HasPrefix(label, "windows-"):
+			osName = "Windows"
+		case strings.HasPrefix(label, "macos-"):
+			osName = "macOS"
+		default:
+			t.Errorf("%s: job %q runs-on %q has no known RUNNER_OS mapping", path, job, label)
+			continue
+		}
+		if !slices.Contains(out, osName) {
+			out = append(out, osName)
+		}
+	}
+	return out
+}
+
+// jobAtLine returns the job key that owns the line at idx.
+func jobAtLine(lines []string, idx int) string {
+	job := ""
+	for _, line := range lines[:idx] {
+		if m := jobLine.FindStringSubmatch(line); m != nil {
+			job = m[1]
+		}
+	}
+	return job
+}
+
+// stepWithValues returns the entries of the with: mapping of the step whose
+// uses: line is at usesIdx. Block-scalar values are split into their items.
+func stepWithValues(lines []string, usesIdx int) map[string][]string {
+	keyIndent := stepKeyIndent(lines[usesIdx])
+	listIndent := leadingSpaces(lines[usesIdx])
+	values := map[string][]string{}
+	inWith := false
+	for i := usesIdx + 1; i < len(lines); {
+		line := lines[i]
+		trim := strings.TrimSpace(line)
+		if trim == "" {
+			i++
+			continue
+		}
+		indent := leadingSpaces(line)
+		if strings.HasPrefix(trim, "-") && indent <= listIndent {
+			break
+		}
+		if indent < keyIndent {
+			break
+		}
+		if !inWith {
+			if indent == keyIndent && stepWithKey.MatchString(line) {
+				inWith = true
+			}
+			i++
+			continue
+		}
+		if indent <= keyIndent {
+			break
+		}
+		if strings.HasPrefix(trim, "#") {
+			i++
+			continue
+		}
+		key, raw, ok := strings.Cut(trim, ":")
+		if !ok {
+			i++
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value := strings.TrimSpace(raw)
+		if blockScalar.MatchString(value) {
+			var items []string
+			j := i + 1
+			for ; j < len(lines); j++ {
+				cont := lines[j]
+				if strings.TrimSpace(cont) == "" {
+					continue
+				}
+				if leadingSpaces(cont) <= indent {
+					break
+				}
+				items = append(items, strings.Trim(strings.TrimSpace(cont), `"'`))
+			}
+			values[key] = items
+			i = j
+			continue
+		}
+		value = strings.TrimSpace(strings.SplitN(value, "#", 2)[0])
+		values[key] = []string{strings.Trim(value, `"'`)}
+		i++
+	}
+	return values
+}
+
+// setupGoDependencyHash reproduces setup-go's dependency-path digest: the
+// concatenated SHA-256 of each matched file's contents. Paths are not part of
+// the digest, so two jobs keyed on different files with the same contents
+// would still collide.
+func setupGoDependencyHash(t *testing.T, patterns []string) string {
+	t.Helper()
+	if len(patterns) == 0 {
+		t.Fatal("cache-dependency-path resolved to no files")
+	}
+	files := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		if strings.Contains(pattern, "${{") || strings.ContainsAny(pattern, "*?[") {
+			t.Fatalf("cache-dependency-path %q uses glob or expression syntax this check does not model; extend the check before adding it", pattern)
+		}
+		path := filepath.Join("..", "..", pattern)
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("cache-dependency-path %q: %v", pattern, err)
+		}
+		files = append(files, path)
+	}
+	slices.Sort(files)
+	hash := sha256.New()
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		digest := sha256.Sum256(data)
+		if _, err := hash.Write(digest[:]); err != nil {
+			t.Fatalf("hash %s: %v", path, err)
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+// goVersionsOverlap reports whether two setup-go steps can resolve to the same
+// Go release. `stable` is treated as overlapping every pinned version: it
+// floats, so a pinned job and a stable job can land on the same release.
+func goVersionsOverlap(a, b []string) bool {
+	if slices.Contains(a, "stable") || slices.Contains(b, "stable") {
+		return true
+	}
+	for _, version := range a {
+		if slices.Contains(b, version) {
+			return true
+		}
+	}
+	return false
+}
+
+// moduleGoVersion returns the go directive of a go.mod file.
+func moduleGoVersion(t *testing.T, path string) string {
+	t.Helper()
+	for _, line := range readLines(t, path) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "go" {
+			return fields[1]
+		}
+	}
+	t.Fatalf("%s: no go directive", path)
+	return ""
 }
 
 // An integration-tagged test is excluded from the default untagged suite, so

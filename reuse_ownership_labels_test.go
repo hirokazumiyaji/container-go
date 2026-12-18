@@ -317,8 +317,8 @@ func TestReuseDeleteNotFoundRemainsIdempotent(t *testing.T) {
 	}
 	r := &inspectErrorRunner{stderr: "container not found: shared"}
 	cfg := &config{runner: r, eng: appleEngine{}, name: "shared"}
-	if err := deleteStoppedReuse(context.Background(), cfg, &engineInfo{state: StateStopped, labels: labels}); err != nil {
-		t.Fatalf("deleteStoppedReuse: %v", err)
+	if err := deleteReuseGeneration(context.Background(), cfg, &engineInfo{state: StateStopped, labels: labels}); err != nil {
+		t.Fatalf("deleteReuseGeneration: %v", err)
 	}
 	if r.deleteCalls != 0 {
 		t.Fatalf("deleteCalls = %d, want 0 for a missing container", r.deleteCalls)
@@ -368,15 +368,15 @@ func TestDeleteStoppedReuseResultRequiresConsistentOwnershipMarkers(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &config{runner: newTestRunner(), eng: dockerEngine{}, name: "foreign"}
-			deleted, err := deleteStoppedReuseResult(context.Background(), cfg, &engineInfo{
+			deleted, err := deleteReuseGenerationResult(context.Background(), cfg, &engineInfo{
 				state:  StateStopped,
 				labels: tt.labels,
 			})
 			if deleted {
-				t.Fatal("deleteStoppedReuseResult deleted a container it does not own")
+				t.Fatal("deleteReuseGenerationResult deleted a container it does not own")
 			}
 			if gotErr := err != nil; gotErr != tt.wantErr {
-				t.Fatalf("deleteStoppedReuseResult error = %v, want error: %v", err, tt.wantErr)
+				t.Fatalf("deleteReuseGenerationResult error = %v, want error: %v", err, tt.wantErr)
 			}
 		})
 	}

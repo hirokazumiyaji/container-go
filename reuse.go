@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hirokazumiyaji/container-go/internal/cli"
 	"github.com/hirokazumiyaji/container-go/internal/domain"
@@ -477,6 +478,7 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 			State:             state,
 			OwnershipVerified: ownedErr == nil,
 			ImageCompatible:   imageErr == nil,
+			CreatedStale:      exists && reuseCreatedStale(info, time.Now()),
 			Recreated:         recreated,
 		})
 		switch decision.Action {
@@ -525,7 +527,7 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 			// compatible resolved image; never delete foreign leftovers. The
 			// pure decision selects this only after ownership and image
 			// identity matched above.
-			if err := deleteStoppedReuse(ctx, cfg, info); err != nil {
+			if err := deleteReuseGeneration(ctx, cfg, info); err != nil {
 				return nil, err
 			}
 			recreated = true
@@ -556,7 +558,7 @@ func reuseEnsureContainer(ctx context.Context, image string, cfg *config) (*Cont
 			if imageErr != nil {
 				return nil, imageErr
 			}
-			if exists && info.state == StateStopped && recreated {
+			if exists && (info.state == StateStopped || info.state == StateCreated) && recreated {
 				return nil, fmt.Errorf("reuse: %s", decision.Reason)
 			}
 			return nil, fmt.Errorf("reuse %s: %s", cfg.name, decision.Reason)

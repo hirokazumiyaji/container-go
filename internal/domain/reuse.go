@@ -45,13 +45,18 @@ type ReuseInput struct {
 	// ImageCompatible reports whether the requested image identity matches
 	// the identity inspect reported.
 	ImageCompatible bool
-	// Recreated reports that this call already replaced a stopped generation.
+	// CreatedStale reports that a created generation has outlived its
+	// startup grace period or carries a backend-reported failure marker.
+	CreatedStale bool
+	// Recreated reports that this call already replaced a stopped or stale
+	// created generation.
 	Recreated bool
 }
 
 // DecideReuse selects the ensure transition: create when the name is absent,
-// attach when it is running, wait while it starts, replace a stopped
-// generation, and fail when ownership, image, or state cannot be reconciled.
+// attach when it is running, wait while it starts, replace a stopped or stale
+// created generation, and fail when ownership, image, or state cannot be
+// reconciled.
 func DecideReuse(in ReuseInput) ReuseDecision {
 	if !in.Exists {
 		return ReuseDecision{Action: ReuseCreateNew, Reason: "no container exists for the name"}
@@ -65,7 +70,15 @@ func DecideReuse(in ReuseInput) ReuseDecision {
 	switch in.State {
 	case StateRunning:
 		return ReuseDecision{Action: ReuseAttachRunning, Reason: "container is running"}
-	case StateCreated, StateRestarting, StateUnknown:
+	case StateCreated:
+		if in.CreatedStale {
+			if in.Recreated {
+				return ReuseDecision{Action: ReuseFailMismatch, Reason: "container stayed created after recreate"}
+			}
+			return ReuseDecision{Action: ReuseRecreateIncompatible, Reason: "container is stale in created state"}
+		}
+		return ReuseDecision{Action: ReuseStartExisting, Reason: "container is starting"}
+	case StateRestarting, StateUnknown:
 		return ReuseDecision{Action: ReuseStartExisting, Reason: "container is starting"}
 	case StateStopped:
 		if in.Recreated {

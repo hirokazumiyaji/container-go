@@ -149,7 +149,7 @@ func TestStoppedReuseDeletePreservesCallerBudget(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	want, _ := ctx.Deadline()
-	deleted, err := deleteStoppedReuseResult(ctx, cfg, info)
+	deleted, err := deleteReuseGenerationResult(ctx, cfg, info)
 	if err != nil || !deleted {
 		t.Fatalf("deleted=%v err=%v", deleted, err)
 	}

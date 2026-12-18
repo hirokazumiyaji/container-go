@@ -632,7 +632,7 @@ func waitDockerContainerState(t *testing.T, name, want string) {
 	t.Fatalf("state of %s = %q (found=%t), want %q", name, state, found, want)
 }
 
-func TestIntegrationDockerPruneKeepsCreatedAndRunning(t *testing.T) {
+func TestIntegrationDockerPruneRemovesCreatedAndKeepsRunning(t *testing.T) {
 	requireDocker(t)
 	ctx := context.Background()
 	if err := container.Pull(ctx, integrationAlpine); err != nil {
@@ -669,18 +669,15 @@ func TestIntegrationDockerPruneKeepsCreatedAndRunning(t *testing.T) {
 	if _, err := container.Prune(ctx); err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if state, found := dockerContainerState(t, exitedName); found {
-		t.Fatalf("exited container %s survived Prune (state=%q)", exitedName, state)
+	for _, name := range []string{createdName, exitedName} {
+		if state, found := dockerContainerState(t, name); found {
+			t.Fatalf("container %s survived Prune (state=%q)", name, state)
+		}
 	}
-	for name, want := range map[string]string{createdName: "created", runningName: "running"} {
-		state, found := dockerContainerState(t, name)
-		if !found {
-			t.Errorf("Prune removed preserved container %s", name)
-			continue
-		}
-		if state != want {
-			t.Errorf("state of %s = %q, want %q", name, state, want)
-		}
+	if state, found := dockerContainerState(t, runningName); !found {
+		t.Errorf("Prune removed running container %s", runningName)
+	} else if state != "running" {
+		t.Errorf("state of %s = %q, want %q", runningName, state, "running")
 	}
 }
 

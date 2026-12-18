@@ -174,8 +174,8 @@ func (dockerEngine) logsTailArgs(id string) []string {
 
 // listArgs filters daemon-side; the Docker CLI supports label and
 // status filters directly. Docker treats repeated status filters as
-// alternatives, so both exited and dead are selected without admitting
-// created or running containers. Output is full container IDs so prune
+// alternatives, so exited, dead, and created containers are selected
+// without admitting running ones. Output is full container IDs so prune
 // deletes by immutable ID rather than a mutable name.
 func (dockerEngine) listArgs() []string {
 	return []string{
@@ -183,6 +183,7 @@ func (dockerEngine) listArgs() []string {
 		"--filter", "label=" + managedLabel + "=true",
 		"--filter", "status=exited",
 		"--filter", "status=dead",
+		"--filter", "status=created",
 	}
 }
 

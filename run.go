@@ -68,6 +68,11 @@ var (
 	reusePollInterval  = 100 * time.Millisecond
 )
 
+// reuseCreatedStaleAfter is how long a created reuse generation may stay
+// created before a later caller treats its start as abandoned and replaces
+// it. A backend-reported start failure marker makes it replaceable sooner.
+const reuseCreatedStaleAfter = 30 * time.Second
+
 // sessionID identifies all containers created by this process.
 var sessionID = sync.OnceValue(func() string {
 	var b [8]byte

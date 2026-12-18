@@ -7,8 +7,9 @@ import (
 )
 
 // PruneReuseGroup force-removes every container tagged with the given
-// WithReuseGroup value, running or stopped. Use it as a CI teardown
-// step; ordinary Prune still only removes stopped managed containers.
+// WithReuseGroup value, running, stopped, or created. Use it as a CI teardown
+// step; ordinary Prune still removes only stopped and created managed
+// containers.
 // PruneOption values such as WithPruneOlderThan, WithPruneLabel, and
 // WithPruneDryRun apply.
 func PruneReuseGroup(ctx context.Context, group string, opts ...PruneOption) ([]string, error) {

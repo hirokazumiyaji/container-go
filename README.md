@@ -1296,17 +1296,17 @@ registration, and suppresses automatic rollback on failed creates, `WithFiles`
 copies, and wait strategy failures, leaving containers in place for
 inspection. It does not suppress explicit `Container.Terminate`, and `Prune`
 or `PruneReuseGroup` can still delete containers. `WithReuse` also keeps its
-stopped-container replacement behavior, so a matching stopped reuse container
-can still be deleted and recreated. Treat the variable as a debugging aid,
-not a global deletion lock.
+reuse replacement behavior, so a matching stopped or stale created reuse
+container can still be deleted and recreated. Treat the variable as a
+debugging aid, not a global deletion lock.
 
 `container.Prune(ctx)` removes containers this library created that are
 selected by the active backend's filter. Apple selects managed containers
-in the stopped state. Docker selects managed containers in the exited and
-dead states. The filter does not select running or created containers. On
-Apple, each candidate is re-inspected and re-verified (generation, session,
-managed label, and stopped state) under the stable per-name lock before
-deletion.
+in the stopped and created states. Docker selects managed containers in the
+exited, dead, and created states. The filter does not select running
+containers. On Apple, each candidate is re-inspected and re-verified
+(generation, session, managed label, and stopped or created state) under the
+stable per-name lock before deletion.
 
 Package-level `Prune` intentionally takes only backend-neutral
 `PruneOption` values and has no Docker target options. To prune a specific
@@ -1359,8 +1359,8 @@ backend reports as created before now-d. It is useful for a sweep on a
 shared or remote daemon because a concurrent job's recently stopped
 containers are left alone. A candidate whose creation time the backend
 does not report is also left in place. Ordinary `Prune` still selects only
-stopped managed containers, so a running leftover is not removed until it
-stops.
+stopped and created managed containers, so a running leftover is not removed
+until it stops.
 
 `container.WithPruneLabel(key, value)` limits `Prune` and `PruneReuseGroup` to
 containers carrying the label. A non-empty value requires an exact match; an
@@ -1381,7 +1381,7 @@ self-execution is unavailable has no reaper at all. Registration and deletion
 are best effort even when the reaper runs; do not treat the reaper as a
 cleanup acknowledgement.
 
-For those environments, sweep stopped managed containers from `TestMain`
+For those environments, sweep stopped and created managed containers from `TestMain`
 before and after the suite. Call the helper below from `TestMain` and exit
 with its result (`func TestMain(m *testing.M) { os.Exit(pruneAndRun(m)) }`):
 
@@ -1401,14 +1401,14 @@ func pruneAndRun(m *testing.M) int {
 	// Reap leftovers that are old enough not to belong to a concurrent run.
 	_, _ = container.Prune(ctx, container.WithPruneOlderThan(6*time.Hour))
 	code := m.Run()
-	// Remove this run's stopped containers.
+	// Remove this run's stopped and created containers.
 	_, _ = container.Prune(ctx)
 	return code
 }
 ```
 
-`Prune` removes only stopped managed containers, from any session; running
-and created containers are left alone. On a shared or remote daemon, keep
+`Prune` removes only stopped and created managed containers, from any session;
+running containers are left alone. On a shared or remote daemon, keep
 the age filter for the pre-suite sweep so another job's recently stopped
 containers survive, and use plain `Prune` after the suite only when the
 daemon is dedicated to this job. The same calls work against a remote
@@ -1455,8 +1455,11 @@ Contract:
   marker, a valid creation generation, and (on Docker) a valid immutable
   UID. Its image must be compatible. Name conflicts from a racing create
   are treated as success and attach.
-- A stopped container is considered for deletion and recreation only after
-  those ownership checks and the image check pass. A running container that
+- A stopped container, or a created container whose start is reported failed
+  (a non-zero exit code or Docker's `State.Error`) or whose creation time is
+  older than the 30-second grace period, is considered for deletion and
+  recreation only after those ownership checks and the image check pass. A
+  fresh created container is polled until it starts. A running container that
   never becomes ready is left alone and returns an error.
 - Image compatibility uses the resolved digest or image ID (never the
   original mutable tag). Docker also requires the requested network identity
@@ -1529,8 +1532,8 @@ Contract:
   recent 64 KiB in a ring buffer and emits the redacted lines at `t.Cleanup`
   only when `t.Failed()` is true.
 - Each creation carries a generation label; `Terminate`, the
-  stopped-recreate path, and the watchdog reaper refuse to delete a replaced
-  generation. Docker handles delete by the immutable ID printed by
+  stopped/stale-created recreate path, and the watchdog reaper refuse to
+  delete a replaced generation. Docker handles delete by the immutable ID printed by
   `docker run` (or verified from inspect), so a same-name replacement is not
   the deletion target. Apple name-addressed deletion requires the generation
   and runs inspect plus delete under the per-name `flock`.
@@ -1551,9 +1554,9 @@ Contract:
   reused handle. `WithFiles` is not guarded because it runs as part of `Run`:
   files are staged at create time and copied again by every caller that
   attaches, so a peer can observe a later caller overwriting them.
-- `CONTAINERGO_KEEP=1` does not change this reuse contract: a stopped
-  matching reuse container can still be deleted and recreated, and
-  `PruneReuseGroup` can still remove the group.
+- `CONTAINERGO_KEEP=1` does not change this reuse contract: a matching
+  stopped or stale created reuse container can still be deleted and
+  recreated, and `PruneReuseGroup` can still remove the group.
 - The per-name `flock` protects the generation-checked ordinary
   `Terminate`/failed-create cleanup paths, Apple `Prune` and
   `PruneReuseGroup`, and reaper entries that address a name. Docker reaper
@@ -1564,9 +1567,9 @@ Contract:
   part of reuse compatibility and the shared-flight key; attachment requires
   an exact match. On Apple Container, it applies the same fresh
   candidate inspection (generation, session, managed/reuse/group labels,
-  running/stopped state) under the per-name lock before deletion.
+  running/stopped/created state) under the per-name lock before deletion.
   Ordinary `Prune` uses the backend filter described above; on Docker that
-  means exited and dead containers.
+  means exited, dead, and created containers.
 
 This library does not reset application data between tests. Prefer a
 per-test key prefix, separate DB schemas/namespaces, or an `Exec` setup
@@ -1678,10 +1681,10 @@ described here.
 
 **Constructors and package functions** — `Run` creates, starts, waits for, and
 returns a handle. `Pull` fetches an image without creating a container.
-`Prune` removes this library's stopped containers without force, so a container
-that restarted after inspection is retained. `PruneReuseGroup` force-removes
-every container tagged with the given `WithReuseGroup` value, running or
-stopped, for CI teardown. `NewClient` and `NewClientContext` pin the backend, target, and
+`Prune` removes this library's stopped and created containers without force,
+so a container that restarted after inspection is retained. `PruneReuseGroup`
+force-removes every container tagged with the given `WithReuseGroup` value,
+running, stopped, or created, for CI teardown. `NewClient` and `NewClientContext` pin the backend, target, and
 runner settings used by `Client.Run`, `Client.Pull`, `Client.Prune`, and
 `Client.PruneReuseGroup`; they read the process environment once and freeze it.
 `Cleanup` and `StrictCleanup` register test teardown, and `StrictCleanup` fails

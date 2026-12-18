@@ -211,6 +211,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Recover `WithReuse` generations left in the created state: a created
+  container whose ownership and image identity match is recreated when inspect
+  reports a start failure (a non-zero exit code or Docker `State.Error`) or
+  its creation time is older than the 30-second grace period, instead of
+  waiting for the attach timeout on every call. `Prune` and `PruneReuseGroup`
+  now also remove created managed containers, and Docker's list filter includes
+  `status=created`, so abandoned starts can be cleaned up (#452).
 - Fix Docker `WithReuse` + `WithPlatform` reuse checks on Docker 29's containerd
   image store: compare platform-pinned image identities by their index root
   digest instead of unrelated local image IDs, and report the full

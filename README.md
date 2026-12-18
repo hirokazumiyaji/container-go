@@ -336,7 +336,9 @@ func TestApplePublishedLoopback(t *testing.T) {
 Replace `16379` with a host port that is free for that run. A fixed host
 port shared across concurrent tests will collide; pick a distinct free
 port per concurrent test, or serialize the tests that need the same
-binding.
+binding. Keep the `127.0.0.1:` prefix for local tests: omitting the host IP
+from `WithPublishedPort` passes the binding through unchanged and binds
+all interfaces.
 
 **Docker backend**: the container IP is generally not reachable from the
 host (Docker Desktop), so ports declared via `WithExposedPorts` are
@@ -419,7 +421,9 @@ endpoint hosts resolve to the detected remote endpoint.
 For a local Docker daemon, when a client insists on `localhost` (or the
 container IP is not reachable in your setup), publish the port
 explicitly. The loopback example below is local-only; a non-loopback
-`DOCKER_HOST` rejects loopback bindings.
+`DOCKER_HOST` rejects loopback bindings. Omitting the host IP
+(`WithPublishedPort("18080:80")`) also binds all interfaces; include
+`127.0.0.1:` for local tests.
 
 ```go
 package docexample

@@ -29,13 +29,15 @@ func WithExposedPorts(ports ...string) Option {
 }
 
 // WithPublishedPort publishes a container port on the host
-// WithPublishedPort publishes a container port on the host
-// ("[host-ip:]host-port:container-port[/proto]"). On Apple Container,
-// endpoints resolve to the container's own IP when this is omitted; on
+// ("[host-ip:]host-port:container-port[/proto]"). Omitting host-ip passes
+// the spec through unchanged, so the runtime binds the port on all
+// interfaces (Docker's default is 0.0.0.0 and ::); local tests should
+// include "127.0.0.1:" to bind loopback only. On Apple Container, endpoints
+// resolve to the container's own IP when WithPublishedPort is omitted; on
 // Docker, WithExposedPorts auto-publishes instead. Docker rejects both
-// publish forms on host, none, internal, and isolated networks.
-// Publishing a port does not reorder WithExposedPorts declarations used by
-// implicit wait probes.
+// publish forms on host, none, internal, and isolated networks. Publishing
+// a port does not reorder WithExposedPorts declarations used by implicit
+// wait probes.
 func WithPublishedPort(spec string) Option {
 	return func(c *config) error {
 		ps, err := parsePublishSpec(spec)

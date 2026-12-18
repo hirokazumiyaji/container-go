@@ -276,6 +276,8 @@ changelog section.
   the latest 64 KiB in a ring buffer and emits sanitized lines at
   `t.Cleanup` only when the test failed.
 - `WithPublishedPort(spec string)`: explicit host-side port publishing.
+  Omitting host-ip binds the port on all interfaces (Docker's default is
+  `0.0.0.0` and `::`), so local tests should include `127.0.0.1:`.
   Apple normally uses the container's direct IP, while Docker
   auto-publishes ports declared with `WithExposedPorts` to
   daemon-assigned host ports. Use an explicit binding when a caller
@@ -672,6 +674,9 @@ For a local Docker daemon, when a client demands a `localhost` endpoint
 (or the container IP is unreachable in a given setup), publish explicitly
 with `WithPublishedPort("127.0.0.1:15432:5432")`. This loopback example
 is local-only; a non-loopback `DOCKER_HOST` rejects loopback bindings.
+Omitting the host IP passes the spec through unchanged, so the daemon
+binds the port on all interfaces; include a loopback host IP for local
+tests.
 For a detected non-loopback `DOCKER_HOST` daemon, use a remote-safe
 binding and endpoint instead. `Host`, `Endpoint`, `MappedPort`, and
 `ContainerIP` resolve through an identity-checked dynamic inspect with a

@@ -67,6 +67,21 @@ func TestDockerRunArgsSkipAutoPublishForExplicitlyPublished(t *testing.T) {
 	}
 }
 
+func TestDockerRunArgsOmittedHostIPKeepsAllInterfaceBinding(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+	cfg := dockerTestConfig(t,
+		WithExposedPorts("6379/tcp"),
+		WithPublishedPort("16379:6379"))
+
+	args := dockerEngine{}.runArgs(cfg, "redis:7-alpine", "")
+	got := argvValues(args, "--publish")
+	want := []string{"16379:6379"}
+	if !slices.Equal(got, want) {
+		t.Errorf("publish args = %v, want %v: an omitted host-ip must reach Docker unchanged so the daemon binds all interfaces (args=%v)",
+			got, want, args)
+	}
+}
+
 func TestDockerRemoteLoopbackPublishReturnsValidationError(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://remote.example:2375")
 	cfg := dockerTestConfig(t, WithPublishedPort("127.0.0.1:18080:80"))

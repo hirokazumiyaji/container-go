@@ -92,6 +92,9 @@ To cut a release:
    `make release-check` because it needs the pushed tag's name, which only
    the workflow has; `internal/releasecheck` is the local half of it, and
    it already ran as part of step 3.
+   The Release check workflow also runs on pushes to `main` and requires the
+   latest CHANGELOG release to have a tag, so a release PR merged without its
+   tag fails until step 4 is completed.
 
 The tag is what downstream pins, so it is annotated rather than lightweight.
 

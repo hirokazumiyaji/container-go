@@ -268,6 +268,116 @@ func TestInvalidConfigPathsReturnConfigError(t *testing.T) {
 	}
 }
 
+// ForLog matches each log line after its terminator is removed, so a pattern
+// that requires a newline can never match. Validation rejects it up front
+// instead of waiting for the startup timeout.
+func TestForLogRejectsRequiredNewlinePatterns(t *testing.T) {
+	tests := []struct {
+		name     string
+		strategy Strategy
+	}{
+		{
+			name:     "substring trailing newline",
+			strategy: ForLog("ready\n"),
+		},
+		{
+			name:     "substring internal newline",
+			strategy: ForLog("ready\nmore"),
+		},
+		{
+			name:     "substring CRLF",
+			strategy: ForLog("ready\r\n"),
+		},
+		{
+			name:     "regexp escaped newline",
+			strategy: ForLog(`ready\n`).AsRegexp(),
+		},
+		{
+			name:     "regexp actual newline",
+			strategy: ForLog("ready\nmore").AsRegexp(),
+		},
+		{
+			name:     "regexp hex newline",
+			strategy: ForLog(`ready\x0a`).AsRegexp(),
+		},
+		{
+			name:     "regexp only newline class",
+			strategy: ForLog(`[\n]+`).AsRegexp(),
+		},
+		{
+			name:     "regexp captured newline",
+			strategy: ForLog(`(\n)`).AsRegexp(),
+		},
+		{
+			name:     "regexp repeated newline",
+			strategy: ForLog(`\n+`).AsRegexp(),
+		},
+		{
+			name:     "regexp newline with minimum repetition",
+			strategy: ForLog(`\n{2,3}`).AsRegexp(),
+		},
+		{
+			name:     "regexp every alternation branch needs newline",
+			strategy: ForLog(`\n|\r?\n`).AsRegexp(),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Validate(tt.strategy)
+			if err == nil {
+				t.Fatal("Validate = nil, want a configuration error")
+			}
+			if !errors.Is(err, ErrInvalidConfiguration) {
+				t.Fatalf("err = %v, want ErrInvalidConfiguration", err)
+			}
+			var configErr *ConfigError
+			if !errors.As(err, &configErr) {
+				t.Fatalf("err = %T, want *ConfigError", err)
+			}
+			if configErr.Strategy != "ForLog" || configErr.Field != "pattern" {
+				t.Errorf("Strategy, Field = %q, %q, want ForLog, pattern", configErr.Strategy, configErr.Field)
+			}
+			if !strings.Contains(configErr.Reason, "newline") {
+				t.Errorf("Reason = %q, want a newline explanation", configErr.Reason)
+			}
+		})
+	}
+}
+
+// Expressions that mention newlines without requiring one, and patterns with
+// carriage returns, can still match a log line and must stay valid.
+func TestForLogAcceptsLineCompatiblePatterns(t *testing.T) {
+	tests := []struct {
+		name     string
+		strategy Strategy
+	}{
+		{name: "substring", strategy: ForLog("ready")},
+		{name: "substring with tab", strategy: ForLog("ready\tnow")},
+		{name: "substring carriage return", strategy: ForLog("ready\r")},
+		{name: "regexp whitespace", strategy: ForLog(`ready\s+now`).AsRegexp()},
+		{name: "regexp anchors", strategy: ForLog(`^ready$`).AsRegexp()},
+		{name: "regexp multiline anchors", strategy: ForLog(`(?m)^ready$`).AsRegexp()},
+		{name: "regexp negated newline class", strategy: ForLog(`[^\n]+`).AsRegexp()},
+		{name: "regexp alternation", strategy: ForLog(`ready|error`).AsRegexp()},
+		{name: "regexp escaped carriage return", strategy: ForLog(`ready\r`).AsRegexp()},
+		{name: "regexp optional carriage return", strategy: ForLog(`^ready\r?$`).AsRegexp()},
+		{name: "regexp optional CRLF", strategy: ForLog(`ready(?:\r?\n)?`).AsRegexp()},
+		{name: "regexp newline in one alternation branch", strategy: ForLog(`ready|\n`).AsRegexp()},
+		{name: "regexp star of CRLF class", strategy: ForLog(`ready[\r\n]*`).AsRegexp()},
+		{name: "regexp optional newline", strategy: ForLog(`ready\n?`).AsRegexp()},
+		{name: "regexp star newline", strategy: ForLog(`ready\n*`).AsRegexp()},
+		{name: "regexp zero-minimum repeat newline", strategy: ForLog(`ready\n{0,2}`).AsRegexp()},
+		{name: "regexp plus of optional branch", strategy: ForLog(`(?:ready|\n)+`).AsRegexp()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := Validate(tt.strategy); err != nil {
+				t.Errorf("Validate = %v, want nil", err)
+			}
+		})
+	}
+}
+
 // A rejected header value is not echoed: the field names the header and the
 // value stays empty because the value itself is redacted configuration.
 func TestHTTPHeaderValueErrorKeepsNameInField(t *testing.T) {

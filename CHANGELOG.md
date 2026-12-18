@@ -275,6 +275,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** unify working-directory option names on `WorkDir`.
   `WithWorkingDir` is now `WithWorkDir`, matching `WithExecWorkDir`,
   `wait.ExecStrategy.WithWorkDir`, and `wait.ExecOptions.WorkDir` (#475).
+- `wait.Validate` now rejects `wait.ForLog` patterns that require a newline,
+  including regular expressions whose every match needs one, because log lines
+  are matched individually after their terminators are removed. Newlines that
+  are optional or limited to some alternation branches remain valid (#461).
 - Share the `<UserCacheDir>/containergo` base validation and creation between
   copy staging and the cross-process name lock. The name lock now rejects a
   symlinked cache base, a substituted `containergo` directory, and a group- or

@@ -446,6 +446,11 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 		lineCount := replay.previousLines
 		count := replay.count
 		replaying := true
+		// A committed unterminated tail may have contributed provisional
+		// occurrences to count. Until that tail is resolved on this
+		// connection (completed, grown, or discarded), reaching occurrences
+		// is not proof of readiness.
+		provisionalPending := replayHasPartial
 		result := func(found, committed bool, scanErr, terminalErr error) logScanResult {
 			partialBytes, partialLine := partialResultFields(partial, partialPresent)
 			res := logScanResult{
@@ -476,6 +481,7 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 			partial = logLineContent{}
 			partialPresent = false
 			partialCount = 0
+			provisionalPending = false
 		}
 		for {
 			read := readLogLine(reader)
@@ -589,7 +595,7 @@ func scanLogStreamTarget(ctx context.Context, target Target, stream io.ReadClose
 				results <- result(false, false, err, nil)
 				return
 			}
-			if count >= occurrences {
+			if count >= occurrences && !provisionalPending {
 				results <- publishObservedMatch(ctx, &matched, stream, reader, result, false)
 				return
 			}

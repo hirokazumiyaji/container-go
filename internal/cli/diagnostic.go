@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -256,6 +257,15 @@ func (e *safeError) AsRedacted(target any, r *diagnostic.Redactor) bool {
 func (e *safeError) as(target any, r *Redactor) bool {
 	if r == nil {
 		r = NewRedactor()
+	}
+	// The standard context sentinels carry no caller diagnostics, and callers
+	// use errors.As to observe net.Error/Timeout on a wrapped deadline even
+	// after a CLI error in the same tree was redacted.
+	if errors.Is(e.err, context.DeadlineExceeded) && errors.As(context.DeadlineExceeded, target) {
+		return true
+	}
+	if errors.Is(e.err, context.Canceled) && errors.As(context.Canceled, target) {
+		return true
 	}
 	switch ptr := target.(type) {
 	case **CLIError:

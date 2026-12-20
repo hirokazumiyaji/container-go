@@ -50,14 +50,14 @@ func (c *Container) Host(ctx context.Context) (string, error) {
 	// proof that the handle still names the same live container.
 	info, err := c.inspectDynamic(ctx)
 	if err != nil {
-		return "", err
+		return "", c.redactOperationError(err)
 	}
 	if !c.eng.directIP() {
 		if err := c.attachDefaultNetwork(ctx, info); err != nil {
-			return "", err
+			return "", c.redactOperationError(err)
 		}
 		if err := c.validateNetworkInfo(info); err != nil {
-			return "", err
+			return "", c.redactOperationError(err)
 		}
 	}
 	var published *publishSpec
@@ -70,7 +70,7 @@ func (c *Container) Host(ctx context.Context) (string, error) {
 	})
 	if err != nil {
 		c.clearStaleEndpointSnapshot(err)
-		return "", err
+		return "", c.redactOperationError(err)
 	}
 	return host, nil
 }
@@ -79,7 +79,10 @@ func (c *Container) Host(ctx context.Context) (string, error) {
 // to the port clients should dial.
 func (c *Container) MappedPort(ctx context.Context, port string) (int, error) {
 	_, p, err := c.resolve(ctx, port, "MappedPort")
-	return p, err
+	if err != nil {
+		return 0, c.redactOperationError(err)
+	}
+	return p, nil
 }
 
 // Endpoint returns "host:port" for a port declared via WithExposedPorts

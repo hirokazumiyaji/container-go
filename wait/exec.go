@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/hirokazumiyaji/container-go/internal/cli"
+	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
 
 const (
@@ -274,6 +277,56 @@ func (s *ExecStrategy) validate() error {
 			Strategy: "ForExec",
 			Field:    "executable",
 			Reason:   "executable must not be empty",
+		}
+	}
+	for i, arg := range s.cmd {
+		if err := domain.ValidateCommandArgument(arg); err != nil {
+			return &ConfigError{
+				Strategy: "ForExec",
+				Field:    "command argument",
+				Reason:   fmt.Sprintf("argument %d %s", i, err),
+			}
+		}
+	}
+	if s.user != "" && !domain.ValidUser(s.user) {
+		return &ConfigError{
+			Strategy: "ForExec",
+			Field:    "user",
+			Reason:   "user must be a name or uid[:gid] without control characters",
+		}
+	}
+	if s.workDir != "" && !domain.ValidAbsoluteWorkdir(s.workDir) {
+		return &ConfigError{
+			Strategy: "ForExec",
+			Field:    "working directory",
+			Reason:   "working directory must be an absolute path without control characters or invalid UTF-8",
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.env)) {
+		value := s.env[key]
+		if err := domain.ValidateEnvKey(key); err != nil {
+			return &ConfigError{
+				Strategy: "ForExec",
+				Field:    "environment variable",
+				Value:    key,
+				Reason:   fmt.Sprintf("invalid environment variable name: %v", err),
+			}
+		}
+		if err := domain.ValidateEnvValue(value); err != nil {
+			return &ConfigError{
+				Strategy: "ForExec",
+				Field:    "environment variable",
+				Value:    key,
+				Reason:   fmt.Sprintf("environment variable %q has an invalid value: %v", key, err),
+			}
+		}
+		if len(value) > cli.MaxStreamOverlap || !cli.StreamValueFits(value) {
+			return &ConfigError{
+				Strategy: "ForExec",
+				Field:    "environment variable",
+				Value:    key,
+				Reason:   "value is too large to redact safely from streamed diagnostics",
+			}
 		}
 	}
 	if s.outputContainsSet && s.outputContains == "" {

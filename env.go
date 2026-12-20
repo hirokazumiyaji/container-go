@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
 
 // The per-user environment storage is implemented per platform: env_unix.go
@@ -106,53 +105,11 @@ func firstInvalidEnv(env map[string]string) (key string, value bool, err error) 
 }
 
 func validateEnvKey(k string) error {
-	if k == "" {
-		return fmt.Errorf("must not be empty")
-	}
-	if !utf8.ValidString(k) {
-		return fmt.Errorf("must be valid UTF-8")
-	}
-	if strings.HasPrefix(k, "#") {
-		return fmt.Errorf("must not start with '#'")
-	}
-	// Docker strips a UTF-8 BOM from the first env-file line. Reject it
-	// here rather than allowing a key to be silently renamed or treated
-	// as a comment.
-	if strings.HasPrefix(k, "\uFEFF") {
-		return fmt.Errorf("must not start with a byte-order mark")
-	}
-	for _, r := range k {
-		switch {
-		case r == '=':
-			return fmt.Errorf("must not contain '='")
-		case r == 0:
-			return fmt.Errorf("must not contain NUL")
-		case r == '\n' || r == '\r':
-			return fmt.Errorf("must not contain line breaks")
-		case unicode.IsSpace(r):
-			return fmt.Errorf("must not contain whitespace")
-		case unicode.IsControl(r):
-			return fmt.Errorf("must not contain control characters")
-		}
-	}
-	return nil
+	return domain.ValidateEnvKey(k)
 }
 
 func validateEnvValue(v string) error {
-	if !utf8.ValidString(v) {
-		return fmt.Errorf("must be valid UTF-8")
-	}
-	for _, r := range v {
-		switch {
-		case r == 0:
-			return fmt.Errorf("must not contain NUL")
-		case r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029':
-			return fmt.Errorf("must not contain line breaks")
-		case unicode.IsControl(r):
-			return fmt.Errorf("must not contain control characters")
-		}
-	}
-	return nil
+	return domain.ValidateEnvValue(v)
 }
 
 // envDirGCDue reports whether root has no recorded scan inside the throttle

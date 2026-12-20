@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/hirokazumiyaji/container-go/internal/cli"
+	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
 
 // ExecOption configures Exec.
@@ -148,7 +148,7 @@ func WithExecEnv(env map[string]string) ExecOption {
 // WithExecUser sets the user for the exec'd process.
 func WithExecUser(u string) ExecOption {
 	return func(c *execConfig) error {
-		if !userRE.MatchString(u) {
+		if !domain.ValidUser(u) {
 			return validationErrorf("WithExecUser", u, "invalid exec user %q", u)
 		}
 		c.user = u
@@ -159,7 +159,7 @@ func WithExecUser(u string) ExecOption {
 // WithExecWorkDir sets the working directory for the exec'd process.
 func WithExecWorkDir(dir string) ExecOption {
 	return func(c *execConfig) error {
-		if !strings.HasPrefix(dir, "/") || strings.ContainsAny(dir, "\r\n\x00") || !utf8.ValidString(dir) {
+		if !domain.ValidAbsoluteWorkdir(dir) {
 			return validationErrorf("WithExecWorkDir", dir,
 				"exec working directory %q must be an absolute path without control characters or invalid UTF-8", dir)
 		}

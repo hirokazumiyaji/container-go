@@ -392,6 +392,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seconds, shrinks to half of the remaining startup budget when that is
   shorter, and a timed-out attempt is retried until the startup or caller
   context ends (#535).
+- `/proc/net/tcp` loopback detection now honors the container kernel's byte
+  order. Local daemons use the host Go architecture and remote Docker daemons
+  use the cached `Server.Arch` from `docker version`, so a loopback-only
+  listener on big-endian Linux (s390x/ppc64/mips/mips64) is no longer
+  misclassified as an externally reachable listener (#538).
 - Recover `WithReuse` generations left in the created state: a created
   container whose ownership and image identity match is recreated when inspect
   reports a start failure (a non-zero exit code or Docker `State.Error`) or

@@ -87,7 +87,7 @@ func TestProcNetScannerDoesNotAllocate(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			scanner := newProcNetScanner(6379)
+			scanner := newProcNetScannerEndian(6379, false)
 			allocs := testing.AllocsPerRun(100, func() {
 				resetProcNetScanner(scanner)
 				_, _ = scanner.Write(tc.data)
@@ -107,7 +107,7 @@ func TestProcNetScannerDoesNotAllocate(t *testing.T) {
 
 func TestProcNetScannerStopsParsingAfterMatch(t *testing.T) {
 	t.Parallel()
-	scanner := newProcNetScanner(6379)
+	scanner := newProcNetScannerEndian(6379, false)
 	if _, err := scanner.Write([]byte(procNetHeader + procNetLine(6379, "0A"))); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestProcNetScannerStopsParsingAfterMatch(t *testing.T) {
 
 func BenchmarkProcNetScannerEarlyMatch(b *testing.B) {
 	data := []byte(procNetHeader + procNetLine(6379, "0A") + procNetLargeTable(9000, false))
-	scanner := newProcNetScanner(6379)
+	scanner := newProcNetScannerEndian(6379, false)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -138,7 +138,7 @@ func BenchmarkProcNetScannerEarlyMatch(b *testing.B) {
 
 func BenchmarkProcNetScannerFullScan(b *testing.B) {
 	data := []byte(procNetLargeTable(9000, false))
-	scanner := newProcNetScanner(6379)
+	scanner := newProcNetScannerEndian(6379, false)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -156,7 +156,7 @@ func TestProcNetScannerHandlesChunkBoundaries(t *testing.T) {
 	// the skip-until-newline branch, and the row after it must still match.
 	table := procNetHeader + strings.Repeat("x", procNetMaxLineBytes+1) + "\n" + procNetIPv6Line(6379, "0A")
 	for _, chunk := range []int{1, 7, 4096} {
-		scanner := newProcNetScanner(6379)
+		scanner := newProcNetScannerEndian(6379, false)
 		for start := 0; start < len(table); start += chunk {
 			end := min(start+chunk, len(table))
 			if _, err := scanner.Write([]byte(table[start:end])); err != nil {
@@ -177,7 +177,7 @@ func TestProcNetScannerSkipsOverlongLine(t *testing.T) {
 	// A malformed line must not grow the retained buffer or hide the rows
 	// that follow it.
 	table := procNetHeader + strings.Repeat("x", procNetMaxLineBytes+1) + "\n" + procNetLine(6379, "0A")
-	scanner := newProcNetScanner(6379)
+	scanner := newProcNetScannerEndian(6379, false)
 	if _, err := scanner.Write([]byte(table)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}

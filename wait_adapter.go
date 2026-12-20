@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -125,7 +126,7 @@ func (t waitTarget) ContainerPortStatus(ctx context.Context, port string) (wait.
 	// prefix: a busy container's /proc/net/tcp can exceed any fixed capture
 	// limit, and that used to truncate /proc/net/tcp6 entirely and hide an
 	// IPv6-only listener.
-	scanner := newProcNetScanner(spec.Port)
+	scanner := newProcNetScannerEndian(spec.Port, t.containerKernelBigEndian(ctx))
 	code, _, err := t.c.ExecTo(ctx, procNetCommand(), scanner,
 		WithExecTimeout(procNetExecTimeout),
 		// An image without /proc/net/tcp6 writes cat's diagnostics to
@@ -158,6 +159,33 @@ func (t waitTarget) ContainerPortStatus(ctx context.Context, port string) (wait.
 		return wait.PortListenOpen, nil
 	}
 	return wait.PortListenClosed, nil
+}
+
+// containerKernelBigEndian reports the byte order /proc/net/tcp uses to print
+// addresses. A local daemon shares the host kernel architecture; a remote
+// daemon's architecture comes from the cached docker version response. An
+// unknown architecture keeps the historical little-endian interpretation.
+func (t waitTarget) containerKernelBigEndian(ctx context.Context) bool {
+	if t.c == nil || t.c.eng == nil {
+		return false
+	}
+	if !t.c.eng.isRemote() {
+		bigEndian, _ := bigEndianArchitecture(runtime.GOARCH)
+		return bigEndian
+	}
+	raw, err := dockerVersionJSONCached(ctx, t.c.dockerMeta, t.c.runner, t.c.eng, opTimeouts{
+		query: t.c.effectiveQueryTimeout(),
+		probe: t.c.effectiveProbeTimeout(),
+	})
+	if err != nil {
+		return false
+	}
+	arch, ok := dockerVersionServerArch(raw)
+	if !ok {
+		return false
+	}
+	bigEndian, _ := bigEndianArchitecture(arch)
+	return bigEndian
 }
 
 // hostNetwork reports whether the container shares the host's network
@@ -196,8 +224,9 @@ func portCheckUnavailable(err error) bool {
 // table neither needs a full-output buffer nor allocates a string and a
 // field slice per line.
 type procNetScanner struct {
-	port int
-	line []byte
+	port      int
+	bigEndian bool
+	line      []byte
 	// listening reports an externally reachable LISTEN socket. A listener
 	// confined to 127.0.0.0/8 or ::1 only counts on a host-network
 	// container, so it is tracked separately.
@@ -207,8 +236,8 @@ type procNetScanner struct {
 	skipLine          bool
 }
 
-func newProcNetScanner(port int) *procNetScanner {
-	return &procNetScanner{port: port, line: make([]byte, 0, 256)}
+func newProcNetScannerEndian(port int, bigEndian bool) *procNetScanner {
+	return &procNetScanner{port: port, bigEndian: bigEndian, line: make([]byte, 0, 256)}
 }
 
 // Write consumes one output chunk. Rows are classified only when their
@@ -245,7 +274,7 @@ func (s *procNetScanner) appendLine(fragment []byte) {
 
 func (s *procNetScanner) classifyLine() {
 	if !s.skipLine {
-		listening, loopback, socketLine, headerLine := scanProcNetLine(s.line, s.port)
+		listening, loopback, socketLine, headerLine := scanProcNetLineEndian(s.line, s.port, s.bigEndian)
 		if listening {
 			s.listening = true
 		}
@@ -271,7 +300,7 @@ var (
 // listening requires a socket row for port in LISTEN state bound to an
 // address reachable from outside the container. loopback reports the same
 // LISTEN row bound only to the container's loopback interface.
-func scanProcNetLine(line []byte, port int) (listening, loopback, socketLine, headerLine bool) {
+func scanProcNetLineEndian(line []byte, port int, bigEndian bool) (listening, loopback, socketLine, headerLine bool) {
 	var fields [4][]byte
 	count := 0
 	for index := 0; index < len(line) && count < len(fields); {
@@ -301,7 +330,7 @@ func scanProcNetLine(line []byte, port int) (listening, loopback, socketLine, he
 	if localPort != port || !bytes.Equal(fields[3], procNetListenStateField) {
 		return false, false, true, false
 	}
-	isLoopback, ok := procNetLoopbackAddress(fields[1])
+	isLoopback, ok := procNetLoopbackAddressEndian(fields[1], bigEndian)
 	if ok && isLoopback {
 		return false, true, true, false
 	}
@@ -313,6 +342,10 @@ func scanProcNetLine(line []byte, port int) (listening, loopback, socketLine, he
 // order, so the bytes within each word are reversed for both address
 // families.
 func procNetLoopbackAddress(field []byte) (bool, bool) {
+	return procNetLoopbackAddressEndian(field, false)
+}
+
+func procNetLoopbackAddressEndian(field []byte, bigEndian bool) (bool, bool) {
 	colon := bytes.LastIndexByte(field, ':')
 	if colon < 0 {
 		return false, false
@@ -326,7 +359,11 @@ func procNetLoopbackAddress(field []byte) (bool, bool) {
 			if !ok {
 				return false, false
 			}
-			octets[len(octets)-1-i] = value
+			if bigEndian {
+				octets[i] = value
+			} else {
+				octets[len(octets)-1-i] = value
+			}
 		}
 		return octets[0] == 127, true
 	case 32:
@@ -337,7 +374,11 @@ func procNetLoopbackAddress(field []byte) (bool, bool) {
 				if !ok {
 					return false, false
 				}
-				parsed[word*4+(3-i)] = value
+				if bigEndian {
+					parsed[word*4+i] = value
+				} else {
+					parsed[word*4+(3-i)] = value
+				}
 			}
 		}
 		return procNetIPv6Loopback(parsed), true

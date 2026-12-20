@@ -50,6 +50,7 @@ type HTTPStrategy struct {
 	responseMatcher    func(io.Reader) bool
 	responseMatcherSet bool
 	headers            map[string]string
+	headerConflict     string
 	body               []byte
 	bodySet            bool
 	username           string
@@ -143,14 +144,21 @@ func (s *HTTPStrategy) WithResponseMatcher(matcher func(io.Reader) bool) *HTTPSt
 
 // WithHeaders adds request headers to the readiness probe. Header names are
 // stored in canonical form so differently-cased spellings address the same
-// entry.
+// entry. A single map containing two spellings of the same header is rejected
+// as a *ConfigError by Validate because the intended value is ambiguous.
 func (s *HTTPStrategy) WithHeaders(headers map[string]string) *HTTPStrategy {
 	cloned := s.clone()
 	if len(headers) > 0 && cloned.headers == nil {
 		cloned.headers = make(map[string]string, len(headers))
 	}
-	for k, v := range headers {
-		cloned.headers[http.CanonicalHeaderKey(k)] = v
+	seen := make(map[string]string, len(headers))
+	for _, k := range slices.Sorted(maps.Keys(headers)) {
+		canonical := http.CanonicalHeaderKey(k)
+		if _, duplicate := seen[canonical]; duplicate && cloned.headerConflict == "" {
+			cloned.headerConflict = canonical
+		}
+		seen[canonical] = k
+		cloned.headers[canonical] = headers[k]
 	}
 	return cloned
 }
@@ -431,6 +439,9 @@ func (s *HTTPStrategy) validate() error {
 			Field:    "response matcher",
 			Reason:   "response matcher must not be nil",
 		}
+	}
+	if s.headerConflict != "" {
+		return invalidConfigf("ForHTTP", "header", s.headerConflict, "is specified more than once with different casing")
 	}
 	if s.method == "" {
 		return invalidConfigf("ForHTTP", "method", "", "must not be empty")

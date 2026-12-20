@@ -196,7 +196,8 @@ func WithEntrypoint(entrypoint string) Option {
 // always applies. Internal labels are reserved and rejected.
 func WithLabels(labels map[string]string) Option {
 	return func(c *config) error {
-		for k, v := range labels {
+		for _, k := range sortedKeys(labels) {
+			v := labels[k]
 			if len(k) > 128 || !labelKeyRE.MatchString(k) {
 				return newValidationErrorWithField("WithLabels", "key", k, fmt.Errorf("invalid label key %q", k))
 			}
@@ -214,8 +215,8 @@ func WithLabels(labels map[string]string) Option {
 					fmt.Errorf("label %q: value must not contain NUL", k))
 			}
 		}
-		for k, v := range labels {
-			c.labels[k] = v
+		for _, k := range sortedKeys(labels) {
+			c.labels[k] = labels[k]
 		}
 		return nil
 	}

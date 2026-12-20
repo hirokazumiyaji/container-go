@@ -638,6 +638,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ForHTTP.WithStatusCodeMatcher`, `ForHTTP.WithResponseMatcher`, and
   `ForSQL.WithQueryMatcher` with a `*ConfigError` instead of silently
   reverting to default acceptance (#536).
+- `WithLabels` validates label keys in sorted order so the first reported
+  invalid entry is deterministic. `wait.ForHTTP.WithHeaders` rejects a single
+  map containing differently-cased spellings of the same header with a
+  `*ConfigError` instead of choosing the value by Go map iteration order;
+  successive header calls keep deterministic last-call-wins behavior (#537).
 
 ### Changed
 

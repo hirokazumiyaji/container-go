@@ -372,6 +372,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `WithRunTimeout` now also bounds the work `Run` performs after creating the
+  container: image verification, `WithFiles` copies, readiness waits (the
+  failure log tail gets a short bounded grace once the budget is spent), and
+  post-ready hooks. Reuse leaders apply the same run budget to post-create
+  verification, network checks, and file copies (#531).
 - Retry background environment-file cleanup after a directory has been renamed
   to its tombstone: each attempt now re-reads the pending state's path instead
   of checking the stale pre-rename path, so a failed attempt no longer gives up

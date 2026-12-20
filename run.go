@@ -476,7 +476,7 @@ func Run(ctx context.Context, image string, opts ...Option) (result *Container, 
 			_ = registerWithGlobalReaperTarget(target.reaperKey, target.binary, target.subcommand, target.deleteFlags, target.env, uid, "")
 		}
 	}
-	if err := verifyStrictCreatedImage(ctx, c, resolvedImage, createdInfo); err != nil {
+	if err := verifyStrictCreatedImage(runCtx, c, resolvedImage, createdInfo); err != nil {
 		return nil, c.rollback(ctx, joinEnvFileCleanupError(err, envCleanupErr))
 	}
 	// Start the attached stream before the env-cleanup early return. Log
@@ -492,14 +492,15 @@ func Run(ctx context.Context, image string, opts ...Option) (result *Container, 
 		return c, envCleanupErr
 	}
 
-	if err := c.copyFiles(ctx, cfg.files); err != nil {
+	if err := c.copyFiles(runCtx, cfg.files); err != nil {
 		return nil, c.rollback(ctx, err)
 	}
 	if cfg.waitStrategy != nil {
-		if err := cfg.waitStrategy.WaitUntilReady(ctx, waitTarget{c: c}); err != nil {
-			cleanupCtx := context.WithoutCancel(ctx)
+		if err := cfg.waitStrategy.WaitUntilReady(runCtx, waitTarget{c: c}); err != nil {
+			cleanupCtx, cleanupCancel := waitFailureTailContext(runCtx, ctx, c.effectiveQueryTimeout())
 			waitValues := wait.DiagnosticValues(cfg.waitStrategy)
 			tail, tailErr := c.logTailWithError(cleanupCtx, waitValues...)
+			cleanupCancel()
 			err = c.publicError(fmt.Errorf("container %s failed to become ready: %w", c.id, err), waitValues...)
 			if tailErr != nil {
 				err = c.publicError(fmt.Errorf("%w; container log tail unavailable: %w", err, tailErr), waitValues...)
@@ -510,10 +511,30 @@ func Run(ctx context.Context, image string, opts ...Option) (result *Container, 
 		}
 	}
 	startTestLogger(cfg, c)
-	if err := runPostReadyHooks(ctx, c, cfg.postReadyHooks); err != nil {
+	if err := runPostReadyHooks(runCtx, c, cfg.postReadyHooks); err != nil {
 		return nil, c.rollback(ctx, err)
 	}
 	return c, envCleanupErr
+}
+
+// runWaitDiagnosticTailGrace bounds the best-effort log tail fetched after
+// the run budget has already expired.
+const runWaitDiagnosticTailGrace = 2 * time.Second
+
+// waitFailureTailContext bounds readiness-failure log retrieval by the
+// remaining run budget, falling back to a short grace window once the budget
+// is spent so diagnostics cannot extend Run indefinitely.
+func waitFailureTailContext(runCtx, callerCtx context.Context, queryTimeout time.Duration) (context.Context, context.CancelFunc) {
+	budget := queryTimeout
+	if deadline, ok := runCtx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if runCtx.Err() != nil || remaining <= 0 {
+			budget = runWaitDiagnosticTailGrace
+		} else if remaining < budget {
+			budget = remaining
+		}
+	}
+	return context.WithTimeout(context.WithoutCancel(callerCtx), budget)
 }
 
 func runWaitPorts(cfg *config) []string {

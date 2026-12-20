@@ -38,9 +38,11 @@ type HTTPStrategy struct {
 	portSet            bool
 	method             string
 	statusMatcher      func(int) bool
+	statusMatcherSet   bool
 	statusCode         int
 	statusCodeSet      bool
 	responseMatcher    func(io.Reader) bool
+	responseMatcherSet bool
 	headers            map[string]string
 	body               []byte
 	bodySet            bool
@@ -94,6 +96,7 @@ func (s *HTTPStrategy) WithMethod(method string) *HTTPStrategy {
 func (s *HTTPStrategy) WithStatusCodeMatcher(matcher func(status int) bool) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.statusMatcher = matcher
+	cloned.statusMatcherSet = true
 	cloned.statusCode, cloned.statusCodeSet = 0, false
 	return cloned
 }
@@ -105,7 +108,7 @@ func (s *HTTPStrategy) WithStatusCodeMatcher(matcher func(status int) bool) *HTT
 func (s *HTTPStrategy) WithStatusCode(code int) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.statusCode, cloned.statusCodeSet = code, true
-	cloned.statusMatcher = nil
+	cloned.statusMatcher, cloned.statusMatcherSet = nil, false
 	return cloned
 }
 
@@ -128,6 +131,7 @@ func (s *HTTPStrategy) WithBody(body []byte) *HTTPStrategy {
 func (s *HTTPStrategy) WithResponseMatcher(matcher func(io.Reader) bool) *HTTPStrategy {
 	cloned := s.clone()
 	cloned.responseMatcher = matcher
+	cloned.responseMatcherSet = true
 	return cloned
 }
 
@@ -407,6 +411,20 @@ func (s *HTTPStrategy) validate() error {
 	}
 	if s.statusCodeSet && (s.statusCode < 100 || s.statusCode > 599) {
 		return invalidConfigf("ForHTTP", "status code", strconv.Itoa(s.statusCode), "must be between 100 and 599")
+	}
+	if s.statusMatcherSet && s.statusMatcher == nil {
+		return &ConfigError{
+			Strategy: "ForHTTP",
+			Field:    "status code matcher",
+			Reason:   "status code matcher must not be nil",
+		}
+	}
+	if s.responseMatcherSet && s.responseMatcher == nil {
+		return &ConfigError{
+			Strategy: "ForHTTP",
+			Field:    "response matcher",
+			Reason:   "response matcher must not be nil",
+		}
 	}
 	if s.method == "" {
 		return invalidConfigf("ForHTTP", "method", "", "must not be empty")

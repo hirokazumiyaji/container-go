@@ -623,6 +623,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unterminated trailing log line while a reconnect is still replaying the
   confirmed history. The provisional occurrences are only accepted after the
   tail is confirmed, grows into a matching line, or is discarded (#532).
+- `Validate` and `WaitUntilReady` now reject `nil` matcher callbacks for
+  `ForExec.WithExitCodeMatcher`, `ForExec.WithResponseMatcher`,
+  `ForHTTP.WithStatusCodeMatcher`, `ForHTTP.WithResponseMatcher`, and
+  `ForSQL.WithQueryMatcher` with a `*ConfigError` instead of silently
+  reverting to default acceptance (#536).
 
 ### Changed
 

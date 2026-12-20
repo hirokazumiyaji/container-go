@@ -34,6 +34,7 @@ type SQLStrategy struct {
 	query             string
 	querySet          bool
 	queryMatcher      func(*sql.Rows) (bool, error)
+	queryMatcherSet   bool
 	attemptTimeout    time.Duration
 	attemptTimeoutSet bool
 }
@@ -115,6 +116,7 @@ func (s *SQLStrategy) WithQuery(query string) *SQLStrategy {
 func (s *SQLStrategy) WithQueryMatcher(matcher func(*sql.Rows) (bool, error)) *SQLStrategy {
 	cloned := s.clone()
 	cloned.queryMatcher = matcher
+	cloned.queryMatcherSet = true
 	return cloned
 }
 
@@ -197,6 +199,13 @@ func (s *SQLStrategy) validate() error {
 			Strategy: "ForSQL",
 			Field:    "query matcher",
 			Reason:   "query matcher requires a query set by WithQuery",
+		}
+	}
+	if s.queryMatcherSet && s.queryMatcher == nil {
+		return &ConfigError{
+			Strategy: "ForSQL",
+			Field:    "query matcher",
+			Reason:   "query matcher must not be nil",
 		}
 	}
 	if s.attemptTimeoutSet && s.attemptTimeout <= 0 {

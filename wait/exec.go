@@ -63,7 +63,9 @@ type ExecStrategy struct {
 	options
 	cmd               []string
 	exitMatcher       func(int) bool
+	exitMatcherSet    bool
 	outputMatcher     func([]byte) bool
+	outputMatcherSet  bool
 	outputContains    string
 	outputContainsSet bool
 	execTimeout       time.Duration
@@ -138,6 +140,7 @@ func (s *ExecStrategy) hasExecOptions() bool {
 func (s *ExecStrategy) WithExitCodeMatcher(matcher func(code int) bool) *ExecStrategy {
 	cloned := s.clone()
 	cloned.exitMatcher = matcher
+	cloned.exitMatcherSet = true
 	return cloned
 }
 
@@ -149,6 +152,7 @@ func (s *ExecStrategy) WithExitCodeMatcher(matcher func(code int) bool) *ExecStr
 func (s *ExecStrategy) WithResponseMatcher(matcher func(output []byte) bool) *ExecStrategy {
 	cloned := s.clone()
 	cloned.outputMatcher = matcher
+	cloned.outputMatcherSet = true
 	cloned.outputContains, cloned.outputContainsSet = "", false
 	return cloned
 }
@@ -242,6 +246,20 @@ func (s *ExecStrategy) validate() error {
 			Field:    "exec timeout",
 			Value:    s.execTimeout.String(),
 			Reason:   "exec timeout must not be negative",
+		}
+	}
+	if s.exitMatcherSet && s.exitMatcher == nil {
+		return &ConfigError{
+			Strategy: "ForExec",
+			Field:    "exit code matcher",
+			Reason:   "exit code matcher must not be nil",
+		}
+	}
+	if s.outputMatcherSet && s.outputMatcher == nil {
+		return &ConfigError{
+			Strategy: "ForExec",
+			Field:    "response matcher",
+			Reason:   "response matcher must not be nil",
 		}
 	}
 	if len(s.cmd) == 0 {

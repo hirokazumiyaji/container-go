@@ -174,6 +174,27 @@ func (s *ExitStrategy) WaitUntilReady(ctx context.Context, target Target) (retEr
 	return waitForExit(ctx, exitTarget, matcher, timeout, interval, backoff)
 }
 
+// exitAttemptTimeout bounds one ExitStatus observation so a hung inspect
+// cannot consume the whole startup budget. When less than twice this value
+// remains, the attempt budget shrinks to half the remaining time so at least
+// one retry still fits.
+var exitAttemptTimeout = 5 * time.Second
+
+func exitAttemptBudget(waitCtx context.Context) time.Duration {
+	deadline, ok := waitCtx.Deadline()
+	if !ok {
+		return exitAttemptTimeout
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return 0
+	}
+	if remaining < 2*exitAttemptTimeout {
+		return remaining / 2
+	}
+	return exitAttemptTimeout
+}
+
 // waitForExit polls completion instead of readiness: a stopped container is
 // the success condition, so the generic poll lifecycle check (which requires
 // the container to stay running) does not apply.
@@ -191,11 +212,18 @@ func waitForExit(ctx context.Context, target ExitCodeTarget, accept func(int) bo
 		if err := terminationErr(); err != nil {
 			return err
 		}
-		status, err := target.ExitStatus(waitCtx)
+		attemptTimeout := exitAttemptBudget(waitCtx)
+		attemptCtx, attemptCancel := context.WithTimeout(waitCtx, attemptTimeout)
+		status, err := target.ExitStatus(attemptCtx)
+		attemptTimedOut := attemptCtx.Err() != nil && waitCtx.Err() == nil && callerCtx.Err() == nil
+		attemptCancel()
 		if terminalErr := terminationErr(); terminalErr != nil {
 			return terminalErr
 		}
-		if err != nil {
+		switch {
+		case attemptTimedOut:
+			lastErr = fmt.Errorf("exit status check timed out after %v", attemptTimeout)
+		case err != nil:
 			if filtered := nonContextCause(err); filtered != nil {
 				lastErr = filtered
 			}
@@ -205,7 +233,7 @@ func waitForExit(ctx context.Context, target ExitCodeTarget, accept func(int) bo
 					return wrapWaitCause(what, filtered)
 				}
 			}
-		} else {
+		default:
 			state := canonicalState(status.State)
 			switch {
 			case state == StateStopped:

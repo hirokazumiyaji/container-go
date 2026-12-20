@@ -25,6 +25,12 @@ import (
 // misbehaving endpoint from turning the drain into a memory cost.
 const maxDrainBytes = 64 * 1024
 
+// rejectedDrainTimeout bounds how long a rejected response body may be read
+// for connection reuse before the probe is canceled and the next poll starts.
+// Reading a small or trickling rejection body keeps the connection pooled,
+// while a stalled or unbounded stream cannot consume the startup budget.
+const rejectedDrainTimeout = 250 * time.Millisecond
+
 // defaultHTTPRequestTimeout bounds one request made by the built-in client.
 // WithRequestTimeout overrides it.
 const defaultHTTPRequestTimeout = 3 * time.Second
@@ -495,7 +501,9 @@ func (s *HTTPStrategy) waitUntilReady(ctx context.Context, target Target, observ
 		if s.bodySet {
 			requestBody = bytes.NewReader(s.body)
 		}
-		req, err := http.NewRequestWithContext(ctx, s.method, probeURL, requestBody)
+		probeCtx, cancelProbe := context.WithCancel(ctx)
+		defer cancelProbe()
+		req, err := http.NewRequestWithContext(probeCtx, s.method, probeURL, requestBody)
 		if err != nil {
 			return fatalCheckError{err: invalidConfigf("ForHTTP", "request", "", "%v", err)}
 		}
@@ -528,9 +536,13 @@ func (s *HTTPStrategy) waitUntilReady(ctx context.Context, target Target, observ
 		// an endpoint that streams an unbounded body must not be able
 		// to grow the wait's memory usage. A drain error is not the
 		// probe's verdict: the response already arrived, so the status
-		// decides the outcome either way.
+		// decides the outcome either way. The drain is also bounded in
+		// time: once rejectedDrainTimeout elapses the request is
+		// canceled so a stalling body cannot delay the next poll.
 		if !matcher(resp.StatusCode) {
+			drainTimer := time.AfterFunc(rejectedDrainTimeout, cancelProbe)
 			_, _ = io.CopyN(io.Discard, resp.Body, maxDrainBytes)
+			drainTimer.Stop()
 			return fmt.Errorf("status %d not accepted", resp.StatusCode)
 		}
 		if s.responseMatcher == nil {

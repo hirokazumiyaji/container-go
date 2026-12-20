@@ -404,6 +404,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   windows, its middle is skipped, and the wait keeps reading later lines, so a
   large JSON or base64 log line cannot hide a readiness marker that follows
   (#486).
+- `wait.ForHTTP` bounds the time spent draining a rejected response body for
+  connection reuse (250ms). A stalling or streaming 503/redirect body is
+  canceled so the next poll starts on schedule instead of consuming the
+  request or startup timeout; small trickling bodies still reuse the
+  connection (#533).
 - Fix Docker `WithReuse` + `WithPlatform` reuse checks on Docker 29's containerd
   image store: compare platform-pinned image identities by their index root
   digest instead of unrelated local image IDs, and report the full

@@ -151,7 +151,7 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 	if createdInfo == nil {
 		// Without an external reaper there was no ownership inspect to
 		// reuse, so obtain the post-create generation now.
-		inspectCtx, inspectCancel := context.WithTimeout(ctx, cfg.effectiveReuseAttachTimeout())
+		inspectCtx, inspectCancel := context.WithTimeout(runCtx, cfg.effectiveReuseAttachTimeout())
 		defer inspectCancel()
 		for {
 			var err error
@@ -167,17 +167,17 @@ func reuseCreateResolved(ctx context.Context, image string, cfg *config, resolve
 			}
 		}
 	}
-	if err := attachDefaultNetworkForConfig(ctx, cfg, createdInfo); err != nil {
+	if err := attachDefaultNetworkForConfig(runCtx, cfg, createdInfo); err != nil {
 		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	ctr.storeDefaultNetwork(createdInfo.defaultNetwork)
 	if err := checkReuseCompatIdentity(createdInfo, resolvedImage, image, cfg); err != nil {
 		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
-	if err := verifyStrictCreatedImage(context.WithoutCancel(ctx), ctr, resolvedImage, createdInfo); err != nil {
+	if err := verifyStrictCreatedImage(runCtx, ctr, resolvedImage, createdInfo); err != nil {
 		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
-	if err := copyReuseFiles(ctx, ctr, cfg.files); err != nil {
+	if err := copyReuseFiles(runCtx, ctr, cfg.files); err != nil {
 		return nil, nil, joinEnvFileCleanupError(cleanupReuseCreate(ctx, ctr, err), envCleanupErr)
 	}
 	if envCleanupErr != nil {

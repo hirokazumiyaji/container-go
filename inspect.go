@@ -228,7 +228,7 @@ func (c *Container) immutableIDGenerationMatches(info *engineInfo) bool {
 func (c *Container) State(ctx context.Context) (State, error) {
 	info, err := c.inspectDynamicFresh(ctx)
 	if err != nil {
-		return StateUnknown, err
+		return StateUnknown, c.redactOperationError(err)
 	}
 	return info.state, nil
 }
@@ -395,7 +395,7 @@ func (i *InspectInfo) Ports() []PortBinding {
 func (c *Container) Inspect(ctx context.Context) (*InspectInfo, error) {
 	info, err := c.inspectDynamicFresh(ctx)
 	if err != nil {
-		return nil, err
+		return nil, c.redactOperationError(err)
 	}
 	ports := make([]PortBinding, len(info.bound))
 	for idx, b := range info.bound {

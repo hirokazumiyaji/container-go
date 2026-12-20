@@ -161,6 +161,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   splits userinfo at the last `@` and the password at the first `:`, and handles
   `@`, `:`, `#`, `?`, quotes, angle brackets, and backticks inside passwords
   without leaking (#457).
+- `Container.State`, `Inspect`, `Host`, `MappedPort`, `Wait`, `Start`, `Stop`,
+  `Restart`, `Kill`, `Pause`, `Unpause`, and `Terminate` now return CLI errors
+  redacted with the handle's diagnostic values, matching the existing
+  `ExitCode`, `Endpoint`, `Logs`, and `Exec` boundaries. Redacted error facades
+  keep `errors.As` support for `net.Error`/`Timeout` through a wrapped context
+  deadline (#530).
 
 ### Performance
 

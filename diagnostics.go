@@ -1,6 +1,7 @@
 package container
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -210,6 +211,16 @@ func (c *Container) clearDiagnosticSecrets() {
 // the container lifecycle.
 func (c *Container) redactError(err error, extra ...string) error {
 	return c.publicError(err, extra...)
+}
+
+// redactOperationError applies the handle's diagnostic redactor to an error
+// returned by a public read or lifecycle operation. Bare context sentinels are
+// returned unchanged so callers that compare them by identity keep working.
+func (c *Container) redactOperationError(err error) error {
+	if err == nil || err == context.Canceled || err == context.DeadlineExceeded { //nolint:errorlint // exact sentinel identity selects the unredacted path
+		return err
+	}
+	return c.redactError(err)
 }
 
 func (c *Container) redactErrorWithBoundary(err error, boundary []string, extra ...string) error {

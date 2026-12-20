@@ -161,6 +161,11 @@ func findCLIErrorWithStderr(err error, text string) *cli.CLIError {
 	if err == nil {
 		return nil
 	}
+	if safe, ok := err.(interface{ UnwrapRaw() error }); ok {
+		if found := findCLIErrorWithStderr(safe.UnwrapRaw(), text); found != nil {
+			return found
+		}
+	}
 	if cliErr, ok := err.(*cli.CLIError); ok { //nolint:errorlint // walks the chain node by node; errors.Is/As would re-traverse it and cross safe facades
 		if strings.Contains(cliErr.Stderr, text) {
 			return cliErr

@@ -61,7 +61,7 @@ func (c *Container) Stop(ctx context.Context, timeout *time.Duration) error {
 	_, _, err = c.runner.Run(stopCtx, args...)
 	if err != nil {
 		c.clearAttachTeardown(teardown)
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "stop"), "stop", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "stop"), "stop", target, c.id))
 	}
 	c.stopAttachedTarget(teardown)
 	c.clearDynamic()
@@ -149,13 +149,14 @@ func (c *Container) Wait(ctx context.Context) (int, error) {
 			}
 			_, bounded := ctx.Deadline()
 			if retryErr := inspectRetryError(ctx, err); retryErr != nil {
-				return 0, retryErr
+				return 0, c.redactOperationError(retryErr)
 			}
 			if !bounded && errors.Is(err, context.DeadlineExceeded) {
 				return 0, err
 			}
 		} else if info.state == StateStopped {
-			return reportedExitCode(info)
+			code, err := reportedExitCode(info)
+			return code, c.redactOperationError(err)
 		}
 		timer.Reset(interval)
 		interval = nextWaitExitPollInterval(interval)
@@ -197,7 +198,7 @@ func (c *Container) start(ctx context.Context, reattach bool) error {
 	}
 	_, _, err = c.runner.Run(startCtx, args...)
 	if err != nil {
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "start"), "start", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "start"), "start", target, c.id))
 	}
 	c.clearDynamic()
 	if output != nil && !c.attachStreamActive() {
@@ -249,7 +250,7 @@ func (c *Container) Restart(ctx context.Context, timeout *time.Duration) error {
 		c.startAttached(output, resumeSince)
 	}
 	if err != nil {
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "restart"), "restart", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "restart"), "restart", target, c.id))
 	}
 	c.clearDynamic()
 	return nil
@@ -304,7 +305,7 @@ func (c *Container) Kill(ctx context.Context, signal string) error {
 		if terminating {
 			c.clearAttachTeardown(teardown)
 		}
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "kill"), "kill", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "kill"), "kill", target, c.id))
 	}
 	if terminating {
 		c.stopAttachedTarget(teardown)
@@ -365,7 +366,7 @@ func (c *Container) Pause(ctx context.Context) error {
 	}
 	_, _, err = c.runner.Run(pCtx, args...)
 	if err != nil {
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "pause"), "pause", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "pause"), "pause", target, c.id))
 	}
 	c.clearDynamic()
 	return nil
@@ -393,7 +394,7 @@ func (c *Container) Unpause(ctx context.Context) error {
 	}
 	_, _, err = c.runner.Run(pCtx, args...)
 	if err != nil {
-		return wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "unpause"), "unpause", target, c.id)
+		return c.redactOperationError(wrapNotFoundForOperation(c.eng, c.classifyOperation(ctx, err, "unpause"), "unpause", target, c.id))
 	}
 	c.clearDynamic()
 	return nil
@@ -742,7 +743,8 @@ func (c *Container) AttachedError() error {
 // validated immutable UID; a name-only handle is never an acceptable
 // fallback. Apple Container has no immutable UID, so its name path is
 // allowed only with a valid generation and a fresh locked inspect.
-func (c *Container) Terminate(ctx context.Context) error {
+func (c *Container) Terminate(ctx context.Context) (retErr error) {
+	defer func() { retErr = c.redactOperationError(retErr) }()
 	c.stopAttached()
 	if requiresImmutableID(c.eng) {
 		target, err := c.verifiedOperationTarget(ctx)

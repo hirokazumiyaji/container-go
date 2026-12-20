@@ -244,6 +244,7 @@ type dockerVersionOutput struct {
 	Server struct {
 		Version string `json:"Version"`
 		Os      string `json:"Os"`
+		Arch    string `json:"Arch"`
 	} `json:"Server"`
 }
 

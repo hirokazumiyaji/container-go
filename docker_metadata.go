@@ -330,6 +330,33 @@ func dockerVersionResponseUsable(raw string) bool {
 	}
 }
 
+// dockerVersionServerArch returns the daemon architecture reported by a
+// docker version JSON response, when present.
+func dockerVersionServerArch(raw string) (string, bool) {
+	var output dockerVersionOutput
+	if err := json.Unmarshal([]byte(raw), &output); err != nil {
+		return "", false
+	}
+	arch := strings.TrimSpace(output.Server.Arch)
+	if arch == "" {
+		return "", false
+	}
+	return arch, true
+}
+
+// bigEndianArchitecture reports whether arch is a big-endian Linux kernel
+// architecture and whether it is a known Go architecture name.
+func bigEndianArchitecture(arch string) (bigEndian, known bool) {
+	switch strings.ToLower(strings.TrimSpace(arch)) {
+	case "s390x", "ppc64", "mips", "mips64":
+		return true, true
+	case "386", "amd64", "arm", "arm64", "loong64", "mipsle", "mips64le", "ppc64le", "riscv64":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
 // dockerRunnerKey distinguishes CLI executables, their child environment and
 // effective PATH, and opaque pointer runners. A custom runner owns its
 // environment and has no binary to fingerprint, so its identity is its

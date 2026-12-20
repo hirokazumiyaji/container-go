@@ -182,8 +182,11 @@ func TestForExecRejectsInvalidCommandArgumentsWithoutRetry(t *testing.T) {
 	if !errors.Is(err, wait.ErrInvalidConfiguration) {
 		t.Fatalf("error = %v, want ErrInvalidConfiguration", err)
 	}
-	var validationErr *ValidationError
-	if !errors.As(err, &validationErr) {
-		t.Fatalf("error = %T %v, want *ValidationError in the chain", err, err)
+	var configErr *wait.ConfigError
+	if !errors.As(err, &configErr) || configErr.Strategy != "ForExec" {
+		t.Fatalf("error = %T %v, want *wait.ConfigError in the chain", err, err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("ForExec called the backend despite invalid command arguments: %v", f.calls)
 	}
 }

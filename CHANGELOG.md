@@ -414,6 +414,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   canceled so the next poll starts on schedule instead of consuming the
   request or startup timeout; small trickling bodies still reuse the
   connection (#533).
+- `wait.ForExec` now validates command arguments, user, working directory,
+  and environment options in `Validate` and `WaitUntilReady`, returning a
+  `*ConfigError` before a container is created. Exec argument, user, workdir,
+  and environment grammar moved to `internal/domain` and is shared with the
+  root `WithExec*`/`WithCmd` options so both paths reject the same values
+  (#534).
 - Fix Docker `WithReuse` + `WithPlatform` reuse checks on Docker 29's containerd
   image store: compare platform-pinned image identities by their index root
   digest instead of unrelated local image IDs, and report the full

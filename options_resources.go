@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/hirokazumiyaji/container-go/internal/domain"
 )
@@ -321,13 +320,10 @@ func WithUlimit(name string, soft, hard int64) Option {
 	}
 }
 
-// userRE allows "name", "uid", or "uid:gid" style users.
-var userRE = regexp.MustCompile(`^[a-zA-Z0-9._][a-zA-Z0-9._-]*(:[a-zA-Z0-9._-]+)?$`)
-
 // WithUser sets the user ("name" or "uid[:gid]") for the init process.
 func WithUser(u string) Option {
 	return func(c *config) error {
-		if !userRE.MatchString(u) {
+		if !domain.ValidUser(u) {
 			return validationErrorf("WithUser", u, "invalid user %q", u)
 		}
 		c.user = u
@@ -338,7 +334,7 @@ func WithUser(u string) Option {
 // WithWorkDir sets the working directory of the init process.
 func WithWorkDir(dir string) Option {
 	return func(c *config) error {
-		if !strings.HasPrefix(dir, "/") || strings.ContainsAny(dir, "\r\n\x00") || !utf8.ValidString(dir) {
+		if !domain.ValidAbsoluteWorkdir(dir) {
 			return validationErrorf("WithWorkDir", dir,
 				"working directory %q must be an absolute path without control characters or invalid UTF-8", dir)
 		}

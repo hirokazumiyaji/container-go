@@ -155,13 +155,9 @@ func validateEnvironmentEntry(option, description, key, value string) error {
 // command arguments may contain credentials.
 func validateCommandArguments(option string, cmd []string) error {
 	for i, arg := range cmd {
-		if strings.ContainsRune(arg, 0) {
+		if err := domain.ValidateCommandArgument(arg); err != nil {
 			return newValidationErrorWithField(option, "arg", nil,
-				fmt.Errorf("%s argument %d must not contain NUL bytes", option, i))
-		}
-		if !utf8.ValidString(arg) {
-			return newValidationErrorWithField(option, "arg", nil,
-				fmt.Errorf("%s argument %d must be valid UTF-8", option, i))
+				fmt.Errorf("%s argument %d %w", option, i, err))
 		}
 	}
 	return nil

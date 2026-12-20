@@ -382,6 +382,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to its tombstone: each attempt now re-reads the pending state's path instead
   of checking the stale pre-rename path, so a failed attempt no longer gives up
   silently and leaves the secret environment file behind (#484).
+- Bound each `wait.ForExit` exit-status observation so a single hung inspect
+  cannot consume the whole startup budget. Each attempt gets at most five
+  seconds, shrinks to half of the remaining startup budget when that is
+  shorter, and a timed-out attempt is retried until the startup or caller
+  context ends (#535).
 - Recover `WithReuse` generations left in the created state: a created
   container whose ownership and image identity match is recreated when inspect
   reports a start failure (a non-zero exit code or Docker `State.Error`) or

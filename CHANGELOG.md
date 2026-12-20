@@ -619,6 +619,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty `DOCKER_CONTEXT=` assignment from a bare removal marker; package `Prune`
   discovery does not change the runner's child environment, `Pull` keeps its
   ambient target, and `Client` keeps its frozen target (#304).
+- `wait.ForLog` no longer reports readiness from a provisional match on an
+  unterminated trailing log line while a reconnect is still replaying the
+  confirmed history. The provisional occurrences are only accepted after the
+  tail is confirmed, grows into a matching line, or is discarded (#532).
 
 ### Changed
 

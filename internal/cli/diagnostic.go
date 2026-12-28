@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"reflect"
 	"strings"
 
 	"github.com/hirokazumiyaji/container-go/internal/diagnostic"
@@ -443,7 +442,7 @@ func (e classificationJoin) Is(target error) bool { return errors.Is(e.error, ta
 func (e classificationJoin) As(target any) bool   { return errors.As(e.error, target) }
 
 func classificationErrorTree(err error) error {
-	children := append([]error(nil), rawChildren(err)...)
+	children := append([]error(nil), diagnostic.RawChildren(err)...)
 	_, joined := err.(interface{ Unwrap() []error })
 	_, wrapped := err.(interface{ Unwrap() error })
 	if !joined && !wrapped && len(children) == 1 {
@@ -454,7 +453,7 @@ func classificationErrorTree(err error) error {
 	changed := false
 	for i, child := range children {
 		children[i] = classificationErrorTree(child)
-		changed = changed || !sameError(children[i], child)
+		changed = changed || !diagnostic.SameError(children[i], child)
 	}
 	if changed {
 		if wrapped {
@@ -466,27 +465,13 @@ func classificationErrorTree(err error) error {
 }
 
 func redactorsIn(err error) []*Redactor {
-	var redactors []*Redactor
-	var walk func(error)
-	walk = func(current error) {
-		if current == nil {
-			return
+	return diagnostic.CollectRedactors(err, func(current error) (*Redactor, bool) {
+		safe, ok := current.(*safeError) //nolint:errorlint // walks the chain node by node; errors.Is/As would re-traverse it and cross safe facades
+		if !ok {
+			return nil, false
 		}
-		if safe, ok := current.(*safeError); ok { //nolint:errorlint // walks the chain node by node; errors.Is/As would re-traverse it and cross safe facades
-			if safe.redactor != nil {
-				redactors = append(redactors, safe.redactor)
-			}
-			return
-		}
-		if redactor := DiagnosticRedactor(current); redactor != nil {
-			redactors = append(redactors, redactor)
-		}
-		for _, child := range rawChildren(current) {
-			walk(child)
-		}
-	}
-	walk(err)
-	return redactors
+		return safe.redactor, true
+	})
 }
 
 func findRawCLIError(err error) (*CLIError, bool) {
@@ -496,7 +481,7 @@ func findRawCLIError(err error) (*CLIError, bool) {
 	if cliErr, ok := err.(*CLIError); ok { //nolint:errorlint // walks the chain node by node; errors.Is/As would re-traverse it and cross safe facades
 		return cliErr, true
 	}
-	for _, child := range rawChildren(err) {
+	for _, child := range diagnostic.RawChildren(err) {
 		if raw, ok := findRawCLIError(child); ok {
 			return raw, true
 		}
@@ -511,51 +496,12 @@ func findRawSystemNotRunning(err error) (*SystemNotRunningError, bool) {
 	if system, ok := err.(*SystemNotRunningError); ok { //nolint:errorlint // walks the chain node by node; errors.Is/As would re-traverse it and cross safe facades
 		return system, true
 	}
-	for _, child := range rawChildren(err) {
+	for _, child := range diagnostic.RawChildren(err) {
 		if raw, ok := findRawSystemNotRunning(child); ok {
 			return raw, true
 		}
 	}
 	return nil, false
-}
-
-// rawChildren is used only while constructing a safe clone. Standard
-// errors.As/errors.Is never call it, and safe facades expose it solely via
-// UnwrapRaw for explicit callers.
-func rawChildren(err error) []error {
-	if err == nil {
-		return nil
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		return joined.Unwrap()
-	}
-	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return []error{wrapped.Unwrap()}
-	}
-	if raw, ok := err.(interface{ UnwrapRaw() error }); ok {
-		child := raw.UnwrapRaw()
-		if child != nil && !sameError(child, err) {
-			return []error{child}
-		}
-	}
-	return nil
-}
-
-// asSafeDiagnostic exposes only explicitly marked value-free concrete types.
-// This keeps errors.As useful for ValidationError and OptionError without
-// returning arbitrary raw application errors from a safe wrapper.
-func sameError(a, b error) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	av, bv := reflect.ValueOf(a), reflect.ValueOf(b)
-	if av.Type() != bv.Type() {
-		return false
-	}
-	if av.Comparable() && bv.Comparable() {
-		return av.Interface() == bv.Interface()
-	}
-	return false
 }
 
 func asSafeDiagnostic(err error, target any, r *Redactor) bool {
@@ -580,7 +526,7 @@ func asSafeDiagnostic(err error, target any, r *Redactor) bool {
 			return true
 		}
 	}
-	for _, child := range rawChildren(err) {
+	for _, child := range diagnostic.RawChildren(err) {
 		if asSafeDiagnostic(child, target, r) {
 			return true
 		}

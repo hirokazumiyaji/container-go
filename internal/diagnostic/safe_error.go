@@ -113,7 +113,7 @@ func WithRedactor(err error, r *Redactor) error {
 	}
 	r = r.WithForce()
 	if existing, ok := err.(*safeError); ok { //nolint:errorlint // node-level walk of the redaction chain
-		return &safeError{err: existing.err, redactor: existing.redactor.Compose(r)}
+		return existing.withRedactor(r)
 	}
 	combined := r
 	for _, existing := range redactorsIn(err) {
@@ -122,23 +122,56 @@ func WithRedactor(err error, r *Redactor) error {
 	return &safeError{err: err, redactor: combined}
 }
 
+func (e *safeError) withRedactor(r *Redactor) *safeError {
+	if e == nil {
+		return nil
+	}
+	if r == nil {
+		r = NewRedactor()
+	}
+	combined := e.redactor
+	if combined == nil {
+		combined = r
+	} else {
+		combined = combined.Compose(r)
+	}
+	return &safeError{err: e.err, redactor: combined}
+}
+
 func redactorsIn(err error) []*Redactor {
+	return CollectRedactors(err, func(current error) (*Redactor, bool) {
+		safe, ok := current.(*safeError) //nolint:errorlint // node-level walk of the redaction chain
+		if !ok {
+			return nil, false
+		}
+		return safe.redactor, true
+	})
+}
+
+// CollectRedactors walks err's raw children collecting attached redactors.
+// localSafe is consulted first: returning stop=true means current is a local
+// safe facade — append r when non-nil and do not walk through it. When
+// localSafe does not claim the node, DiagnosticRedactorOf is consulted and
+// children are visited.
+func CollectRedactors(err error, localSafe func(error) (r *Redactor, stop bool)) []*Redactor {
 	var redactors []*Redactor
 	var walk func(error)
 	walk = func(current error) {
 		if current == nil {
 			return
 		}
-		if safe, ok := current.(*safeError); ok { //nolint:errorlint // node-level walk of the redaction chain
-			if safe.redactor != nil {
-				redactors = append(redactors, safe.redactor)
+		if localSafe != nil {
+			if r, stop := localSafe(current); stop {
+				if r != nil {
+					redactors = append(redactors, r)
+				}
+				return
 			}
-			return
 		}
 		if provider := DiagnosticRedactorOf(current); provider != nil {
 			redactors = append(redactors, provider)
 		}
-		for _, child := range rawChildren(current) {
+		for _, child := range RawChildren(current) {
 			walk(child)
 		}
 	}
@@ -146,7 +179,10 @@ func redactorsIn(err error) []*Redactor {
 	return redactors
 }
 
-func rawChildren(err error) []error {
+// RawChildren returns the errors reachable from err while constructing a safe
+// clone. Standard errors.As/errors.Is never call it; safe facades expose a
+// child solely via UnwrapRaw for explicit callers.
+func RawChildren(err error) []error {
 	if err == nil {
 		return nil
 	}
@@ -158,7 +194,7 @@ func rawChildren(err error) []error {
 	}
 	if raw, ok := err.(interface{ UnwrapRaw() error }); ok {
 		child := raw.UnwrapRaw()
-		if child != nil && !sameError(child, err) {
+		if child != nil && !SameError(child, err) {
 			return []error{child}
 		}
 	}
@@ -199,7 +235,12 @@ func (e *safeError) AsRedacted(target any, r *Redactor) bool {
 	return e.as(target, combined)
 }
 
-func sameError(a, b error) bool {
+// SameError reports whether a and b are the same comparable error value.
+// It uses Value.Comparable so structs whose interface fields hold
+// non-comparable dynamic types return false instead of panicking on ==.
+// Type().Comparable() is not safe here: it is true for those structs and
+// Interface()== then panics on the non-comparable dynamic type.
+func SameError(a, b error) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
@@ -207,7 +248,7 @@ func sameError(a, b error) bool {
 	if av.Type() != bv.Type() {
 		return false
 	}
-	if av.Type().Comparable() {
+	if av.Comparable() && bv.Comparable() {
 		return av.Interface() == bv.Interface()
 	}
 	return false
@@ -225,7 +266,7 @@ func (e *safeError) as(target any, r *Redactor) bool {
 		if _, safe := current.(interface{ DiagnosticSafe() }); safe && errors.As(current, target) {
 			return true
 		}
-		for _, child := range rawChildren(current) {
+		for _, child := range RawChildren(current) {
 			if walk(child) {
 				return true
 			}
